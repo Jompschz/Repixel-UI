@@ -642,31 +642,11 @@ fun DockBar(
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val showGlassPill = showDockBackground || (isDragging && !hasAnyApp)
-    val containerColor = if (showGlassPill) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.78f else 0.80f)
+    val showSolidPill = showDockBackground || (isDragging && !hasAnyApp)
+    val containerColor = if (showSolidPill) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
         Color.Transparent
-    }
-    val glassBorder = if (showGlassPill) {
-        BorderStroke(
-            width = 0.75.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme) 0.42f else 0.56f),
-        )
-    } else {
-        null
-    }
-    val glassSheenModifier = if (showGlassPill) {
-        Modifier.background(
-            brush = Brush.verticalGradient(
-                0f to MaterialTheme.colorScheme.surfaceBright.copy(alpha = if (isDarkTheme) 0.12f else 0.34f),
-                0.48f to Color.Transparent,
-                1f to MaterialTheme.colorScheme.scrim.copy(alpha = if (isDarkTheme) 0.14f else 0.03f),
-            ),
-        )
-    } else {
-        Modifier
     }
 
     Surface(
@@ -678,10 +658,8 @@ fun DockBar(
             .testTag("dock_container"),
         shape = CircleShape,
         color = containerColor,
-        border = glassBorder,
         tonalElevation = 0.dp,
     ) {
-        Box(modifier = Modifier.fillMaxWidth().then(glassSheenModifier)) {
         if (!hasAnyApp && !isDragging) {
             Box(
                 modifier = Modifier
@@ -820,7 +798,6 @@ fun DockBar(
                 }
             }
         }
-        }
     }
 }
 
@@ -874,29 +851,14 @@ fun UnifiedSearchBar(
         }
     }
 
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
     val scrimColor = MaterialTheme.colorScheme.scrim
-    val barBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
-        alpha = if (isDrawerOpen) {
-            0.50f
-        } else if (isDarkTheme) {
-            0.44f
-        } else {
-            0.58f
-        },
-    )
-    val homeGlassContainer = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-        alpha = if (isDarkTheme) 0.78f else 0.82f,
-    )
-    val drawerHighContrastContainer = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f)
-    val activeBarContainer = if (isDrawerOpen) drawerHighContrastContainer else homeGlassContainer
-    val glassSheenBrush = Brush.verticalGradient(
-        0f to MaterialTheme.colorScheme.surfaceBright.copy(alpha = if (isDarkTheme) 0.14f else 0.36f),
-        0.50f to Color.Transparent,
-        1f to scrimColor.copy(alpha = if (isDarkTheme) 0.14f else 0.03f),
-    )
+    val solidBarContainer = if (isDrawerOpen) {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
 
     val renderWebSearchSphere: @Composable () -> Unit = {
         Box(
@@ -911,28 +873,16 @@ fun UnifiedSearchBar(
                     elevation = 3.dp,
                     shape = CircleShape,
                     clip = false,
-                    ambientColor = scrimColor.copy(alpha = 0.16f),
-                    spotColor = scrimColor.copy(alpha = 0.22f),
+                    ambientColor = scrimColor.copy(alpha = 0.14f),
+                    spotColor = scrimColor.copy(alpha = 0.20f),
                 )
                 .clip(CircleShape)
                 .background(
                     color = if (isWebPressed) {
-                        MaterialTheme.colorScheme.primaryContainer
+                        MaterialTheme.colorScheme.secondaryContainer
                     } else {
-                        activeBarContainer
+                        solidBarContainer
                     },
-                    shape = CircleShape,
-                )
-                .then(
-                    if (!isDrawerOpen && !isWebPressed) {
-                        Modifier.background(brush = glassSheenBrush, shape = CircleShape)
-                    } else {
-                        Modifier
-                    },
-                )
-                .border(
-                    width = 0.75.dp,
-                    color = barBorderColor,
                     shape = CircleShape,
                 )
                 .clickable(
@@ -951,9 +901,9 @@ fun UnifiedSearchBar(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = if (isWebPressed) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                    MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier.size(24.dp),
             )
@@ -974,28 +924,16 @@ fun UnifiedSearchBar(
                         elevation = 3.dp,
                         shape = CircleShape,
                         clip = false,
-                        ambientColor = scrimColor.copy(alpha = 0.16f),
-                        spotColor = scrimColor.copy(alpha = 0.22f),
+                        ambientColor = scrimColor.copy(alpha = 0.14f),
+                        spotColor = scrimColor.copy(alpha = 0.20f),
                     )
                     .clip(CircleShape)
                     .background(
                         color = if (isPillPressed) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
-                            homeGlassContainer
+                            solidBarContainer
                         },
-                        shape = CircleShape,
-                    )
-                    .then(
-                        if (!isPillPressed) {
-                            Modifier.background(brush = glassSheenBrush, shape = CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        color = barBorderColor,
                         shape = CircleShape,
                     )
                     .clickable(
@@ -1014,7 +952,11 @@ fun UnifiedSearchBar(
                 Text(
                     text = stringResource(R.string.search_bar_short_placeholder),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isPillPressed) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 )
             }
         } else {
@@ -1026,17 +968,12 @@ fun UnifiedSearchBar(
                         elevation = 3.dp,
                         shape = CircleShape,
                         clip = false,
-                        ambientColor = scrimColor.copy(alpha = 0.16f),
-                        spotColor = scrimColor.copy(alpha = 0.22f),
+                        ambientColor = scrimColor.copy(alpha = 0.14f),
+                        spotColor = scrimColor.copy(alpha = 0.20f),
                     )
                     .clip(CircleShape)
                     .background(
-                        color = drawerHighContrastContainer,
-                        shape = CircleShape,
-                    )
-                    .border(
-                        width = 0.75.dp,
-                        color = barBorderColor,
+                        color = solidBarContainer,
                         shape = CircleShape,
                     ),
             ) {

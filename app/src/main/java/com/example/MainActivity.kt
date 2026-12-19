@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
@@ -131,11 +132,14 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setFormat(PixelFormat.TRANSLUCENT)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val wm = getSystemService(WindowManager::class.java)
             if (wm?.isCrossWindowBlurEnabled == true) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
             }
             val attrs = window.attributes
             attrs.blurBehindRadius = 0
@@ -368,10 +372,11 @@ fun RepixelLauncherRoot(
                         attrs.blurBehindRadius = 0
                         activityWindow.attributes = attrs
                     }
-                    activityWindow.setBackgroundBlurRadius(0)
                 }
+                activityWindow.setBackgroundBlurRadius(0)
             }
         }
+        val maxWallpaperBlurPx = 80
         LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode, crossWindowBlurEnabled) {
             snapshotFlow {
                 if (crossWindowBlurEnabled &&
@@ -379,7 +384,7 @@ fun RepixelLauncherRoot(
                     uiState.launcherMode == LauncherMode.APP_DRAWER
                 ) {
                     val p = drawerProgress.value.coerceIn(0f, 1f)
-                    if (p <= 0.005f) 0 else ((p * 35f).roundToInt() * 2).coerceIn(0, 70)
+                    if (p <= 0.002f) 0 else (maxWallpaperBlurPx * p).roundToInt().coerceIn(0, maxWallpaperBlurPx)
                 } else {
                     0
                 }
@@ -388,11 +393,9 @@ fun RepixelLauncherRoot(
                 .collect { blurPx ->
                     withContext(Dispatchers.Main.immediate) {
                         runCatching {
-                            activityWindow.setBackgroundBlurRadius(blurPx)
-                            val coarseBehindPx = if (blurPx == 0) 0 else ((blurPx + 5) / 10) * 10
                             val attrs = activityWindow.attributes
-                            if (attrs.blurBehindRadius != coarseBehindPx) {
-                                attrs.blurBehindRadius = coarseBehindPx
+                            if (attrs.blurBehindRadius != blurPx) {
+                                attrs.blurBehindRadius = blurPx
                                 activityWindow.attributes = attrs
                             }
                         }

@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,6 +74,7 @@ import com.example.ui.components.resolveDockIconSpacing
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.util.RepixelHaptics
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeWithDrawerScreen(
@@ -202,6 +204,12 @@ fun HomeWithDrawerScreen(
             .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
+        val blurCache = remember {
+            object {
+                var lastRadiusPx: Int = 0
+                var effect: ComposeRenderEffect? = null
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -213,16 +221,25 @@ fun HomeWithDrawerScreen(
                     scaleX = 1f - (currentP * 0.04f)
                     scaleY = 1f - (currentP * 0.04f)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val blurPx = currentP * 24.dp.toPx()
-                        renderEffect = if (blurPx > 0.5f) {
-                            AndroidRenderEffect.createBlurEffect(
-                                blurPx,
-                                blurPx,
-                                Shader.TileMode.DECAL,
-                            ).asComposeRenderEffect()
+                        val targetRadiusPx = if (currentP <= 0.001f) {
+                            0
                         } else {
-                            null
+                            (currentP * 24.dp.toPx()).roundToInt()
                         }
+                        if (targetRadiusPx != blurCache.lastRadiusPx) {
+                            blurCache.lastRadiusPx = targetRadiusPx
+                            blurCache.effect = if (targetRadiusPx <= 0) {
+                                null
+                            } else {
+                                val r = targetRadiusPx.toFloat()
+                                AndroidRenderEffect.createBlurEffect(
+                                    r,
+                                    r,
+                                    Shader.TileMode.DECAL,
+                                ).asComposeRenderEffect()
+                            }
+                        }
+                        renderEffect = blurCache.effect
                     }
                 }
                 .testTag("home_content_container"),
