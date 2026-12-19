@@ -1,0 +1,207 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppIconSizeOption
+import com.example.model.HomeGridSize
+import com.example.model.HomeItemPlacement
+import com.example.model.LauncherMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.repixelDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "repixel_launcher_prefs"
+)
+
+class LauncherPreferencesRepository(private val context: Context) {
+
+    private object Keys {
+        val LAUNCHER_MODE = stringPreferencesKey("launcher_mode")
+        val HOME_GRID_SIZE = stringPreferencesKey("home_grid_size")
+        val APP_ICON_SIZE = stringPreferencesKey("app_icon_size")
+        val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
+        val DOCK_COMPONENTS = stringPreferencesKey("dock_components")
+        val DOCK_ITEMS_JSON = stringPreferencesKey("dock_items_json")
+        val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
+        val HOME_ITEMS_JSON = stringPreferencesKey("home_items_json")
+        val HOME_ONLY_ITEMS_JSON = stringPreferencesKey("home_only_items_json")
+    }
+
+    val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.LAUNCHER_MODE]
+        LauncherMode.entries.firstOrNull { it.name == raw } ?: LauncherMode.APP_DRAWER
+    }
+
+    val homeGridSize: Flow<HomeGridSize> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_GRID_SIZE]
+        HomeGridSize.entries.firstOrNull { it.name == raw } ?: HomeGridSize.GRID_4X6
+    }
+
+    val appIconSizeOption: Flow<AppIconSizeOption> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.APP_ICON_SIZE]
+        AppIconSizeOption.entries.firstOrNull { it.name == raw } ?: AppIconSizeOption.MEDIUM
+    }
+
+    val showHomeAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_HOME_LABELS] ?: true
+    }
+
+    val dockSlots: Flow<List<String?>?> = context.repixelDataStore.data.map { prefs ->
+        val customized = prefs[Keys.DOCK_CUSTOMIZED] ?: false
+        if (!customized) {
+            null
+        } else {
+            val jsonRaw = prefs[Keys.DOCK_ITEMS_JSON]
+            if (!jsonRaw.isNullOrBlank()) {
+                decodeDockSlotsJson(jsonRaw)
+            } else {
+                val legacyRaw = prefs[Keys.DOCK_COMPONENTS].orEmpty()
+                val legacyList = if (legacyRaw.isBlank()) {
+                    emptyList()
+                } else {
+                    legacyRaw.split(DELIMITER).filter { it.isNotBlank() }.take(MAX_DOCK_APPS)
+                }
+                List(MAX_DOCK_APPS) { index -> legacyList.getOrNull(index) }
+            }
+        }
+    }
+
+    val homeItems: Flow<List<HomeItemPlacement>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_ITEMS_JSON]
+        if (raw.isNullOrBlank()) emptyList() else decodeHomeItemsJson(raw)
+    }
+
+    val homeOnlyItems: Flow<List<HomeItemPlacement>?> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_ONLY_ITEMS_JSON]
+        if (raw == null) null else decodeHomeItemsJson(raw)
+    }
+
+    suspend fun setLauncherMode(mode: LauncherMode) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.LAUNCHER_MODE] = mode.name
+        }
+    }
+
+    suspend fun setHomeGridSize(gridSize: HomeGridSize) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_GRID_SIZE] = gridSize.name
+        }
+    }
+
+    suspend fun setAppIconSizeOption(sizeOption: AppIconSizeOption) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.APP_ICON_SIZE] = sizeOption.name
+        }
+    }
+
+    suspend fun setShowHomeAppLabels(show: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SHOW_HOME_LABELS] = show
+        }
+    }
+
+    suspend fun setDockSlots(slots: List<String?>) {
+        val normalized = List(MAX_DOCK_APPS) { index ->
+            slots.getOrNull(index)?.takeIf { it.isNotBlank() }
+        }
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.DOCK_CUSTOMIZED] = true
+            prefs[Keys.DOCK_ITEMS_JSON] = encodeDockSlotsJson(normalized)
+            prefs[Keys.DOCK_COMPONENTS] = normalized.filterNotNull().joinToString(DELIMITER)
+        }
+    }
+
+    suspend fun resetDock() {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.DOCK_CUSTOMIZED] = false
+            prefs.remove(Keys.DOCK_ITEMS_JSON)
+            prefs.remove(Keys.DOCK_COMPONENTS)
+        }
+    }
+
+    suspend fun setHomeItems(items: List<HomeItemPlacement>) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_ITEMS_JSON] = encodeHomeItemsJson(items)
+        }
+    }
+
+    suspend fun setHomeOnlyItems(items: List<HomeItemPlacement>) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_ONLY_ITEMS_JSON] = encodeHomeItemsJson(items)
+        }
+    }
+
+    companion object {
+        const val MAX_DOCK_APPS = 4
+        private const val DELIMITER = "|"
+
+        fun encodeHomeItemsJson(items: List<HomeItemPlacement>): String {
+            val array = JSONArray()
+            items.forEach { item ->
+                val obj = JSONObject()
+                    .put("packageName", item.packageName)
+                    .put("componentKey", item.componentKey)
+                    .put("page", item.page)
+                    .put("column", item.column)
+                    .put("row", item.row)
+                array.put(obj)
+            }
+            return array.toString()
+        }
+
+        fun decodeHomeItemsJson(raw: String): List<HomeItemPlacement> {
+            return runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val packageName = obj.optString("packageName", "")
+                        if (packageName.isBlank()) continue
+                        add(
+                            HomeItemPlacement(
+                                packageName = packageName,
+                                componentKey = obj.optString("componentKey", ""),
+                                page = obj.optInt("page", 0).coerceAtLeast(0),
+                                column = obj.optInt("column", 0).coerceAtLeast(0),
+                                row = obj.optInt("row", 0).coerceAtLeast(0),
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        fun encodeDockSlotsJson(slots: List<String?>): String {
+            val array = JSONArray()
+            for (i in 0 until MAX_DOCK_APPS) {
+                val value = slots.getOrNull(i)
+                if (value.isNullOrBlank()) {
+                    array.put(JSONObject.NULL)
+                } else {
+                    array.put(value)
+                }
+            }
+            return array.toString()
+        }
+
+        fun decodeDockSlotsJson(raw: String): List<String?> {
+            return runCatching {
+                val array = JSONArray(raw)
+                List(MAX_DOCK_APPS) { index ->
+                    if (index >= array.length() || array.isNull(index)) {
+                        null
+                    } else {
+                        array.optString(index, "").takeIf { it.isNotBlank() }
+                    }
+                }
+            }.getOrDefault(List(MAX_DOCK_APPS) { null })
+        }
+    }
+}

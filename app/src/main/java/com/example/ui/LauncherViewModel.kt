@@ -1,0 +1,449 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.InstalledAppsRepository
+import com.example.data.LauncherLayoutEngine
+import com.example.data.LauncherPreferencesRepository
+import com.example.model.AppIconSizeOption
+import com.example.model.AppInfo
+import com.example.model.DragSource
+import com.example.model.HomeGridSize
+import com.example.model.HomeItemPlacement
+import com.example.model.LauncherMode
+import com.example.model.LauncherUiState
+import com.example.model.ProcessedAppIcon
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+class LauncherViewModel(
+    application: Application,
+) : AndroidViewModel(application) {
+
+    private val appsRepository = InstalledAppsRepository(application)
+    private val preferencesRepository = LauncherPreferencesRepository(application)
+
+    private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val defaultDockAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val isLoadingFlow = MutableStateFlow(true)
+    private val searchQueryFlow = MutableStateFlow("")
+    private val isDrawerOpenFlow = MutableStateFlow(false)
+    private val isSettingsOpenFlow = MutableStateFlow(false)
+    private val isDefaultLauncherFlow = MutableStateFlow(false)
+    private val selectedAppForMenuFlow = MutableStateFlow<AppInfo?>(null)
+    private val pagerResetTriggerFlow = MutableStateFlow(0)
+
+    private data class NavigationFlags(
+        val isDrawerOpen: Boolean,
+        val isSettingsOpen: Boolean,
+        val isDefaultLauncher: Boolean,
+        val selectedAppForMenu: AppInfo?,
+        val pagerResetTrigger: Int,
+    )
+
+    private data class PreferencesSnapshot(
+        val mode: LauncherMode,
+        val gridSize: HomeGridSize,
+        val iconSizeOption: AppIconSizeOption,
+        val showHomeAppLabels: Boolean,
+        val savedDockSlots: List<String?>?,
+        val homeItems: List<HomeItemPlacement>,
+        val homeOnlyItems: List<HomeItemPlacement>?,
+    )
+
+    private val navigationFlagsFlow = combine(
+        isDrawerOpenFlow,
+        isSettingsOpenFlow,
+        isDefaultLauncherFlow,
+        selectedAppForMenuFlow,
+        pagerResetTriggerFlow,
+    ) { drawerOpen, settingsOpen, defaultLauncher, selectedApp, pagerReset ->
+        NavigationFlags(
+            isDrawerOpen = drawerOpen,
+            isSettingsOpen = settingsOpen,
+            isDefaultLauncher = defaultLauncher,
+            selectedAppForMenu = selectedApp,
+            pagerResetTrigger = pagerReset,
+        )
+    }
+
+    private val displayPrefsFlow = combine(
+        preferencesRepository.launcherMode,
+        preferencesRepository.homeGridSize,
+        preferencesRepository.appIconSizeOption,
+        preferencesRepository.showHomeAppLabels,
+    ) { mode, gridSize, iconSizeOption, showHomeLabels ->
+        listOf(mode, gridSize, iconSizeOption, showHomeLabels)
+    }
+
+    private val layoutPrefsFlow = combine(
+        preferencesRepository.dockSlots,
+        preferencesRepository.homeItems,
+        preferencesRepository.homeOnlyItems,
+    ) { savedDockSlots, homeItems, homeOnlyItems ->
+        Triple(savedDockSlots, homeItems, homeOnlyItems)
+    }
+
+    private val preferencesSnapshotFlow = combine(
+        displayPrefsFlow,
+        layoutPrefsFlow,
+    ) { display, layout ->
+        PreferencesSnapshot(
+            mode = display[0] as LauncherMode,
+            gridSize = display[1] as HomeGridSize,
+            iconSizeOption = display[2] as AppIconSizeOption,
+            showHomeAppLabels = display[3] as Boolean,
+            savedDockSlots = layout.first,
+            homeItems = layout.second,
+            homeOnlyItems = layout.third,
+        )
+    }
+
+    val uiState: StateFlow<LauncherUiState> = combine(
+        allAppsFlow,
+        defaultDockAppsFlow,
+        isLoadingFlow,
+        searchQueryFlow,
+        preferencesSnapshotFlow,
+        navigationFlagsFlow,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val allApps = values[0] as List<AppInfo>
+        @Suppress("UNCHECKED_CAST")
+        val defaultDockApps = values[1] as List<AppInfo>
+        val isLoading = values[2] as Boolean
+        val query = values[3] as String
+        val prefs = values[4] as PreferencesSnapshot
+        val nav = values[5] as NavigationFlags
+
+        val filtered = if (query.isBlank()) {
+            allApps
+        } else {
+            val trimmed = query.trim()
+            allApps.filter { app ->
+                app.label.contains(trimmed, ignoreCase = true)
+            }
+        }
+
+        val dockSlots = resolveDockSlots(allApps, defaultDockApps, prefs.savedDockSlots)
+        val dockApps = dockSlots.filterNotNull()
+        val resolvedHomeItems = LauncherLayoutEngine.resolveHomeItems(
+            placements = prefs.homeItems,
+            allApps = allApps,
+            gridSize = prefs.gridSize,
+        )
+        val resolvedHomeOnlyItems = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = prefs.homeOnlyItems,
+            allApps = allApps,
+            gridSize = prefs.gridSize,
+        )
+
+        LauncherUiState(
+            isLoading = isLoading,
+            allApps = allApps,
+            filteredApps = filtered,
+            dockApps = dockApps,
+            dockSlots = dockSlots,
+            homeItems = resolvedHomeItems,
+            homeOnlyItems = resolvedHomeOnlyItems,
+            searchQuery = query,
+            launcherMode = prefs.mode,
+            homeGridSize = prefs.gridSize,
+            appIconSizeOption = prefs.iconSizeOption,
+            showHomeAppLabels = prefs.showHomeAppLabels,
+            isDrawerOpen = nav.isDrawerOpen,
+            isSettingsOpen = nav.isSettingsOpen,
+            isDefaultLauncher = nav.isDefaultLauncher,
+            selectedAppForMenu = nav.selectedAppForMenu,
+            pagerResetTrigger = nav.pagerResetTrigger,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = LauncherUiState(),
+    )
+
+    init {
+        refreshInstalledApps()
+        refreshDefaultLauncherStatus()
+        viewModelScope.launch {
+            appsRepository.observePackageChanges().collect {
+                refreshInstalledApps()
+                refreshDefaultLauncherStatus()
+            }
+        }
+    }
+
+    fun refreshInstalledApps() {
+        viewModelScope.launch {
+            val apps = appsRepository.loadLaunchableApps()
+            val resolvedDefaultDock = appsRepository.resolveDefaultDockApps(apps)
+            allAppsFlow.value = apps
+            defaultDockAppsFlow.value = resolvedDefaultDock
+            isLoadingFlow.value = false
+        }
+    }
+
+    fun refreshDefaultLauncherStatus() {
+        isDefaultLauncherFlow.value = appsRepository.isDefaultLauncher()
+    }
+
+    suspend fun loadIcon(app: AppInfo): ProcessedAppIcon? = appsRepository.loadAppIcon(app)
+
+    fun getCachedIcon(app: AppInfo): ProcessedAppIcon? = appsRepository.getCachedIcon(app.componentKey)
+
+    fun launchApp(app: AppInfo): Boolean {
+        val launched = appsRepository.launchApp(app)
+        if (launched) {
+            selectedAppForMenuFlow.value = null
+            isDrawerOpenFlow.value = false
+            searchQueryFlow.value = ""
+        }
+        return launched
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        searchQueryFlow.value = query
+    }
+
+    fun openDrawer() {
+        if (!isSettingsOpenFlow.value) {
+            isDrawerOpenFlow.value = true
+        }
+    }
+
+    fun closeDrawer() {
+        isDrawerOpenFlow.value = false
+        searchQueryFlow.value = ""
+    }
+
+    fun openSettings() {
+        selectedAppForMenuFlow.value = null
+        isDrawerOpenFlow.value = false
+        refreshDefaultLauncherStatus()
+        isSettingsOpenFlow.value = true
+    }
+
+    fun closeSettings() {
+        isSettingsOpenFlow.value = false
+    }
+
+    fun setLauncherMode(mode: LauncherMode) {
+        viewModelScope.launch {
+            preferencesRepository.setLauncherMode(mode)
+            if (mode == LauncherMode.HOME_ONLY) {
+                isDrawerOpenFlow.value = false
+                searchQueryFlow.value = ""
+            }
+        }
+    }
+
+    fun setHomeGridSize(gridSize: HomeGridSize) {
+        viewModelScope.launch {
+            preferencesRepository.setHomeGridSize(gridSize)
+        }
+    }
+
+    fun setAppIconSizeOption(sizeOption: AppIconSizeOption) {
+        viewModelScope.launch {
+            preferencesRepository.setAppIconSizeOption(sizeOption)
+        }
+    }
+
+    fun setShowHomeAppLabels(show: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setShowHomeAppLabels(show)
+        }
+    }
+
+    fun openDefaultHomeSettings(): Boolean = appsRepository.openDefaultHomeSettings()
+
+    fun openAppInfo(app: AppInfo): Boolean {
+        selectedAppForMenuFlow.value = null
+        return appsRepository.openAppInfo(app.packageName)
+    }
+
+    fun showAppActions(app: AppInfo) {
+        selectedAppForMenuFlow.value = app
+    }
+
+    fun dismissAppActions() {
+        selectedAppForMenuFlow.value = null
+    }
+
+    fun toggleDockPin(app: AppInfo): Boolean {
+        val currentSlots = currentDockSlotKeys()
+        val existingIdx = currentSlots.indexOfFirst { it == app.componentKey }
+        if (existingIdx == -1 && currentSlots.none { it == null }) {
+            return false
+        }
+        val updated = currentSlots.toMutableList()
+        if (existingIdx != -1) {
+            updated[existingIdx] = null
+        } else {
+            val firstEmpty = updated.indexOfFirst { it == null }
+            if (firstEmpty != -1) {
+                updated[firstEmpty] = app.componentKey
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.setDockSlots(updated)
+        }
+        selectedAppForMenuFlow.value = null
+        return true
+    }
+
+    fun resetDock() {
+        viewModelScope.launch {
+            preferencesRepository.resetDock()
+        }
+    }
+
+    fun dropOnHomeCell(
+        app: AppInfo,
+        source: DragSource,
+        sourceHomeItem: HomeItemPlacement?,
+        sourceDockIndex: Int?,
+        targetPage: Int,
+        targetColumn: Int,
+        targetRow: Int,
+    ) {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val updatedPlacements = LauncherLayoutEngine.moveOrPlaceOnHome(
+            currentPlacements = activePlacements,
+            app = app,
+            source = source,
+            sourceHomeItem = sourceHomeItem,
+            targetPage = targetPage,
+            targetColumn = targetColumn,
+            targetRow = targetRow,
+            gridSize = state.homeGridSize,
+        )
+
+        viewModelScope.launch {
+            saveActiveHomePlacements(state.launcherMode, updatedPlacements)
+            if (source == DragSource.DOCK && sourceDockIndex != null) {
+                val updatedDock = currentDockSlotKeys().toMutableList()
+                val safeIdx = sourceDockIndex.coerceIn(0, LauncherPreferencesRepository.MAX_DOCK_APPS - 1)
+                updatedDock[safeIdx] = null
+                preferencesRepository.setDockSlots(updatedDock)
+            }
+        }
+    }
+
+    fun dropOnDockSlot(
+        app: AppInfo,
+        source: DragSource,
+        sourceHomeItem: HomeItemPlacement?,
+        sourceDockIndex: Int?,
+        targetSlotIndex: Int,
+    ) {
+        val state = uiState.value
+        val currentSlots = currentDockSlotKeys()
+        val outcome = LauncherLayoutEngine.placeOnDockSlot(
+            currentSlotKeys = currentSlots,
+            allApps = state.allApps,
+            app = app,
+            source = source,
+            sourceDockIndex = sourceDockIndex,
+            targetSlotIndex = targetSlotIndex,
+        )
+
+        viewModelScope.launch {
+            preferencesRepository.setDockSlots(outcome.updatedDockSlots)
+            if (source == DragSource.HOME && sourceHomeItem != null) {
+                val activePlacements = activeHomePlacements(state)
+                val updatedHome = if (outcome.swappedOutAppKey != null) {
+                    val swappedApp = LauncherLayoutEngine.findAppByKeyOrPackage(
+                        allApps = state.allApps,
+                        componentKey = outcome.swappedOutAppKey,
+                        packageName = outcome.swappedOutAppKey,
+                    )
+                    val withoutSource = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem)
+                    if (swappedApp != null) {
+                        LauncherLayoutEngine.moveOrPlaceOnHome(
+                            currentPlacements = withoutSource,
+                            app = swappedApp,
+                            source = DragSource.DOCK,
+                            sourceHomeItem = null,
+                            targetPage = sourceHomeItem.page,
+                            targetColumn = sourceHomeItem.column,
+                            targetRow = sourceHomeItem.row,
+                            gridSize = state.homeGridSize,
+                        )
+                    } else {
+                        withoutSource
+                    }
+                } else {
+                    LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem)
+                }
+                saveActiveHomePlacements(state.launcherMode, updatedHome)
+            }
+        }
+    }
+
+    fun removeFromHome(homeItem: HomeItemPlacement) {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val updated = LauncherLayoutEngine.removeFromHome(activePlacements, homeItem)
+        viewModelScope.launch {
+            saveActiveHomePlacements(state.launcherMode, updated)
+        }
+    }
+
+    fun onHomePressed() {
+        selectedAppForMenuFlow.value = null
+        isSettingsOpenFlow.value = false
+        isDrawerOpenFlow.value = false
+        searchQueryFlow.value = ""
+        pagerResetTriggerFlow.update { it + 1 }
+    }
+
+    private fun currentDockSlotKeys(): List<String?> {
+        return uiState.value.dockSlots.map { it?.componentKey }
+    }
+
+    private fun activeHomePlacements(state: LauncherUiState): List<HomeItemPlacement> {
+        return when (state.launcherMode) {
+            LauncherMode.APP_DRAWER -> state.homeItems.map { it.placement }
+            LauncherMode.HOME_ONLY -> state.homeOnlyItems.map { it.placement }
+        }
+    }
+
+    private suspend fun saveActiveHomePlacements(
+        mode: LauncherMode,
+        placements: List<HomeItemPlacement>,
+    ) {
+        when (mode) {
+            LauncherMode.APP_DRAWER -> preferencesRepository.setHomeItems(placements)
+            LauncherMode.HOME_ONLY -> preferencesRepository.setHomeOnlyItems(placements)
+        }
+    }
+
+    private fun resolveDockSlots(
+        allApps: List<AppInfo>,
+        defaultDockApps: List<AppInfo>,
+        savedDockSlots: List<String?>?,
+    ): List<AppInfo?> {
+        if (allApps.isEmpty()) return List(LauncherPreferencesRepository.MAX_DOCK_APPS) { null }
+
+        if (savedDockSlots != null) {
+            return List(LauncherPreferencesRepository.MAX_DOCK_APPS) { index ->
+                val key = savedDockSlots.getOrNull(index) ?: return@List null
+                LauncherLayoutEngine.findAppByKeyOrPackage(allApps, key, key)
+            }
+        }
+
+        val defaults = defaultDockApps.take(LauncherPreferencesRepository.MAX_DOCK_APPS)
+        return List(LauncherPreferencesRepository.MAX_DOCK_APPS) { index ->
+            defaults.getOrNull(index)
+        }
+    }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "RepixelUI",
+  "description": "Launcher minimalista Material 3 Expressive con cajón de apps, dock personalizable y modo Solo Home.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

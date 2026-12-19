@@ -1,0 +1,439 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.AppIconSizeOption
+import com.example.model.AppInfo
+import com.example.model.DragSource
+import com.example.model.DragState
+import com.example.model.DropTarget
+import com.example.model.HomeGridSize
+import com.example.model.ProcessedAppIcon
+import com.example.model.ResolvedHomeItem
+import com.example.ui.components.AppGridItem
+import com.example.ui.components.DockBar
+import com.example.ui.components.PixelClockHeader
+import com.example.ui.components.relativeBoundsTo
+import com.example.ui.components.relativeOffsetTo
+import com.example.ui.components.resolveGridIconSize
+import com.example.ui.util.RepixelHaptics
+
+@Composable
+fun HomeOnlyScreen(
+    homeOnlyItems: List<ResolvedHomeItem>,
+    dockSlots: List<AppInfo?>,
+    gridSize: HomeGridSize,
+    iconSizeOption: AppIconSizeOption,
+    showHomeAppLabels: Boolean,
+    dragState: DragState,
+    activeDropTarget: DropTarget,
+    isLoading: Boolean,
+    pagerResetTrigger: Int,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    rootCoordinates: () -> LayoutCoordinates?,
+    onRegisterHomeGrid: (Rect, Int) -> Unit,
+    onRegisterDockBounds: (Rect) -> Unit,
+    onRegisterDockSlotBounds: (Int, Rect) -> Unit,
+    onStartHomeItemDrag: (ResolvedHomeItem, Offset) -> Unit,
+    onStartDockSlotDrag: (Int, AppInfo, Offset) -> Unit,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    var screenCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var localHomeGridBounds by remember { mutableStateOf<Rect?>(null) }
+    var localDockBounds by remember { mutableStateOf<Rect?>(null) }
+    var currentPage by remember { mutableIntStateOf(0) }
+
+    val horizontalPadding = if (gridSize.columns >= 5) 12.dp else 18.dp
+    val showRemoveZone = dragState.isDragging && dragState.source == DragSource.HOME
+    val itemsByCellLookup = remember(homeOnlyItems) {
+        homeOnlyItems.associateBy {
+            Triple(it.placement.page, it.placement.column, it.placement.row)
+        }
+    }
+
+    fun isPointOnInteractiveApp(localOffset: Offset): Boolean {
+        val rootPos = screenCoords?.relativeOffsetTo(rootCoordinates(), localOffset) ?: localOffset
+        if (localDockBounds?.contains(rootPos) == true) return true
+        val gridRect = localHomeGridBounds
+        if (gridRect != null && gridRect.width > 0f && gridRect.height > 0f && gridRect.contains(rootPos)) {
+            val relX = ((rootPos.x - gridRect.left) / gridRect.width).coerceIn(0f, 0.9999f)
+            val relY = ((rootPos.y - gridRect.top) / gridRect.height).coerceIn(0f, 0.9999f)
+            val col = (relX * gridSize.columns).toInt().coerceIn(0, gridSize.columns - 1)
+            val row = (relY * gridSize.rows).toInt().coerceIn(0, gridSize.rows - 1)
+            if (itemsByCellLookup.containsKey(Triple(currentPage, col, row))) return true
+        }
+        return false
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onGloballyPositioned { screenCoords = it }
+            .pointerInput(gridSize, itemsByCellLookup) {
+                detectTapGestures(
+                    onLongPress = { localOffset ->
+                        if (!dragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                            RepixelHaptics.performLongPress(haptic)
+                            onOpenSettings()
+                        }
+                    },
+                )
+            }
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = horizontalPadding, vertical = 14.dp)
+            .testTag("home_only_mode_screen"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 600.dp)
+                .align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            PixelClockHeader(
+                compact = true,
+                onOpenSettings = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    onOpenSettings()
+                },
+                modifier = Modifier
+                    .padding(top = 4.dp, start = 6.dp, end = 6.dp, bottom = 8.dp)
+                    .alpha(if (showRemoveZone) 0.18f else 1f),
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val columns = gridSize.columns
+                val rows = gridSize.rows
+
+                // Compute exact icon size once for both the Home grid and the Dock so they always match
+                val columnSpacing = if (columns >= 5) 2.dp else 4.dp
+                val cellWidth = (maxWidth - columnSpacing * (columns - 1)) / columns
+
+                // Estimate available grid height using the requested icon size's dock slot height
+                val preliminarySlotHeight = (iconSizeOption.sizeDp.dp + 8.dp).coerceAtLeast(56.dp) + 20.dp
+                val indicatorSpace = 26.dp
+                val availableGridHeight = (maxHeight - preliminarySlotHeight - indicatorSpace).coerceAtLeast(180.dp)
+                val rowSlotHeight = availableGridHeight / rows
+
+                val adaptedVerticalPadding = when {
+                    !showHomeAppLabels -> if (rowSlotHeight < 78.dp) 4.dp else 6.dp
+                    rowSlotHeight < 78.dp -> 2.dp
+                    else -> 4.dp
+                }
+                val adaptedLabelSpacing = if (rowSlotHeight < 78.dp) 3.dp else 5.dp
+                val reservedVerticalSpace = if (showHomeAppLabels) {
+                    24.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
+                } else {
+                    adaptedVerticalPadding * 2 + 4.dp
+                }
+                val adaptedIconSize = resolveGridIconSize(
+                    gridSize = gridSize,
+                    iconSizeOption = iconSizeOption,
+                    cellWidth = cellWidth,
+                    maxCellHeight = rowSlotHeight - reservedVerticalSpace,
+                )
+
+                val pageCount = remember(homeOnlyItems) {
+                    if (homeOnlyItems.isEmpty()) 0 else (homeOnlyItems.maxOf { it.placement.page } + 1)
+                }
+                val itemsByCell = remember(homeOnlyItems) {
+                    homeOnlyItems.associateBy {
+                        Triple(it.placement.page, it.placement.column, it.placement.row)
+                    }
+                }
+                val highlightedCell = activeDropTarget as? DropTarget.HomeCell
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        when {
+                            isLoading && homeOnlyItems.isEmpty() -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        strokeWidth = 3.dp,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.loading_apps),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            pageCount == 0 -> {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(24.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Apps,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(40.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.no_apps_available),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                val pagerState = rememberPagerState(pageCount = { pageCount })
+
+                                LaunchedEffect(pagerResetTrigger) {
+                                    if (pagerResetTrigger > 0 && pagerState.currentPage != 0) {
+                                        pagerState.animateScrollToPage(0)
+                                    }
+                                }
+
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    HorizontalPager(
+                                        state = pagerState,
+                                        userScrollEnabled = !dragState.isDragging,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxWidth()
+                                            .onGloballyPositioned { coords ->
+                                                val bounds = coords.relativeBoundsTo(rootCoordinates())
+                                                localHomeGridBounds = bounds
+                                                currentPage = pagerState.currentPage
+                                                onRegisterHomeGrid(bounds, pagerState.currentPage)
+                                            }
+                                            .testTag("home_pager"),
+                                    ) { pageIndex ->
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(vertical = if (showHomeAppLabels) 2.dp else 6.dp),
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            for (rowIndex in 0 until rows) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .weight(1f),
+                                                    horizontalArrangement = Arrangement.spacedBy(columnSpacing),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    for (colIndex in 0 until columns) {
+                                                        val item = itemsByCell[Triple(pageIndex, colIndex, rowIndex)]
+                                                        val isHighlighted = dragState.isDragging &&
+                                                            highlightedCell?.page == pageIndex &&
+                                                            highlightedCell.column == colIndex &&
+                                                            highlightedCell.row == rowIndex
+
+                                                        if (item != null) {
+                                                            val isDragged = dragState.isDragging &&
+                                                                dragState.source == DragSource.HOME &&
+                                                                dragState.sourceHomeItem == item.placement
+                                                            AppGridItem(
+                                                                app = item.app,
+                                                                loadIcon = loadIcon,
+                                                                getCachedIcon = getCachedIcon,
+                                                                onClick = { onAppClick(item.app) },
+                                                                onLongClick = { onAppLongClick(item.app) },
+                                                                iconSize = adaptedIconSize,
+                                                                showLabel = showHomeAppLabels,
+                                                                verticalPadding = adaptedVerticalPadding,
+                                                                labelSpacing = adaptedLabelSpacing,
+                                                                isDraggedSource = isDragged,
+                                                                isDropTargetHighlighted = isHighlighted,
+                                                                requireDragMovement = false,
+                                                                rootCoordinates = rootCoordinates,
+                                                                onDragStart = { rootPos ->
+                                                                    onStartHomeItemDrag(item, rootPos)
+                                                                },
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .fillMaxHeight()
+                                                                    .testTag("home_cell_${pageIndex}_${colIndex}_$rowIndex"),
+                                                            )
+                                                        } else {
+                                                            val emptyHighlightMod = if (isHighlighted) {
+                                                                Modifier
+                                                                    .clip(RoundedCornerShape(22.dp))
+                                                                    .background(
+                                                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                                    )
+                                                                    .border(
+                                                                        width = 1.5.dp,
+                                                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                                        shape = RoundedCornerShape(22.dp),
+                                                                    )
+                                                            } else {
+                                                                Modifier
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .weight(1f)
+                                                                    .fillMaxHeight()
+                                                                    .then(emptyHighlightMod)
+                                                                    .testTag("home_empty_cell_${pageIndex}_${colIndex}_$rowIndex"),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (pageCount > 1) {
+                                        HomePageIndicator(
+                                            pageCount = pageCount,
+                                            currentPage = pagerState.currentPage,
+                                            modifier = Modifier
+                                                .padding(vertical = 10.dp)
+                                                .testTag("page_indicator"),
+                                        )
+                                    } else {
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    DockBar(
+                        dockSlots = dockSlots,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick,
+                        iconSize = adaptedIconSize,
+                        isDragging = dragState.isDragging,
+                        draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
+                        highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
+                        rootCoordinates = rootCoordinates,
+                        onRegisterDockBounds = { bounds ->
+                            localDockBounds = bounds
+                            onRegisterDockBounds(bounds)
+                        },
+                        onRegisterSlotBounds = onRegisterDockSlotBounds,
+                        onStartSlotDrag = onStartDockSlotDrag,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomePageIndicator(
+    pageCount: Int,
+    currentPage: Int,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(pageCount) { index ->
+            val isSelected = index == currentPage
+            val width by animateDpAsState(
+                targetValue = if (isSelected) 20.dp else 6.dp,
+                animationSpec = spring(),
+                label = "indicator_width",
+            )
+            val color by animateColorAsState(
+                targetValue = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
+                label = "indicator_color",
+            )
+            Box(
+                modifier = Modifier
+                    .height(6.dp)
+                    .width(width)
+                    .clip(CircleShape)
+                    .background(color),
+            )
+        }
+    }
+}

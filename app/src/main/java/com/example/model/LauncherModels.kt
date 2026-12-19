@@ -1,0 +1,105 @@
+package com.example.model
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+
+enum class LauncherMode {
+    APP_DRAWER,
+    HOME_ONLY,
+}
+
+enum class HomeGridSize(
+    val columns: Int,
+    val rows: Int,
+    val label: String,
+) {
+    GRID_4X6(columns = 4, rows = 6, label = "4x6"),
+    GRID_4X7(columns = 4, rows = 7, label = "4x7"),
+    GRID_5X6(columns = 5, rows = 6, label = "5x6");
+
+    val itemsPerPage: Int
+        get() = columns * rows
+}
+
+enum class AppIconSizeOption(val sizeDp: Int) {
+    SMALL(46),
+    MEDIUM(54),
+    LARGE(62),
+}
+
+enum class IconType {
+    ADAPTIVE,
+    LEGACY_SOLID,
+    LEGACY_TRANSPARENT,
+}
+
+data class ProcessedAppIcon(
+    val bitmap: ImageBitmap,
+    val iconType: IconType,
+    val averageColor: Color? = null,
+)
+
+data class AppInfo(
+    val label: String,
+    val packageName: String,
+    val activityName: String,
+) {
+    val componentKey: String
+        get() = "$packageName/$activityName"
+}
+
+data class HomeItemPlacement(
+    val packageName: String,
+    val componentKey: String = "",
+    val page: Int,
+    val column: Int,
+    val row: Int,
+)
+
+data class ResolvedHomeItem(
+    val app: AppInfo,
+    val placement: HomeItemPlacement,
+)
+
+enum class DragSource {
+    DRAWER,
+    DOCK,
+    HOME,
+}
+
+data class DragState(
+    val isDragging: Boolean = false,
+    val draggedApp: AppInfo? = null,
+    val source: DragSource? = null,
+    val sourceDockIndex: Int? = null,
+    val sourceHomeItem: HomeItemPlacement? = null,
+    val fingerPosition: Offset = Offset.Zero,
+)
+
+sealed interface DropTarget {
+    data object None : DropTarget
+    data object RemoveFromHome : DropTarget
+    data class DockSlot(val index: Int) : DropTarget
+    data class HomeCell(val page: Int, val column: Int, val row: Int) : DropTarget
+}
+
+data class LauncherUiState(
+    val isLoading: Boolean = true,
+    val allApps: List<AppInfo> = emptyList(),
+    val filteredApps: List<AppInfo> = emptyList(),
+    val dockApps: List<AppInfo> = emptyList(),
+    val dockSlots: List<AppInfo?> = List(4) { null },
+    val homeItems: List<ResolvedHomeItem> = emptyList(),
+    val homeOnlyItems: List<ResolvedHomeItem> = emptyList(),
+    val searchQuery: String = "",
+    val launcherMode: LauncherMode = LauncherMode.APP_DRAWER,
+    val homeGridSize: HomeGridSize = HomeGridSize.GRID_4X6,
+    val appIconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
+    val showHomeAppLabels: Boolean = true,
+    val isDrawerOpen: Boolean = false,
+    val isSettingsOpen: Boolean = false,
+    val isDefaultLauncher: Boolean = false,
+    val selectedAppForMenu: AppInfo? = null,
+    val pagerResetTrigger: Int = 0,
+)
