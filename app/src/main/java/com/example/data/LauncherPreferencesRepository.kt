@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 private val Context.repixelDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "repixel_launcher_prefs"
@@ -230,14 +231,22 @@ class LauncherPreferencesRepository(private val context: Context) {
         fun decodeHomeItemsJson(raw: String): List<HomeItemPlacement> {
             return runCatching {
                 val array = JSONArray(raw)
+                val seenIds = mutableSetOf<String>()
                 buildList {
                     for (i in 0 until array.length()) {
                         val obj = array.optJSONObject(i) ?: continue
                         val packageName = obj.optString("packageName", "")
                         if (packageName.isBlank()) continue
                         val componentKey = obj.optString("componentKey", "")
-                        val itemId = obj.optString("id", "").ifBlank {
-                            componentKey.ifBlank { packageName }
+                        val rawId = obj.optString("id", "").trim()
+                        val itemId = if (rawId.isNotEmpty() && seenIds.add(rawId)) {
+                            rawId
+                        } else {
+                            var generated = UUID.randomUUID().toString()
+                            while (!seenIds.add(generated)) {
+                                generated = UUID.randomUUID().toString()
+                            }
+                            generated
                         }
                         add(
                             HomeItemPlacement(

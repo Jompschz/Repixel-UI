@@ -342,7 +342,8 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("home_pager").assertIsDisplayed()
         composeRule.onNodeWithTag("page_indicator").assertIsDisplayed()
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
-        composeRule.onNodeWithText("App 1").assertIsDisplayed()
+        composeRule.onNodeWithText("App 1").assertDoesNotExist()
+        composeRule.onNodeWithText("App 5").assertIsDisplayed()
     }
 
     @Test
@@ -575,7 +576,7 @@ class RepixelLauncherTest {
         }
 
         val gridIconWidth = composeRule
-            .onNodeWithTag("grid_icon_${sampleApps.first().packageName}", useUnmergedTree = true)
+            .onNodeWithTag("grid_icon_${sampleApps[4].packageName}", useUnmergedTree = true)
             .getBoundsInRoot()
             .width
         val dockIconWidth = composeRule
@@ -753,7 +754,12 @@ class RepixelLauncherTest {
             gridSize = HomeGridSize.GRID_4X6,
         )
         assertEquals(1, step1.size)
-        assertEquals(HomeItemPlacement(appA.packageName, appA.componentKey, 0, 1, 1), step1[0])
+        assertEquals(appA.packageName, step1[0].packageName)
+        assertEquals(appA.componentKey, step1[0].componentKey)
+        assertEquals(0, step1[0].page)
+        assertEquals(1, step1[0].column)
+        assertEquals(1, step1[0].row)
+        assertTrue(step1[0].id.isNotBlank())
 
         // Place appB from drawer onto occupied (0, 1, 1) -> lands at nearest free cell
         val step2 = LauncherLayoutEngine.moveOrPlaceOnHome(
@@ -1790,8 +1796,8 @@ class RepixelLauncherTest {
         var modeState by mutableStateOf(LauncherMode.APP_DRAWER)
         var showDockBgState by mutableStateOf(true)
         val bottomRowItem = HomeItemPlacement(
-            packageName = sampleApps[0].packageName,
-            componentKey = sampleApps[0].componentKey,
+            packageName = sampleApps[4].packageName,
+            componentKey = sampleApps[4].componentKey,
             page = 0,
             column = 0,
             row = 6,
@@ -1806,8 +1812,8 @@ class RepixelLauncherTest {
                         allApps = sampleApps,
                         filteredApps = sampleApps,
                         dockSlots = sampleApps.take(4),
-                        homeItems = listOf(ResolvedHomeItem(sampleApps[0], bottomRowItem)),
-                        homeOnlyItems = listOf(ResolvedHomeItem(sampleApps[0], bottomRowItem)),
+                        homeItems = listOf(ResolvedHomeItem(sampleApps[4], bottomRowItem)),
+                        homeOnlyItems = listOf(ResolvedHomeItem(sampleApps[4], bottomRowItem)),
                         launcherMode = modeState,
                         homeGridSize = HomeGridSize.GRID_4X7,
                         appIconSizeOption = AppIconSizeOption.LARGE,
@@ -2115,5 +2121,695 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         assertFalse(isDrawerOpen)
     }
+
+    @Test
+    fun homePager_isEdgeToEdge_andExpressiveIndicatorTogglesByPageCount() {
+        var homeItemsState by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[0],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[0].packageName,
+                        componentKey = sampleApps[0].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeItems = homeItemsState,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val screenBounds = composeRule.onNodeWithTag("home_drawer_mode_screen").getBoundsInRoot()
+        val pagerBounds = composeRule.onNodeWithTag("home_pager").getBoundsInRoot()
+        val dockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+
+        // HorizontalPager spans full screen width edge-to-edge
+        assertEquals(screenBounds.left.value, pagerBounds.left.value, 0.5f)
+        assertEquals(screenBounds.right.value, pagerBounds.right.value, 0.5f)
+        // Page indicator hidden with only 1 page
+        composeRule.onNodeWithTag("page_indicator").assertDoesNotExist()
+
+        // Add an item on page 1 -> indicator appears fixed above dock and outside pager
+        homeItemsState = homeItemsState + ResolvedHomeItem(
+            app = sampleApps[1],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[1].packageName,
+                componentKey = sampleApps[1].componentKey,
+                page = 1,
+                column = 0,
+                row = 0,
+            ),
+        )
+        composeRule.waitForIdle()
+
+        val indicatorBounds = composeRule.onNodeWithTag("page_indicator").assertIsDisplayed().getBoundsInRoot()
+        assertTrue(indicatorBounds.bottom.value <= dockBounds.top.value + 0.5f)
+        assertTrue(indicatorBounds.top.value >= composeRule.onNodeWithTag("home_pager").getBoundsInRoot().bottom.value - 0.5f)
+    }
+
+    @Test
+    fun layoutEngine_allowsDuplicateHomeInstances_andDeletesOnlyTargetInstanceId() {
+        val appA = sampleApps[0]
+
+        val first = LauncherLayoutEngine.moveOrPlaceOnHome(
+            currentPlacements = emptyList(),
+            app = appA,
+            source = DragSource.DRAWER,
+            sourceHomeItem = null,
+            targetPage = 0,
+            targetColumn = 0,
+            targetRow = 0,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        val withDuplicate = LauncherLayoutEngine.moveOrPlaceOnHome(
+            currentPlacements = first,
+            app = appA,
+            source = DragSource.DRAWER,
+            sourceHomeItem = null,
+            targetPage = 1,
+            targetColumn = 2,
+            targetRow = 3,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+
+        assertEquals(2, withDuplicate.size)
+        val copy1 = withDuplicate[0]
+        val copy2 = withDuplicate[1]
+        assertTrue(copy1.id != copy2.id)
+        assertEquals(appA.componentKey, copy1.componentKey)
+        assertEquals(appA.componentKey, copy2.componentKey)
+
+        // Resolve preserves distinct instanceIds
+        val resolved = LauncherLayoutEngine.resolveHomeItems(
+            placements = withDuplicate,
+            allApps = sampleApps,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(2, resolved.size)
+        assertEquals(setOf(copy1.id, copy2.id), resolved.map { it.id }.toSet())
+
+        // Removing copy1 empties page 0 so empty-page cleanup shifts copy2 to page 0 preserving (col, row)
+        val afterRemove = LauncherLayoutEngine.removeFromHome(withDuplicate, copy1)
+        assertEquals(1, afterRemove.size)
+        assertEquals(copy2.id, afterRemove[0].id)
+        assertEquals(0, afterRemove[0].page)
+        assertEquals(2, afterRemove[0].column)
+        assertEquals(3, afterRemove[0].row)
+    }
+
+    @Test
+    fun homeOnlyMode_excludesDockAppsAndRestoresThemWhenUnpinned() {
+        val dockApps = listOf(sampleApps[0], sampleApps[1])
+        val dockKeys = dockApps.map { it.componentKey }.toSet()
+
+        val initialHomeOnly = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = null,
+            allApps = sampleApps,
+            gridSize = HomeGridSize.GRID_4X6,
+            dockComponentKeys = dockKeys,
+        )
+        assertTrue(initialHomeOnly.none { it.app.componentKey in dockKeys })
+        assertEquals(sampleApps.size - dockApps.size, initialHomeOnly.size)
+
+        // Unpin sampleApps[0] from dock -> it reappears automatically in Home-only grid
+        val saved = initialHomeOnly.map { it.placement }
+        val afterUnpin = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = saved,
+            allApps = sampleApps,
+            gridSize = HomeGridSize.GRID_4X6,
+            dockComponentKeys = setOf(sampleApps[1].componentKey),
+        )
+        assertTrue(afterUnpin.any { it.app.componentKey == sampleApps[0].componentKey })
+        assertTrue(afterUnpin.none { it.app.componentKey == sampleApps[1].componentKey })
+        assertEquals(sampleApps.size - 1, afterUnpin.size)
+
+        // App-drawer Home layout still allows copies of docked apps freely
+        val homeWithDockedCopy = LauncherLayoutEngine.resolveHomeItems(
+            placements = listOf(
+                HomeItemPlacement(
+                    packageName = sampleApps[0].packageName,
+                    componentKey = sampleApps[0].componentKey,
+                    page = 0,
+                    column = 0,
+                    row = 0,
+                ),
+            ),
+            allApps = sampleApps,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(1, homeWithDockedCopy.size)
+    }
+
+    @Test
+    fun unifiedSearchBar_staysDisplayedAndDisabledWhileDraggingHomeIcon() {
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeItems = listOf(
+                            ResolvedHomeItem(
+                                app = sampleApps[0],
+                                placement = HomeItemPlacement(
+                                    packageName = sampleApps[0].packageName,
+                                    componentKey = sampleApps[0].componentKey,
+                                    page = 0,
+                                    column = 1,
+                                    row = 2,
+                                ),
+                            ),
+                        ),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val homeCell = composeRule.onNodeWithTag("home_cell_0_1_2")
+        homeCell.performTouchInput {
+            down(center)
+            advanceEventTime(400)
+            moveBy(Offset(40f, 40f))
+            advanceEventTime(100)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+        // Search bar remains mounted and visible (dimmed) instead of disappearing
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+
+        homeCell.performTouchInput { up() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun homeOnlyMode_autoCompactsGapsFromSparseLayoutUninstallAndDockPin() {
+        val grid = HomeGridSize.GRID_4X6
+        // Saved placements intentionally contain wide holes and out-of-order coordinates
+        val sparseSaved = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 3, row = 4, id = "id-0"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 0, column = 0, row = 1, id = "id-1"),
+            HomeItemPlacement(sampleApps[2].packageName, sampleApps[2].componentKey, page = 1, column = 2, row = 2, id = "id-2"),
+            HomeItemPlacement(sampleApps[3].packageName, sampleApps[3].componentKey, page = 1, column = 3, row = 5, id = "id-3"),
+            HomeItemPlacement(sampleApps[4].packageName, sampleApps[4].componentKey, page = 2, column = 1, row = 0, id = "id-4"),
+            HomeItemPlacement(sampleApps[5].packageName, sampleApps[5].componentKey, page = 2, column = 2, row = 3, id = "id-5"),
+        )
+
+        // Expected reading order sorted by (page, row, column): 1, 0, 2, 3, 4, 5
+        val compacted = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = sparseSaved,
+            allApps = sampleApps,
+            gridSize = grid,
+        )
+        assertEquals(
+            listOf(sampleApps[1], sampleApps[0], sampleApps[2], sampleApps[3], sampleApps[4], sampleApps[5])
+                .map { it.componentKey },
+            compacted.map { it.app.componentKey },
+        )
+        compacted.forEachIndexed { index, item ->
+            assertEquals(0, item.placement.page)
+            assertEquals(index / grid.columns, item.placement.row)
+            assertEquals(index % grid.columns, item.placement.column)
+        }
+
+        // Simulate uninstalling sampleApps[0] (index 1) and pinning sampleApps[3] (index 3) to the dock
+        val installedAfterUninstall = sampleApps.filterNot { it.componentKey == sampleApps[0].componentKey }
+        val afterUninstallAndPin = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = compacted.map { it.placement },
+            allApps = installedAfterUninstall,
+            gridSize = grid,
+            dockComponentKeys = setOf(sampleApps[3].componentKey),
+        )
+        assertEquals(
+            listOf(sampleApps[1], sampleApps[2], sampleApps[4], sampleApps[5]).map { it.componentKey },
+            afterUninstallAndPin.map { it.app.componentKey },
+        )
+        afterUninstallAndPin.forEachIndexed { index, item ->
+            assertEquals(0, item.placement.page)
+            assertEquals(0, item.placement.row)
+            assertEquals(index, item.placement.column)
+        }
+    }
+
+    @Test
+    fun homeOnlyMode_reorderShiftsNeighborsForwardBackwardAndAcrossPages() {
+        val grid = HomeGridSize.GRID_4X6
+        val apps = (0 until 26).map { idx ->
+            AppInfo("App $idx", "com.example.app$idx", "MainActivity")
+        }
+        val initial = LauncherLayoutEngine.buildDefaultHomeOnlyPlacements(apps, grid)
+
+        // Move App 0 (page 0, col 0, row 0) forward to page 0, col 2, row 0 -> App 1 and App 2 shift left
+        val afterForward = LauncherLayoutEngine.reorderHomeOnly(
+            currentPlacements = initial,
+            app = apps[0],
+            source = DragSource.HOME,
+            sourceHomeItem = initial[0],
+            targetPage = 0,
+            targetColumn = 2,
+            targetRow = 0,
+            gridSize = grid,
+        )
+        assertEquals(
+            listOf("com.example.app1", "com.example.app2", "com.example.app0", "com.example.app3"),
+            afterForward.take(4).map { it.packageName },
+        )
+        afterForward.forEachIndexed { index, item ->
+            assertEquals(index / grid.itemsPerPage, item.page)
+            assertEquals((index % grid.itemsPerPage) / grid.columns, item.row)
+            assertEquals((index % grid.itemsPerPage) % grid.columns, item.column)
+        }
+
+        // Move App 25 (page 1, col 1, row 0) backward onto page 0, col 0, row 0 -> shifts everything right across page break
+        val app25Placement = afterForward.first { it.packageName == "com.example.app25" }
+        val afterCrossPage = LauncherLayoutEngine.reorderHomeOnly(
+            currentPlacements = afterForward,
+            app = apps[25],
+            source = DragSource.HOME,
+            sourceHomeItem = app25Placement,
+            targetPage = 0,
+            targetColumn = 0,
+            targetRow = 0,
+            gridSize = grid,
+        )
+        assertEquals("com.example.app25", afterCrossPage[0].packageName)
+        assertEquals(0, afterCrossPage[0].page)
+        assertEquals(0, afterCrossPage[0].column)
+        assertEquals(0, afterCrossPage[0].row)
+        assertEquals(1, afterCrossPage[24].page)
+        assertEquals(0, afterCrossPage[24].column)
+        assertEquals(0, afterCrossPage[24].row)
+        assertEquals(1, afterCrossPage[25].page)
+        assertEquals(1, afterCrossPage[25].column)
+        assertEquals(0, afterCrossPage[25].row)
+
+        // Dragging a docked app into index 1 inserts cleanly without creating gaps or duplicates
+        val dockApp = AppInfo("Dock App", "com.example.dockapp", "MainActivity")
+        val afterDockInsert = LauncherLayoutEngine.reorderHomeOnly(
+            currentPlacements = afterCrossPage,
+            app = dockApp,
+            source = DragSource.DOCK,
+            sourceHomeItem = null,
+            targetPage = 0,
+            targetColumn = 1,
+            targetRow = 0,
+            gridSize = grid,
+        )
+        assertEquals(27, afterDockInsert.size)
+        assertEquals("com.example.dockapp", afterDockInsert[1].packageName)
+        afterDockInsert.forEachIndexed { index, item ->
+            assertEquals(index / grid.itemsPerPage, item.page)
+            assertEquals((index % grid.itemsPerPage) / grid.columns, item.row)
+            assertEquals((index % grid.itemsPerPage) % grid.columns, item.column)
+        }
+    }
+
+    @Test
+    fun homeOnlyMode_replaceInPlacePreservesGapFreeCompaction() {
+        val grid = HomeGridSize.GRID_4X6
+        val sparse = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 0, row = 0, id = "a"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 0, column = 3, row = 2, id = "b"),
+            HomeItemPlacement(sampleApps[2].packageName, sampleApps[2].componentKey, page = 1, column = 1, row = 1, id = "c"),
+        )
+
+        val replaced = LauncherLayoutEngine.replaceInHomeOnly(
+            currentPlacements = sparse,
+            sourceHomeItem = sparse[1],
+            replacementApp = sampleApps[5],
+            gridSize = grid,
+        )
+        assertEquals(
+            listOf(sampleApps[0], sampleApps[5], sampleApps[2]).map { it.componentKey },
+            replaced.map { it.componentKey },
+        )
+        replaced.forEachIndexed { index, item ->
+            assertEquals(0, item.page)
+            assertEquals(0, item.row)
+            assertEquals(index, item.column)
+        }
+    }
+
+    @Test
+    fun appDrawerMode_preservesFreeGapsAndDuplicatesUnchanged() {
+        val grid = HomeGridSize.GRID_4X6
+        val initial = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 0, row = 0, id = "inst-1"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 0, column = 3, row = 4, id = "inst-2"),
+        )
+
+        // Adding a duplicate of sampleApps[0] at an arbitrary cell keeps gaps untouched
+        val withDuplicate = LauncherLayoutEngine.moveOrPlaceOnHome(
+            currentPlacements = initial,
+            app = sampleApps[0],
+            source = DragSource.DRAWER,
+            sourceHomeItem = null,
+            targetPage = 1,
+            targetColumn = 2,
+            targetRow = 3,
+            gridSize = grid,
+        )
+        val resolved = LauncherLayoutEngine.resolveHomeItems(withDuplicate, sampleApps, grid)
+        assertEquals(3, resolved.size)
+        assertEquals(Triple(0, 0, 0), Triple(resolved[0].placement.page, resolved[0].placement.column, resolved[0].placement.row))
+        assertEquals(Triple(0, 3, 4), Triple(resolved[1].placement.page, resolved[1].placement.column, resolved[1].placement.row))
+        assertEquals(Triple(1, 2, 3), Triple(resolved[2].placement.page, resolved[2].placement.column, resolved[2].placement.row))
+        assertEquals(3, resolved.map { it.placement.id }.toSet().size)
+    }
+
+    @Test
+    fun edgeDropZone_hitTestRespectsVerticalBoundsAndNavigationAvailability() {
+        val bounds = androidx.compose.ui.geometry.Rect(left = 0f, top = 100f, right = 400f, bottom = 700f)
+        val edgeWidth = 28f
+
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.LEFT,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(12f, 300f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = true,
+                canNavigateRight = true,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.NONE,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(12f, 300f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = false,
+                canNavigateRight = true,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.RIGHT,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(388f, 300f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = false,
+                canNavigateRight = true,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.NONE,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(200f, 300f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = true,
+                canNavigateRight = true,
+            ),
+        )
+        // Above or below grid area does not trigger edge paging
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.NONE,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(390f, 50f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = true,
+                canNavigateRight = true,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.DragEdgeZone.NONE,
+            com.example.ui.components.detectHoveredEdgeZone(
+                fingerPosition = Offset(390f, 760f),
+                containerBounds = bounds,
+                edgeWidthPx = edgeWidth,
+                canNavigateLeft = true,
+                canNavigateRight = true,
+            ),
+        )
+    }
+
+    @Test
+    fun layoutEngine_removeEmptyPages_cleansIntermediateTrailingAndLeadingEmptyPages() {
+        val grid = HomeGridSize.GRID_4X6
+        val sparsePages = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 1, row = 2, id = "p0"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 1, column = 0, row = 0, id = "p1"),
+            HomeItemPlacement(sampleApps[2].packageName, sampleApps[2].componentKey, page = 2, column = 3, row = 4, id = "p2"),
+        )
+
+        // Removing the sole item on intermediate page 1 collapses page 2 -> page 1 while preserving (col, row)
+        val afterDeleteMiddle = LauncherLayoutEngine.removeFromHome(sparsePages, sparsePages[1])
+        assertEquals(2, afterDeleteMiddle.size)
+        assertEquals(Triple(0, 1, 2), Triple(afterDeleteMiddle[0].page, afterDeleteMiddle[0].column, afterDeleteMiddle[0].row))
+        assertEquals(Triple(1, 3, 4), Triple(afterDeleteMiddle[1].page, afterDeleteMiddle[1].column, afterDeleteMiddle[1].row))
+
+        // Moving the sole item on page 1 onto page 0 eliminates trailing empty page 1
+        val afterMoveToPage0 = LauncherLayoutEngine.moveOrPlaceOnHome(
+            currentPlacements = afterDeleteMiddle,
+            app = sampleApps[2],
+            source = DragSource.HOME,
+            sourceHomeItem = afterDeleteMiddle[1],
+            targetPage = 0,
+            targetColumn = 2,
+            targetRow = 2,
+            gridSize = grid,
+        )
+        assertTrue(afterMoveToPage0.all { it.page == 0 })
+
+        // Uninstalling the sole app on page 1 inside resolveHomeItems also removes the empty page
+        val installedWithoutApp1 = sampleApps.filterNot { it.componentKey == sampleApps[1].componentKey }
+        val resolvedAfterUninstall = LauncherLayoutEngine.resolveHomeItems(sparsePages, installedWithoutApp1, grid)
+        assertEquals(listOf(0, 1), resolvedAfterUninstall.map { it.placement.page })
+    }
+
+    @Test
+    fun edgeDropZones_hiddenWhenIdle_andHoverRightCreatesSingleNewPage() {
+        val homeItem = ResolvedHomeItem(
+            app = sampleApps[0],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[0].packageName,
+                componentKey = sampleApps[0].componentKey,
+                page = 0,
+                column = 1,
+                row = 2,
+            ),
+        )
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeItems = listOf(homeItem),
+                        homeOnlyItems = listOf(homeItem),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        // Completely clean edges when idle
+        composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
+        composeRule.onNodeWithTag("page_indicator").assertDoesNotExist()
+
+        val homeRootNode = composeRule.onNodeWithTag("home_drawer_mode_screen")
+        val rootBounds = homeRootNode.getBoundsInRoot()
+        val cellBounds = composeRule.onNodeWithTag("home_cell_0_1_2").getBoundsInRoot()
+        val cellCenterX = with(composeRule.density) { (((cellBounds.left + cellBounds.right) / 2f) - rootBounds.left).toPx() }
+        val cellCenterY = with(composeRule.density) { (((cellBounds.top + cellBounds.bottom) / 2f) - rootBounds.top).toPx() }
+        val rightEdgeX = with(composeRule.density) { (rootBounds.right - rootBounds.left).toPx() } - 6f
+        val leftEdgeX = 6f
+
+        composeRule.mainClock.autoAdvance = false
+        try {
+            homeRootNode.performTouchInput {
+                down(Offset(cellCenterX, cellCenterY))
+                advanceEventTime(400)
+                moveTo(Offset(rightEdgeX, cellCenterY))
+            }
+            composeRule.mainClock.advanceTimeBy(200)
+
+            // While dragging on page 0 (single page): right guide is visible, left guide is hidden
+            composeRule.onNodeWithTag("edge_drop_zone_right").assertIsDisplayed()
+            composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+            // Hover < 450ms should not create a new page yet
+            composeRule.onNodeWithTag("page_indicator").assertDoesNotExist()
+
+            // Completing >= 450ms creates exactly 1 trailing empty page, scrolls to it, and reveals left edge guide
+            composeRule.mainClock.advanceTimeBy(350)
+            composeRule.mainClock.advanceTimeBy(800)
+            composeRule.onNodeWithTag("page_indicator").assertIsDisplayed()
+            composeRule.onNodeWithTag("edge_drop_zone_left").assertIsDisplayed()
+            // Right guide hidden on the newly created empty page so no second empty page is created
+            composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
+
+            // Move back to left edge (in root coordinates) and wait -> navigates back to page 0 where right guide reappears
+            homeRootNode.performTouchInput {
+                moveTo(Offset(leftEdgeX, cellCenterY))
+                advanceEventTime(32)
+            }
+            composeRule.mainClock.advanceTimeBy(16)
+            composeRule.waitForIdle()
+            composeRule.mainClock.advanceTimeBy(600)
+            composeRule.waitForIdle()
+            composeRule.mainClock.advanceTimeBy(1200)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+            composeRule.onNodeWithTag("edge_drop_zone_right").assertIsDisplayed()
+
+            // Releasing without dropping removes the temporary empty page and hides both edge guides
+            homeRootNode.performTouchInput { up() }
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
+        composeRule.onNodeWithTag("page_indicator").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeOnlyMode_edgeDropZonesShownWhileDraggingAndHiddenWhenIdle() {
+        val homeOnlyItem = ResolvedHomeItem(
+            app = sampleApps[4],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[4].packageName,
+                componentKey = sampleApps[4].componentKey,
+                page = 0,
+                column = 0,
+                row = 0,
+            ),
+        )
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeOnlyItems = listOf(homeOnlyItem),
+                        launcherMode = LauncherMode.HOME_ONLY,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+        composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
+
+        val cellNode = composeRule.onNodeWithTag("home_cell_0_0_0")
+        cellNode.performTouchInput {
+            down(center)
+            advanceEventTime(400)
+            moveBy(Offset(40f, 20f))
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("edge_drop_zone_right").assertIsDisplayed()
+        composeRule.onNodeWithTag("edge_drop_zone_left").assertDoesNotExist()
+
+        cellNode.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
+    }
 }
+
+
 

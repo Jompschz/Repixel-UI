@@ -5,6 +5,7 @@ import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.ResolvedHomeItem
+import java.util.UUID
 
 data class DockDropOutcome(
     val updatedDockSlots: List<String?>,
@@ -43,6 +44,7 @@ object LauncherLayoutEngine {
                 page = page,
                 column = column,
                 row = row,
+                id = UUID.randomUUID().toString(),
             )
         }
     }
@@ -54,6 +56,7 @@ object LauncherLayoutEngine {
     ): List<ResolvedHomeItem> {
         if (allApps.isEmpty() || placements.isEmpty()) return emptyList()
         val occupied = mutableSetOf<Triple<Int, Int, Int>>()
+        val seenIds = mutableSetOf<String>()
         val resolved = mutableListOf<ResolvedHomeItem>()
 
         for (raw in placements) {
@@ -73,6 +76,11 @@ object LauncherLayoutEngine {
                     gridSize = gridSize,
                 )
             }
+            val instanceId = if (raw.id.isNotBlank() && seenIds.add(raw.id)) {
+                raw.id
+            } else {
+                nextUniqueId(seenIds)
+            }
             occupied.add(finalCoord)
             resolved.add(
                 ResolvedHomeItem(
@@ -83,52 +91,218 @@ object LauncherLayoutEngine {
                         page = finalCoord.first,
                         column = finalCoord.second,
                         row = finalCoord.third,
+                        id = instanceId,
                     ),
                 )
             )
         }
-        return resolved
+        return removeEmptyPages(resolved.map { it.placement }).mapIndexed { index, cleaned ->
+            resolved[index].copy(placement = cleaned)
+        }
+    }
+
+    /**
+     * Removes completely empty intermediate or trailing pages by re-indexing
+     * occupied pages sequentially starting from 0 while preserving each item's
+     * free (column, row) coordinates inside its page.
+     */
+    fun removeEmptyPages(
+        placements: List<HomeItemPlacement>,
+    ): List<HomeItemPlacement> {
+        if (placements.isEmpty()) return emptyList()
+        val occupiedPages = placements
+            .map { it.page.coerceAtLeast(0) }
+            .distinct()
+            .sorted()
+        val pageRemap = occupiedPages.withIndex().associate { (newIndex, oldPage) ->
+            oldPage to newIndex
+        }
+        return placements.map { item ->
+            val safeOldPage = item.page.coerceAtLeast(0)
+            val remappedPage = pageRemap[safeOldPage] ?: 0
+            if (remappedPage == item.page) item else item.copy(page = remappedPage)
+        }
+    }
+
+    fun compactHomeOnlyPlacements(
+        orderedPlacements: List<HomeItemPlacement>,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
+        val perPage = gridSize.itemsPerPage
+        val seenIds = mutableSetOf<String>()
+        return orderedPlacements.mapIndexed { index, item ->
+            val page = index / perPage
+            val inPageIndex = index % perPage
+            val row = inPageIndex / gridSize.columns
+            val column = inPageIndex % gridSize.columns
+            val uniqueId = if (item.id.isNotBlank() && seenIds.add(item.id)) {
+                item.id
+            } else {
+                nextUniqueId(seenIds)
+            }
+            item.copy(
+                page = page,
+                column = column,
+                row = row,
+                id = uniqueId,
+            )
+        }
     }
 
     fun resolveHomeOnlyItems(
         savedPlacements: List<HomeItemPlacement>?,
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,
+        dockComponentKeys: Set<String> = emptySet(),
     ): List<ResolvedHomeItem> {
         if (allApps.isEmpty()) return emptyList()
+        val nonDockApps = if (dockComponentKeys.isEmpty()) {
+            allApps
+        } else {
+            allApps.filterNot { it.componentKey in dockComponentKeys }
+        }
+        val nonDockByKey = nonDockApps.associateBy { it.componentKey }
+
         if (savedPlacements == null) {
-            return buildDefaultHomeOnlyPlacements(allApps, gridSize).mapIndexed { index, placement ->
-                ResolvedHomeItem(app = allApps[index], placement = placement)
+            return buildDefaultHomeOnlyPlacements(nonDockApps, gridSize).mapIndexed { index, placement ->
+                ResolvedHomeItem(app = nonDockApps[index], placement = placement)
             }
         }
 
-        val baseResolved = resolveHomeItems(savedPlacements, allApps, gridSize).toMutableList()
-        val presentKeys = baseResolved.map { it.app.componentKey }.toMutableSet()
-        val occupied = baseResolved
-            .map { Triple(it.placement.page, it.placement.column, it.placement.row) }
-            .toMutableSet()
-
-        // Append any newly installed apps that are not yet in the saved Home-only layout
-        for (app in allApps) {
-            if (app.componentKey !in presentKeys) {
-                val cell = findFirstFreeCell(occupied, gridSize)
-                occupied.add(cell)
-                presentKeys.add(app.componentKey)
-                baseResolved.add(
-                    ResolvedHomeItem(
-                        app = app,
-                        placement = HomeItemPlacement(
-                            packageName = app.packageName,
-                            componentKey = app.componentKey,
-                            page = cell.first,
-                            column = cell.second,
-                            row = cell.third,
-                        ),
+        // Preserve saved relative reading order (page -> row -> column), deduplicate, and exclude uninstalled/dock apps
+        val ordered = mutableListOf<Pair<AppInfo, HomeItemPlacement>>()
+        val presentKeys = mutableSetOf<String>()
+        val sortedSaved = savedPlacements.sortedWith(
+            compareBy({ it.page }, { it.row }, { it.column })
+        )
+        for (raw in sortedSaved) {
+            val resolvedApp = findAppByKeyOrPackage(nonDockApps, raw.componentKey, raw.packageName) ?: continue
+            if (presentKeys.add(resolvedApp.componentKey)) {
+                val app = nonDockByKey[resolvedApp.componentKey] ?: resolvedApp
+                ordered.add(
+                    app to raw.copy(
+                        packageName = app.packageName,
+                        componentKey = app.componentKey,
                     )
                 )
             }
         }
-        return baseResolved
+
+        // Append newly installed apps or apps unpinned from the dock at the end
+        for (app in nonDockApps) {
+            if (presentKeys.add(app.componentKey)) {
+                ordered.add(
+                    app to HomeItemPlacement(
+                        packageName = app.packageName,
+                        componentKey = app.componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                        id = UUID.randomUUID().toString(),
+                    )
+                )
+            }
+        }
+
+        val compacted = compactHomeOnlyPlacements(
+            orderedPlacements = ordered.map { it.second },
+            gridSize = gridSize,
+        )
+        return compacted.mapIndexed { index, placement ->
+            ResolvedHomeItem(app = ordered[index].first, placement = placement)
+        }
+    }
+
+    /**
+     * Reorders items in Home-only mode like iOS: moving an app shifts neighbors smoothly
+     * and always compacts continuously with zero empty gaps across pages.
+     */
+    fun reorderHomeOnly(
+        currentPlacements: List<HomeItemPlacement>,
+        app: AppInfo,
+        source: DragSource,
+        sourceHomeItem: HomeItemPlacement?,
+        targetPage: Int,
+        targetColumn: Int,
+        targetRow: Int,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
+        val safePage = targetPage.coerceAtLeast(0)
+        val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
+        val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
+        val targetLinearIndex = safePage * gridSize.itemsPerPage +
+            safeRow * gridSize.columns +
+            safeCol
+
+        val ordered = currentPlacements
+            .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
+            .toMutableList()
+
+        if (source == DragSource.HOME && sourceHomeItem != null) {
+            val sourceIndex = ordered.indexOfFirst { it.id == sourceHomeItem.id }.takeIf { it >= 0 }
+                ?: ordered.indexOfFirst {
+                    it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName
+                }
+            if (sourceIndex == -1) {
+                return compactHomeOnlyPlacements(ordered, gridSize)
+            }
+            val moved = ordered.removeAt(sourceIndex)
+            val insertIndex = targetLinearIndex.coerceIn(0, ordered.size)
+            ordered.add(insertIndex, moved)
+            return compactHomeOnlyPlacements(ordered, gridSize)
+        }
+
+        // Source is DOCK (or external insert): avoid duplicate entry in Home-only auto-grid and insert at target index
+        ordered.removeAll {
+            it.componentKey == app.componentKey ||
+                (it.componentKey.isBlank() && it.packageName == app.packageName)
+        }
+        val existingIds = ordered.map { it.id }.toMutableSet()
+        val inserted = HomeItemPlacement(
+            packageName = app.packageName,
+            componentKey = app.componentKey,
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            id = nextUniqueId(existingIds),
+        )
+        val insertIndex = targetLinearIndex.coerceIn(0, ordered.size)
+        ordered.add(insertIndex, inserted)
+        return compactHomeOnlyPlacements(ordered, gridSize)
+    }
+
+    /**
+     * Replaces a Home-only item in-place (used when swapping a Home app with a docked app)
+     * and preserves strict gap-free compaction.
+     */
+    fun replaceInHomeOnly(
+        currentPlacements: List<HomeItemPlacement>,
+        sourceHomeItem: HomeItemPlacement,
+        replacementApp: AppInfo,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
+        val ordered = currentPlacements
+            .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
+            .toMutableList()
+        val idx = ordered.indexOfFirst { it.id == sourceHomeItem.id }.takeIf { it >= 0 }
+            ?: ordered.indexOfFirst {
+                it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName
+            }
+        val existingIds = ordered.map { it.id }.toMutableSet()
+        val replacement = HomeItemPlacement(
+            packageName = replacementApp.packageName,
+            componentKey = replacementApp.componentKey,
+            page = sourceHomeItem.page,
+            column = sourceHomeItem.column,
+            row = sourceHomeItem.row,
+            id = nextUniqueId(existingIds),
+        )
+        if (idx >= 0) {
+            ordered[idx] = replacement
+        } else {
+            ordered.add(replacement)
+        }
+        return compactHomeOnlyPlacements(ordered, gridSize)
     }
 
     fun moveOrPlaceOnHome(
@@ -147,11 +321,12 @@ object LauncherLayoutEngine {
 
         if (source == DragSource.HOME && sourceHomeItem != null) {
             val draggedItem = currentPlacements.firstOrNull {
-                it.id == sourceHomeItem.id ||
-                    (it.page == sourceHomeItem.page &&
-                        it.column == sourceHomeItem.column &&
-                        it.row == sourceHomeItem.row &&
-                        (it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName))
+                it.id == sourceHomeItem.id
+            } ?: currentPlacements.firstOrNull {
+                it.page == sourceHomeItem.page &&
+                    it.column == sourceHomeItem.column &&
+                    it.row == sourceHomeItem.row &&
+                    (it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName)
             } ?: return currentPlacements
 
             if (draggedItem.page == safePage &&
@@ -168,7 +343,7 @@ object LauncherLayoutEngine {
                     it.id != draggedItem.id
             }
 
-            return currentPlacements.map { item ->
+            val updated = currentPlacements.map { item ->
                 when (item.id) {
                     draggedItem.id -> item.copy(
                         page = safePage,
@@ -183,50 +358,12 @@ object LauncherLayoutEngine {
                     else -> item
                 }
             }
+            return removeEmptyPages(updated)
         }
 
-        // Source is DRAWER or DOCK
-        val existingSelf = currentPlacements.firstOrNull {
-            it.componentKey == app.componentKey ||
-                (it.componentKey.isBlank() && it.packageName == app.packageName)
-        }
-        val existingAtTarget = currentPlacements.firstOrNull {
-            it.page == safePage &&
-                it.column == safeCol &&
-                it.row == safeRow &&
-                it.id != existingSelf?.id
-        }
-
-        if (existingSelf != null) {
-            if (existingSelf.page == safePage &&
-                existingSelf.column == safeCol &&
-                existingSelf.row == safeRow
-            ) {
-                return currentPlacements
-            }
-            val destination = if (existingAtTarget != null) {
-                val occupied = currentPlacements
-                    .filter { it.id != existingSelf.id }
-                    .map { Triple(it.page, it.column, it.row) }
-                    .toSet()
-                findNearestFreeCell(occupied, safePage, safeCol, safeRow, gridSize)
-            } else {
-                Triple(safePage, safeCol, safeRow)
-            }
-            return currentPlacements.map { item ->
-                if (item.id == existingSelf.id) {
-                    item.copy(
-                        page = destination.first,
-                        column = destination.second,
-                        row = destination.third,
-                    )
-                } else {
-                    item
-                }
-            }
-        }
-
+        // Source is DRAWER or DOCK: always place a new independent instance with a unique instanceId
         val occupied = currentPlacements.map { Triple(it.page, it.column, it.row) }.toSet()
+        val existingIds = currentPlacements.map { it.id }.toMutableSet()
         val targetCell = Triple(safePage, safeCol, safeRow)
         val finalCell = if (targetCell !in occupied) {
             targetCell
@@ -239,21 +376,27 @@ object LauncherLayoutEngine {
             page = finalCell.first,
             column = finalCell.second,
             row = finalCell.third,
-            id = app.componentKey.ifBlank { app.packageName },
+            id = nextUniqueId(existingIds),
         )
-        return currentPlacements + newItem
+        return removeEmptyPages(currentPlacements + newItem)
     }
 
     fun removeFromHome(
         currentPlacements: List<HomeItemPlacement>,
         target: HomeItemPlacement,
     ): List<HomeItemPlacement> {
-        return currentPlacements.filterNot {
-            it.page == target.page &&
-                it.column == target.column &&
-                it.row == target.row &&
-                (it.componentKey == target.componentKey || it.packageName == target.packageName)
+        val hasExactIdMatch = target.id.isNotBlank() && currentPlacements.any { it.id == target.id }
+        val filtered = if (hasExactIdMatch) {
+            currentPlacements.filterNot { it.id == target.id }
+        } else {
+            currentPlacements.filterNot {
+                it.page == target.page &&
+                    it.column == target.column &&
+                    it.row == target.row &&
+                    (it.componentKey == target.componentKey || it.packageName == target.packageName)
+            }
         }
+        return removeEmptyPages(filtered)
     }
 
     fun placeOnDockSlot(
@@ -367,5 +510,13 @@ object LauncherLayoutEngine {
             }
             page++
         }
+    }
+
+    private fun nextUniqueId(existingIds: MutableSet<String>): String {
+        var candidate = UUID.randomUUID().toString()
+        while (!existingIds.add(candidate)) {
+            candidate = UUID.randomUUID().toString()
+        }
+        return candidate
     }
 }

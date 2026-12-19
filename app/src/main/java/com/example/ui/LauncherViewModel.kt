@@ -171,6 +171,7 @@ class LauncherViewModel(
 
         val dockSlots = resolveDockSlots(allApps, defaultDockApps, prefs.savedDockSlots)
         val dockApps = dockSlots.filterNotNull()
+        val dockComponentKeys = dockApps.mapTo(mutableSetOf()) { it.componentKey }
         val resolvedHomeItems = LauncherLayoutEngine.resolveHomeItems(
             placements = prefs.homeItems,
             allApps = allApps,
@@ -180,6 +181,7 @@ class LauncherViewModel(
             savedPlacements = prefs.homeOnlyItems,
             allApps = allApps,
             gridSize = prefs.gridSize,
+            dockComponentKeys = dockComponentKeys,
         )
 
         LauncherUiState(
@@ -403,16 +405,29 @@ class LauncherViewModel(
     ) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
-        val updatedPlacements = LauncherLayoutEngine.moveOrPlaceOnHome(
-            currentPlacements = activePlacements,
-            app = app,
-            source = source,
-            sourceHomeItem = sourceHomeItem,
-            targetPage = targetPage,
-            targetColumn = targetColumn,
-            targetRow = targetRow,
-            gridSize = state.homeGridSize,
-        )
+        val updatedPlacements = if (state.launcherMode == LauncherMode.HOME_ONLY) {
+            LauncherLayoutEngine.reorderHomeOnly(
+                currentPlacements = activePlacements,
+                app = app,
+                source = source,
+                sourceHomeItem = sourceHomeItem,
+                targetPage = targetPage,
+                targetColumn = targetColumn,
+                targetRow = targetRow,
+                gridSize = state.homeGridSize,
+            )
+        } else {
+            LauncherLayoutEngine.moveOrPlaceOnHome(
+                currentPlacements = activePlacements,
+                app = app,
+                source = source,
+                sourceHomeItem = sourceHomeItem,
+                targetPage = targetPage,
+                targetColumn = targetColumn,
+                targetRow = targetRow,
+                gridSize = state.homeGridSize,
+            )
+        }
 
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, updatedPlacements)
@@ -447,7 +462,33 @@ class LauncherViewModel(
             preferencesRepository.setDockSlots(outcome.updatedDockSlots)
             if (source == DragSource.HOME && sourceHomeItem != null) {
                 val activePlacements = activeHomePlacements(state)
-                val updatedHome = if (outcome.swappedOutAppKey != null) {
+                val updatedHome = if (state.launcherMode == LauncherMode.HOME_ONLY) {
+                    if (outcome.swappedOutAppKey != null) {
+                        val swappedApp = LauncherLayoutEngine.findAppByKeyOrPackage(
+                            allApps = state.allApps,
+                            componentKey = outcome.swappedOutAppKey,
+                            packageName = outcome.swappedOutAppKey,
+                        )
+                        if (swappedApp != null) {
+                            LauncherLayoutEngine.replaceInHomeOnly(
+                                currentPlacements = activePlacements,
+                                sourceHomeItem = sourceHomeItem,
+                                replacementApp = swappedApp,
+                                gridSize = state.homeGridSize,
+                            )
+                        } else {
+                            LauncherLayoutEngine.compactHomeOnlyPlacements(
+                                orderedPlacements = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem),
+                                gridSize = state.homeGridSize,
+                            )
+                        }
+                    } else {
+                        LauncherLayoutEngine.compactHomeOnlyPlacements(
+                            orderedPlacements = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem),
+                            gridSize = state.homeGridSize,
+                        )
+                    }
+                } else if (outcome.swappedOutAppKey != null) {
                     val swappedApp = LauncherLayoutEngine.findAppByKeyOrPackage(
                         allApps = state.allApps,
                         componentKey = outcome.swappedOutAppKey,
@@ -479,7 +520,12 @@ class LauncherViewModel(
     fun removeFromHome(homeItem: HomeItemPlacement) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
-        val updated = LauncherLayoutEngine.removeFromHome(activePlacements, homeItem)
+        val removed = LauncherLayoutEngine.removeFromHome(activePlacements, homeItem)
+        val updated = if (state.launcherMode == LauncherMode.HOME_ONLY) {
+            LauncherLayoutEngine.compactHomeOnlyPlacements(removed, state.homeGridSize)
+        } else {
+            removed
+        }
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, updated)
         }

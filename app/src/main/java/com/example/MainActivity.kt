@@ -240,14 +240,20 @@ fun RepixelLauncherRoot(
             List(4) { idx -> uiState.dockApps.getOrNull(idx) }
         }
     }
-    val effectiveHomeOnlyItems = remember(uiState.homeOnlyItems, uiState.allApps, uiState.homeGridSize) {
+    val effectiveHomeOnlyItems = remember(uiState.homeOnlyItems, uiState.allApps, uiState.homeGridSize, effectiveDockSlots) {
+        val dockKeys = effectiveDockSlots.mapNotNull { it?.componentKey }.toSet()
         if (uiState.homeOnlyItems.isNotEmpty() || uiState.allApps.isEmpty()) {
-            uiState.homeOnlyItems
+            if (dockKeys.isEmpty()) {
+                uiState.homeOnlyItems
+            } else {
+                uiState.homeOnlyItems.filterNot { it.app.componentKey in dockKeys }
+            }
         } else {
             LauncherLayoutEngine.resolveHomeOnlyItems(
                 savedPlacements = null,
                 allApps = uiState.allApps,
                 gridSize = uiState.homeGridSize,
+                dockComponentKeys = dockKeys,
             )
         }
     }
@@ -740,10 +746,11 @@ fun RepixelLauncherRoot(
             )
         }
 
-        val showUnifiedSearchBar = !uiState.isSettingsOpen && !dragState.isDragging
+        val showUnifiedSearchBar = !uiState.isSettingsOpen
         val horizontalBarPad = resolveLauncherOuterHorizontalPadding(uiState.homeGridSize)
 
         if (showUnifiedSearchBar &&
+            !dragState.isDragging &&
             uiState.launcherMode == LauncherMode.HOME_ONLY &&
             isHomeOnlySearchOpen
         ) {
@@ -837,6 +844,7 @@ fun RepixelLauncherRoot(
             }
             UnifiedSearchBar(
                 isDrawerOpen = barActiveMode,
+                isDragging = dragState.isDragging,
                 searchQuery = uiState.searchQuery,
                 requestSearchFocus = shouldFocusDrawerSearch,
                 searchSpherePosition = uiState.searchSpherePosition,

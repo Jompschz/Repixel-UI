@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,11 +18,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
@@ -68,6 +64,8 @@ import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DockBar
+import com.example.ui.components.EdgeDropZonesOverlay
+import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.PixelClockHeader
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
@@ -113,6 +111,13 @@ fun HomeOnlyScreen(
     var localHomeGridBounds by remember { mutableStateOf<Rect?>(null) }
     var localDockBounds by remember { mutableStateOf<Rect?>(null) }
     var currentPage by remember { mutableIntStateOf(0) }
+    var hasCreatedNewPageThisDrag by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dragState.isDragging) {
+        if (!dragState.isDragging) {
+            hasCreatedNewPageThisDrag = false
+        }
+    }
 
     val screenOuterHorizontalPadding = resolveLauncherOuterHorizontalPadding(gridSize)
     val dockInnerHorizontalPadding = DOCK_INNER_HORIZONTAL_PADDING
@@ -155,14 +160,11 @@ fun HomeOnlyScreen(
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
+            .padding(vertical = 14.dp)
             .testTag("home_only_mode_screen"),
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                .align(Alignment.Center),
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PixelClockHeader(
@@ -173,6 +175,9 @@ fun HomeOnlyScreen(
                     onOpenSettings()
                 },
                 modifier = Modifier
+                    .padding(horizontal = screenOuterHorizontalPadding)
+                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                    .fillMaxWidth()
                     .padding(
                         top = 4.dp,
                         start = dockInnerHorizontalPadding + 4.dp,
@@ -193,7 +198,10 @@ fun HomeOnlyScreen(
 
                 // Compute Dock icon size independently from Home labels
                 val columnSpacing = if (columns >= 5) 2.dp else 4.dp
-                val gridContentWidth = (maxWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
+                val barContainerWidth = (maxWidth - screenOuterHorizontalPadding * 2)
+                    .coerceAtMost(LAUNCHER_BAR_MAX_WIDTH)
+                    .coerceAtLeast(180.dp)
+                val gridContentWidth = (barContainerWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
                 val cellWidth = (gridContentWidth - columnSpacing * (columns - 1)) / columns
                 val dockIconSize = resolveDockIconSize(
                     gridSize = gridSize,
@@ -202,17 +210,25 @@ fun HomeOnlyScreen(
                 )
                 val dockIconSpacing = resolveDockIconSpacing(
                     columns = columns,
-                    availableWidth = maxWidth,
+                    availableWidth = barContainerWidth,
                     dockIconSize = dockIconSize,
                     gridInnerHorizontalPadding = dockInnerHorizontalPadding,
                     columnSpacing = columnSpacing,
                 )
 
+                val basePageCount = remember(homeOnlyItems) {
+                    if (homeOnlyItems.isEmpty()) 0 else (homeOnlyItems.maxOf { it.placement.page } + 1)
+                }
+                val pageCount = if (basePageCount == 0) {
+                    0
+                } else {
+                    basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
+                }
                 val bottomGap = if (gridSize == HomeGridSize.GRID_4X7) 6.dp else 8.dp
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
                     bottomGap
-                val indicatorSpace = 26.dp
+                val indicatorSpace = if (pageCount > 1) 32.dp else 10.dp
                 val pagerVerticalPadding = if (showHomeAppLabels) 4.dp else 12.dp
                 val availableGridHeight = (maxHeight - reservedBottomUiDp - indicatorSpace - pagerVerticalPadding)
                     .coerceAtLeast(180.dp)
@@ -237,9 +253,6 @@ fun HomeOnlyScreen(
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
                 )
 
-                val pageCount = remember(homeOnlyItems) {
-                    if (homeOnlyItems.isEmpty()) 0 else (homeOnlyItems.maxOf { it.placement.page } + 1)
-                }
                 val itemsByCell = remember(homeOnlyItems) {
                     homeOnlyItems.associateBy {
                         Triple(it.placement.page, it.placement.column, it.placement.row)
@@ -299,6 +312,20 @@ fun HomeOnlyScreen(
                             else -> {
                                 val pagerState = rememberPagerState(pageCount = { pageCount })
 
+                                LaunchedEffect(pageCount) {
+                                    val maxPage = (pageCount - 1).coerceAtLeast(0)
+                                    if (pagerState.currentPage > maxPage) {
+                                        pagerState.scrollToPage(maxPage)
+                                    }
+                                }
+
+                                LaunchedEffect(pagerState.currentPage, localHomeGridBounds) {
+                                    currentPage = pagerState.currentPage
+                                    localHomeGridBounds?.let { bounds ->
+                                        onRegisterHomeGrid(bounds, pagerState.currentPage)
+                                    }
+                                }
+
                                 LaunchedEffect(pagerResetTrigger) {
                                     if (pagerResetTrigger > 0 && pagerState.currentPage != 0) {
                                         pagerState.animateScrollToPage(0)
@@ -309,27 +336,51 @@ fun HomeOnlyScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    HorizontalPager(
-                                        state = pagerState,
-                                        userScrollEnabled = !dragState.isDragging,
+                                    Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = dockInnerHorizontalPadding)
-                                            .onGloballyPositioned { coords ->
-                                                val bounds = coords.relativeBoundsTo(rootCoordinates())
-                                                localHomeGridBounds = bounds
-                                                currentPage = pagerState.currentPage
-                                                onRegisterHomeGrid(bounds, pagerState.currentPage)
-                                            }
-                                            .testTag("home_pager"),
-                                    ) { pageIndex ->
-                                        Column(
+                                            .fillMaxWidth(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        // Non-clipping bounds anchor aligned with Dock & Search bar for drag-and-drop hit testing
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                                                .fillMaxWidth()
+                                                .onGloballyPositioned { coords ->
+                                                    val bounds = coords.relativeBoundsTo(rootCoordinates())
+                                                    localHomeGridBounds = bounds
+                                                    currentPage = pagerState.currentPage
+                                                    onRegisterHomeGrid(bounds, pagerState.currentPage)
+                                                },
+                                        )
+
+                                        HorizontalPager(
+                                            state = pagerState,
+                                            contentPadding = PaddingValues(0.dp),
+                                            pageSpacing = 0.dp,
+                                            userScrollEnabled = !dragState.isDragging,
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(vertical = if (showHomeAppLabels) 2.dp else 6.dp),
-                                            verticalArrangement = Arrangement.Center,
-                                        ) {
+                                                .testTag("home_pager"),
+                                        ) { pageIndex ->
+                                            Box(
+                                                modifier = Modifier.fillMaxSize(),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxHeight()
+                                                        .padding(
+                                                            horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding,
+                                                            vertical = if (showHomeAppLabels) 2.dp else 6.dp,
+                                                        )
+                                                        .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                                                        .fillMaxWidth(),
+                                                    verticalArrangement = Arrangement.Center,
+                                                ) {
                                             for (rowIndex in 0 until rows) {
                                                 Row(
                                                     modifier = Modifier
@@ -403,16 +454,28 @@ fun HomeOnlyScreen(
                                                         }
                                                     }
                                                 }
+                                                    }
+                                                }
                                             }
                                         }
+
+                                        EdgeDropZonesOverlay(
+                                            isDragging = dragState.isDragging,
+                                            fingerPosition = dragState.fingerPosition,
+                                            pagerState = pagerState,
+                                            displayPageCount = pageCount,
+                                            hasCreatedNewPageThisDrag = hasCreatedNewPageThisDrag,
+                                            rootCoordinates = rootCoordinates,
+                                            onRequestCreateNewPage = { hasCreatedNewPageThisDrag = true },
+                                        )
                                     }
 
                                     if (pageCount > 1) {
-                                        HomePageIndicator(
+                                        ExpressivePageIndicator(
+                                            pagerState = pagerState,
                                             pageCount = pageCount,
-                                            currentPage = pagerState.currentPage,
                                             modifier = Modifier
-                                                .padding(vertical = 10.dp)
+                                                .padding(top = 6.dp, bottom = 10.dp)
                                                 .testTag("page_indicator"),
                                         )
                                     } else {
@@ -442,6 +505,10 @@ fun HomeOnlyScreen(
                         },
                         onRegisterSlotBounds = onRegisterDockSlotBounds,
                         onStartSlotDrag = onStartDockSlotDrag,
+                        modifier = Modifier
+                            .padding(horizontal = screenOuterHorizontalPadding)
+                            .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                            .fillMaxWidth(),
                     )
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root
@@ -449,43 +516,6 @@ fun HomeOnlyScreen(
                     Spacer(modifier = Modifier.height(60.dp))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HomePageIndicator(
-    pageCount: Int,
-    currentPage: Int,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(pageCount) { index ->
-            val isSelected = index == currentPage
-            val width by animateDpAsState(
-                targetValue = if (isSelected) 20.dp else 6.dp,
-                animationSpec = spring(),
-                label = "indicator_width",
-            )
-            val color by animateColorAsState(
-                targetValue = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-                label = "indicator_color",
-            )
-            Box(
-                modifier = Modifier
-                    .height(6.dp)
-                    .width(width)
-                    .clip(CircleShape)
-                    .background(color),
-            )
         }
     }
 }

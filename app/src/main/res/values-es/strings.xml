@@ -10,6 +10,7 @@
     <string name="cd_web_search">Buscar en la web</string>
     <string name="cd_app_icon">%1$s</string>
     <string name="cd_open_category">Abrir %1$s</string>
+    <string name="cd_page_indicator">Página %1$d de %2$d</string>
     <string name="clock_date_format">EEEE, d \'de\' MMMM</string>
 
     <string name="search_apps_placeholder">Buscar aplicaciones</string>

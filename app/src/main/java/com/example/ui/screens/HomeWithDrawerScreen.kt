@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -58,6 +59,8 @@ import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DockBar
+import com.example.ui.components.EdgeDropZonesOverlay
+import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.PixelClockHeader
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
@@ -106,6 +109,13 @@ fun HomeWithDrawerScreen(
     var localHomeGridBounds by remember { mutableStateOf<Rect?>(null) }
     var localDockBounds by remember { mutableStateOf<Rect?>(null) }
     var currentPage by remember { mutableIntStateOf(0) }
+    var hasCreatedNewPageThisDrag by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dragState.isDragging) {
+        if (!dragState.isDragging) {
+            hasCreatedNewPageThisDrag = false
+        }
+    }
 
     val screenOuterHorizontalPadding = resolveLauncherOuterHorizontalPadding(gridSize)
     val dockInnerHorizontalPadding = DOCK_INNER_HORIZONTAL_PADDING
@@ -195,14 +205,12 @@ fun HomeWithDrawerScreen(
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
+            .padding(vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                .align(Alignment.Center)
                 .graphicsLayer {
                     val currentP = drawerProgress().coerceIn(0f, 1f)
                     alpha = (1f - currentP).coerceIn(0f, 1f)
@@ -220,6 +228,9 @@ fun HomeWithDrawerScreen(
                     onOpenSettings()
                 },
                 modifier = Modifier
+                    .padding(horizontal = screenOuterHorizontalPadding)
+                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                    .fillMaxWidth()
                     .padding(
                         top = 4.dp,
                         start = dockInnerHorizontalPadding + 4.dp,
@@ -237,7 +248,10 @@ fun HomeWithDrawerScreen(
                 val columns = gridSize.columns
                 val rows = gridSize.rows
                 val columnSpacing = if (columns >= 5) 2.dp else 4.dp
-                val gridContentWidth = (maxWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
+                val barContainerWidth = (maxWidth - screenOuterHorizontalPadding * 2)
+                    .coerceAtMost(LAUNCHER_BAR_MAX_WIDTH)
+                    .coerceAtLeast(180.dp)
+                val gridContentWidth = (barContainerWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
                 val cellWidth = (gridContentWidth - columnSpacing * (columns - 1)) / columns
 
                 // Dock always keeps its full chosen icon scale regardless of Home label setting
@@ -248,16 +262,23 @@ fun HomeWithDrawerScreen(
                 )
                 val dockIconSpacing = resolveDockIconSpacing(
                     columns = columns,
-                    availableWidth = maxWidth,
+                    availableWidth = barContainerWidth,
                     dockIconSize = dockIconSize,
                     gridInnerHorizontalPadding = dockInnerHorizontalPadding,
                     columnSpacing = columnSpacing,
                 )
 
-                // Reserve space at bottom for Dock + 20.dp vertical gap + shared UnifiedSearchBar (56.dp)
+                val basePageCount = remember(homeItems) {
+                    maxOf(1, (homeItems.maxOfOrNull { it.placement.page } ?: 0) + 1)
+                }
+                val pageCount = basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
+                val indicatorReservedDp = if (pageCount > 1) 28.dp else 0.dp
+
+                // Reserve space at bottom for Dock + indicator (when 2+ pages) + 20.dp gap + shared UnifiedSearchBar (60.dp)
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
-                    bottomGap
+                    bottomGap +
+                    indicatorReservedDp
                 val availableGridHeight = (maxHeight - reservedBottomUiDp).coerceAtLeast(180.dp)
                 val rowSlotHeight = (availableGridHeight / rows).coerceAtLeast(48.dp)
 
@@ -281,10 +302,21 @@ fun HomeWithDrawerScreen(
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
                 )
 
-                val pageCount = remember(homeItems) {
-                    maxOf(1, (homeItems.maxOfOrNull { it.placement.page } ?: 0) + 1)
-                }
                 val pagerState = rememberPagerState(pageCount = { pageCount })
+
+                LaunchedEffect(pageCount) {
+                    val maxPage = (pageCount - 1).coerceAtLeast(0)
+                    if (pagerState.currentPage > maxPage) {
+                        pagerState.scrollToPage(maxPage)
+                    }
+                }
+
+                LaunchedEffect(pagerState.currentPage, localHomeGridBounds) {
+                    currentPage = pagerState.currentPage
+                    localHomeGridBounds?.let { bounds ->
+                        onRegisterHomeGrid(bounds, pagerState.currentPage)
+                    }
+                }
 
                 LaunchedEffect(pagerResetTrigger) {
                     if (pagerResetTrigger > 0 && pagerState.currentPage != 0) {
@@ -306,26 +338,47 @@ fun HomeWithDrawerScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = dockInnerHorizontalPadding)
-                            .onGloballyPositioned { coords ->
-                                val bounds = coords.relativeBoundsTo(rootCoordinates())
-                                localHomeGridBounds = bounds
-                                currentPage = pagerState.currentPage
-                                onRegisterHomeGrid(bounds, pagerState.currentPage)
-                            }
-                            .testTag("home_drawer_grid_area"),
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
                     ) {
+                        // Non-clipping bounds anchor aligned with Dock & Search bar for drag-and-drop hit testing
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                                .fillMaxWidth()
+                                .onGloballyPositioned { coords ->
+                                    val bounds = coords.relativeBoundsTo(rootCoordinates())
+                                    localHomeGridBounds = bounds
+                                    currentPage = pagerState.currentPage
+                                    onRegisterHomeGrid(bounds, pagerState.currentPage)
+                                }
+                                .testTag("home_drawer_grid_area"),
+                        )
+
                         if (homeItems.isNotEmpty() || dragState.isDragging) {
                             HorizontalPager(
                                 state = pagerState,
+                                contentPadding = PaddingValues(0.dp),
+                                pageSpacing = 0.dp,
                                 userScrollEnabled = !dragState.isDragging && drawerProgress() <= 0.02f,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("home_pager"),
                             ) { pageIndex ->
-                                Column(
+                                Box(
                                     modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Center,
+                                    contentAlignment = Alignment.Center,
                                 ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                            .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                                            .fillMaxWidth(),
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
                                     for (rowIndex in 0 until rows) {
                                         Row(
                                             modifier = Modifier
@@ -400,12 +453,33 @@ fun HomeWithDrawerScreen(
                                             }
                                         }
                                     }
+                                    }
                                 }
                             }
                         }
+
+                        EdgeDropZonesOverlay(
+                            isDragging = dragState.isDragging,
+                            fingerPosition = dragState.fingerPosition,
+                            pagerState = pagerState,
+                            displayPageCount = pageCount,
+                            hasCreatedNewPageThisDrag = hasCreatedNewPageThisDrag,
+                            rootCoordinates = rootCoordinates,
+                            onRequestCreateNewPage = { hasCreatedNewPageThisDrag = true },
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(bottomGap))
+                    if (pageCount > 1) {
+                        ExpressivePageIndicator(
+                            pagerState = pagerState,
+                            pageCount = pageCount,
+                            modifier = Modifier
+                                .padding(top = 6.dp, bottom = 10.dp)
+                                .testTag("page_indicator"),
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(bottomGap))
+                    }
 
                     DockBar(
                         dockSlots = dockSlots,
@@ -426,6 +500,10 @@ fun HomeWithDrawerScreen(
                         },
                         onRegisterSlotBounds = onRegisterDockSlotBounds,
                         onStartSlotDrag = onStartDockSlotDrag,
+                        modifier = Modifier
+                            .padding(horizontal = screenOuterHorizontalPadding)
+                            .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                            .fillMaxWidth(),
                     )
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root

@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -547,9 +548,9 @@ fun AppGridItem(
 
     val labelShadow = if (useWallpaperTextShadow) {
         Shadow(
-            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 4f,
+            color = Color.Black.copy(alpha = 0.48f),
+            offset = Offset(0f, 1f),
+            blurRadius = 3f,
         )
     } else {
         null
@@ -581,6 +582,7 @@ fun AppGridItem(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 11.5.sp,
                     lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     shadow = labelShadow,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -786,6 +788,7 @@ fun UnifiedSearchBar(
     searchQuery: String,
     requestSearchFocus: Boolean,
     searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
+    isDragging: Boolean = false,
     drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
     onWebSearchClick: () -> Unit,
@@ -820,6 +823,12 @@ fun UnifiedSearchBar(
             stiffness = Spring.StiffnessMedium,
         ),
         label = "search_pill_scale",
+    )
+
+    val dragAlpha by animateFloatAsState(
+        targetValue = if (isDragging) 0.4f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "search_bar_drag_alpha",
     )
 
     LaunchedEffect(isDrawerOpen, requestSearchFocus) {
@@ -865,6 +874,7 @@ fun UnifiedSearchBar(
                     shape = CircleShape,
                 )
                 .clickable(
+                    enabled = !isDragging,
                     interactionSource = webInteraction,
                     indication = ripple(),
                     role = Role.Button,
@@ -916,6 +926,7 @@ fun UnifiedSearchBar(
                         shape = CircleShape,
                     )
                     .clickable(
+                        enabled = !isDragging,
                         interactionSource = pillInteraction,
                         indication = ripple(),
                         role = Role.Button,
@@ -979,6 +990,7 @@ fun UnifiedSearchBar(
                         BasicTextField(
                             value = searchQuery,
                             onValueChange = onSearchQueryChanged,
+                            enabled = !isDragging,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1001,6 +1013,7 @@ fun UnifiedSearchBar(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(
                             onClick = { onSearchQueryChanged("") },
+                            enabled = !isDragging,
                             modifier = Modifier.testTag("clear_search_button"),
                         ) {
                             Icon(
@@ -1026,6 +1039,7 @@ fun UnifiedSearchBar(
                 scaleX = 1f - (bounce * 0.03f)
                 scaleY = 1f - (bounce * 0.06f)
                 translationY = bounce * 8.dp.toPx()
+                alpha = dragAlpha
             }
             .testTag("unified_search_bar"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

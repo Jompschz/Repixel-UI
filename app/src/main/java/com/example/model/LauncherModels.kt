@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import java.util.UUID
 
 enum class LauncherMode {
     APP_DRAWER,
@@ -67,7 +68,7 @@ data class HomeItemPlacement(
     val page: Int,
     val column: Int,
     val row: Int,
-    val id: String = componentKey.ifBlank { packageName },
+    val id: String = UUID.randomUUID().toString(),
 )
 
 data class ResolvedHomeItem(
