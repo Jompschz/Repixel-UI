@@ -15,6 +15,7 @@ import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
+import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +57,9 @@ class LauncherViewModel(
         val showDockBackground: Boolean,
         val searchSpherePosition: SearchSpherePosition,
         val hapticsEnabled: Boolean,
+        val pixelEdgeEnabled: Boolean,
+        val themeMode: ThemeMode,
+        val dynamicColorEnabled: Boolean,
         val savedDockSlots: List<String?>?,
         val homeItems: List<HomeItemPlacement>,
         val homeOnlyItems: List<HomeItemPlacement>?,
@@ -75,6 +79,14 @@ class LauncherViewModel(
             selectedAppForMenu = selectedApp,
             pagerResetTrigger = pagerReset,
         )
+    }
+
+    private val extraPrefsFlow = combine(
+        preferencesRepository.pixelEdgeEnabled,
+        preferencesRepository.themeMode,
+        preferencesRepository.dynamicColorEnabled,
+    ) { pixelEdgeEnabled, themeMode, dynamicColorEnabled ->
+        Triple(pixelEdgeEnabled, themeMode, dynamicColorEnabled)
     }
 
     private val displayPrefsFlow = combine(
@@ -111,8 +123,9 @@ class LauncherViewModel(
 
     private val preferencesSnapshotFlow = combine(
         displayPrefsFlow,
+        extraPrefsFlow,
         layoutPrefsFlow,
-    ) { display, layout ->
+    ) { display, extra, layout ->
         PreferencesSnapshot(
             mode = display[0] as LauncherMode,
             gridSize = display[1] as HomeGridSize,
@@ -121,6 +134,9 @@ class LauncherViewModel(
             showDockBackground = display[4] as Boolean,
             searchSpherePosition = display[5] as SearchSpherePosition,
             hapticsEnabled = display[6] as Boolean,
+            pixelEdgeEnabled = extra.first,
+            themeMode = extra.second,
+            dynamicColorEnabled = extra.third,
             savedDockSlots = layout.first,
             homeItems = layout.second,
             homeOnlyItems = layout.third,
@@ -182,6 +198,9 @@ class LauncherViewModel(
             showDockBackground = prefs.showDockBackground,
             searchSpherePosition = prefs.searchSpherePosition,
             hapticsEnabled = prefs.hapticsEnabled,
+            pixelEdgeEnabled = prefs.pixelEdgeEnabled,
+            themeMode = prefs.themeMode,
+            dynamicColorEnabled = prefs.dynamicColorEnabled,
             isDrawerOpen = nav.isDrawerOpen,
             isSettingsOpen = nav.isSettingsOpen,
             isDefaultLauncher = nav.isDefaultLauncher,
@@ -302,6 +321,24 @@ class LauncherViewModel(
     fun setHapticsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setHapticsEnabled(enabled)
+        }
+    }
+
+    fun setPixelEdgeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setPixelEdgeEnabled(enabled)
+        }
+    }
+
+    fun setThemeMode(themeMode: ThemeMode) {
+        viewModelScope.launch {
+            preferencesRepository.setThemeMode(themeMode)
+        }
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDynamicColorEnabled(enabled)
         }
     }
 

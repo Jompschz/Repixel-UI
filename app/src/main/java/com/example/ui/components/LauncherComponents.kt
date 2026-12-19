@@ -151,7 +151,7 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 @Composable
 fun resolveDrawerContainerColor(): Color {
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val alpha = if (isDarkTheme) 0.88f else 0.92f
+    val alpha = if (isDarkTheme) 0.95f else 0.97f
     return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
 }
 
@@ -266,16 +266,6 @@ fun AppIconGraphic(
     }
 
     val scrimColor = MaterialTheme.colorScheme.scrim
-    val highlightColor = MaterialTheme.colorScheme.surfaceContainerLowest
-    val bevelBrush = remember(scrimColor, highlightColor) {
-        Brush.verticalGradient(
-            colors = listOf(
-                highlightColor.copy(alpha = 0.28f),
-                Color.Transparent,
-                scrimColor.copy(alpha = 0.18f),
-            ),
-        )
-    }
 
     Box(
         modifier = modifier
@@ -339,17 +329,6 @@ fun AppIconGraphic(
                 modifier = Modifier.size(22.dp),
             )
         }
-
-        // One UI-style subtle beveled rim on top of the circular icon
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .border(
-                    width = 1.dp,
-                    brush = bevelBrush,
-                    shape = CircleShape,
-                ),
-        )
     }
 }
 
@@ -1364,13 +1343,14 @@ fun PixelClockHeader(
     }
 
     val locale = remember { Locale.getDefault() }
+    val datePattern = stringResource(R.string.clock_date_format)
     val timeFormat = remember(locale) { SimpleDateFormat("HH:mm", locale) }
-    val dateFormat = remember(locale) { SimpleDateFormat("EEEE, d 'de' MMMM", locale) }
+    val dateFormat = remember(locale, datePattern) { SimpleDateFormat(datePattern, locale) }
 
-    val formattedTime = remember(currentTimeMillis) {
+    val formattedTime = remember(currentTimeMillis, timeFormat) {
         timeFormat.format(Date(currentTimeMillis))
     }
-    val formattedDate = remember(currentTimeMillis) {
+    val formattedDate = remember(currentTimeMillis, dateFormat, locale) {
         dateFormat.format(Date(currentTimeMillis)).replaceFirstChar { ch ->
             if (ch.isLowerCase()) ch.titlecase(locale) else ch.toString()
         }

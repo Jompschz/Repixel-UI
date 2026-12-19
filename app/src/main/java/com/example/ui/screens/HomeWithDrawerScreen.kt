@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -41,8 +38,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
-import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -74,7 +69,6 @@ import com.example.ui.components.resolveDockIconSpacing
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.util.RepixelHaptics
-import kotlin.math.roundToInt
 
 @Composable
 fun HomeWithDrawerScreen(
@@ -204,12 +198,6 @@ fun HomeWithDrawerScreen(
             .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
-        val blurCache = remember {
-            object {
-                var lastRadiusPx: Int = 0
-                var effect: ComposeRenderEffect? = null
-            }
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -220,27 +208,6 @@ fun HomeWithDrawerScreen(
                     alpha = (1f - currentP).coerceIn(0f, 1f)
                     scaleX = 1f - (currentP * 0.04f)
                     scaleY = 1f - (currentP * 0.04f)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val targetRadiusPx = if (currentP <= 0.001f) {
-                            0
-                        } else {
-                            (currentP * 24.dp.toPx()).roundToInt()
-                        }
-                        if (targetRadiusPx != blurCache.lastRadiusPx) {
-                            blurCache.lastRadiusPx = targetRadiusPx
-                            blurCache.effect = if (targetRadiusPx <= 0) {
-                                null
-                            } else {
-                                val r = targetRadiusPx.toFloat()
-                                AndroidRenderEffect.createBlurEffect(
-                                    r,
-                                    r,
-                                    Shader.TileMode.DECAL,
-                                ).asComposeRenderEffect()
-                            }
-                        }
-                        renderEffect = blurCache.effect
-                    }
                 }
                 .testTag("home_content_container"),
             horizontalAlignment = Alignment.CenterHorizontally,

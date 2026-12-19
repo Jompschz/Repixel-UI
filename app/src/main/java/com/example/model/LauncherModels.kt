@@ -15,6 +15,12 @@ enum class SearchSpherePosition {
     RIGHT,
 }
 
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
 enum class HomeGridSize(
     val columns: Int,
     val rows: Int,
@@ -116,6 +122,9 @@ data class LauncherUiState(
     val showDockBackground: Boolean = true,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     val hapticsEnabled: Boolean = true,
+    val pixelEdgeEnabled: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColorEnabled: Boolean = true,
     val isDrawerOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val isDefaultLauncher: Boolean = false,

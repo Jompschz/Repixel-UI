@@ -48,6 +48,7 @@ import com.example.model.IconType
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
+import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
@@ -352,6 +353,9 @@ class RepixelLauncherTest {
         var showHomeLabels: Boolean? = null
         var showDockBackground: Boolean? = null
         var selectedSearchSpherePos: SearchSpherePosition? = null
+        var hapticsEnabled: Boolean? = null
+        var pixelEdgeEnabled: Boolean? = null
+        var selectedThemeMode: ThemeMode? = null
         var defaultLauncherClicked = false
 
         composeRule.setContent {
@@ -368,6 +372,9 @@ class RepixelLauncherTest {
                         showHomeAppLabels = true,
                         showDockBackground = true,
                         searchSpherePosition = SearchSpherePosition.LEFT,
+                        hapticsEnabled = true,
+                        pixelEdgeEnabled = false,
+                        themeMode = ThemeMode.SYSTEM,
                         isSettingsOpen = true,
                     ),
                     loadIcon = { null },
@@ -385,6 +392,9 @@ class RepixelLauncherTest {
                     onToggleShowHomeLabels = { showHomeLabels = it },
                     onToggleShowDockBackground = { showDockBackground = it },
                     onSelectSearchSpherePosition = { selectedSearchSpherePos = it },
+                    onToggleHaptics = { hapticsEnabled = it },
+                    onTogglePixelEdge = { pixelEdgeEnabled = it },
+                    onSelectThemeMode = { selectedThemeMode = it },
                     onOpenDefaultLauncherSettings = {
                         defaultLauncherClicked = true
                         true
@@ -397,33 +407,64 @@ class RepixelLauncherTest {
             }
         }
 
+        // Main Settings menu shows category cards only
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_icons").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_dock_search").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_pixel_edge").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_system").assertIsDisplayed()
+
+        // Quick toggle for Pixel Edge (default false -> true)
+        composeRule.onNodeWithTag("pixel_edge_quick_switch").performScrollTo().performClick()
+        assertEquals(true, pixelEdgeEnabled)
+
+        // Navigate into Layout sub-screen
+        composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
         composeRule.onNodeWithTag("mode_home_only_card").performClick()
         assertEquals(LauncherMode.HOME_ONLY, selectedMode)
-
         composeRule.onNodeWithTag("grid_4x7_option").performScrollTo().performClick()
         assertEquals(HomeGridSize.GRID_4X7, selectedGrid)
-
         composeRule.onNodeWithTag("grid_5x6_option").performScrollTo().performClick()
         assertEquals(HomeGridSize.GRID_5X6, selectedGrid)
+        composeRule.onNodeWithText("4 col · 6 filas").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_back_button").performClick()
 
+        // Navigate into Icons & Appearance sub-screen
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
         composeRule.onNodeWithTag("icon_size_small_option").performScrollTo().performClick()
         assertEquals(AppIconSizeOption.SMALL, selectedIconSize)
-
         composeRule.onNodeWithTag("icon_size_large_option").performScrollTo().performClick()
         assertEquals(AppIconSizeOption.LARGE, selectedIconSize)
-
         composeRule.onNodeWithTag("show_home_labels_switch").performScrollTo().performClick()
         assertEquals(false, showHomeLabels)
+        composeRule.onNodeWithTag("theme_mode_dark_option").performScrollTo().performClick()
+        assertEquals(ThemeMode.DARK, selectedThemeMode)
+        composeRule.onNodeWithTag("settings_back_button").performClick()
 
-        composeRule.onNodeWithTag("search_sphere_right_option").performScrollTo().performClick()
-        assertEquals(SearchSpherePosition.RIGHT, selectedSearchSpherePos)
-
-        composeRule.onNodeWithTag("default_launcher_button").performScrollTo().performClick()
-        assertTrue(defaultLauncherClicked)
-
+        // Navigate into Dock & Search sub-screen
+        composeRule.onNodeWithTag("settings_category_dock_search").performScrollTo().performClick()
         composeRule.onNodeWithTag("show_dock_background_switch").performScrollTo().performClick()
         assertEquals(false, showDockBackground)
+        composeRule.onNodeWithTag("search_sphere_right_option").performScrollTo().performClick()
+        assertEquals(SearchSpherePosition.RIGHT, selectedSearchSpherePos)
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+
+        // Navigate into Pixel Edge sub-screen
+        composeRule.onNodeWithTag("settings_category_pixel_edge").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pixel_edge_enable_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("pixel_edge_placeholder_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+
+        // Navigate into System sub-screen
+        composeRule.onNodeWithTag("settings_category_system").performScrollTo().performClick()
+        composeRule.onNodeWithTag("haptics_enabled_switch").performScrollTo().performClick()
+        assertEquals(false, hapticsEnabled)
+        composeRule.onNodeWithTag("default_launcher_button").performScrollTo().performClick()
+        assertTrue(defaultLauncherClicked)
+        composeRule.onNodeWithTag("about_repixel_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+        composeRule.onNodeWithTag("settings_category_layout").assertIsDisplayed()
     }
 
     @Test
@@ -1293,23 +1334,29 @@ class RepixelLauncherTest {
             }
         }
 
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
         val slider = composeRule.onNodeWithTag("icon_size_slider").performScrollTo()
         slider.assertIsDisplayed()
-        composeRule.onNodeWithText("Mediano · 60 dp").assertIsDisplayed()
+        composeRule.onNodeWithText("Small").assertIsDisplayed()
+        composeRule.onNodeWithText("Medium").assertIsDisplayed()
+        composeRule.onNodeWithText("Large").assertIsDisplayed()
+        composeRule.onNodeWithText("52 dp").assertDoesNotExist()
+        composeRule.onNodeWithText("60 dp").assertDoesNotExist()
+        composeRule.onNodeWithText("68 dp").assertDoesNotExist()
 
-        // Step 0 -> Small (52 dp)
+        // Step 0 -> Small
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.SMALL, iconSizeState)
-        composeRule.onNodeWithText("Pequeño · 52 dp").assertIsDisplayed()
 
-        // Step 2 -> Large (68 dp)
+        // Step 2 -> Large
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.LARGE, iconSizeState)
-        composeRule.onNodeWithText("Grande · 68 dp").assertIsDisplayed()
 
-        // Step 1 -> Medium (60 dp)
+        // Step 1 -> Medium
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.MEDIUM, iconSizeState)
@@ -1530,6 +1577,7 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+        composeRule.onNodeWithText("All apps").assertDoesNotExist()
         composeRule.onNodeWithText("Todas las apps").assertDoesNotExist()
         composeRule.onNodeWithTag("close_drawer_button").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_bottom_scrim").assertIsDisplayed()
@@ -1726,13 +1774,13 @@ class RepixelLauncherTest {
             }
         }
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 0.92f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 0.97f), capturedDrawerColor)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
 
         useDarkTheme = true
         composeRule.waitForIdle()
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 0.88f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 0.95f), capturedDrawerColor)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
     }
 

@@ -12,6 +12,7 @@ import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
+import com.example.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -31,6 +32,9 @@ class LauncherPreferencesRepository(private val context: Context) {
         val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
         val SEARCH_SPHERE_POSITION = stringPreferencesKey("search_sphere_position")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val PIXEL_EDGE_ENABLED = booleanPreferencesKey("pixel_edge_enabled")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
         val DOCK_COMPONENTS = stringPreferencesKey("dock_components")
         val DOCK_ITEMS_JSON = stringPreferencesKey("dock_items_json")
         val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
@@ -68,6 +72,19 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val hapticsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.HAPTICS_ENABLED] ?: true
+    }
+
+    val pixelEdgeEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.PIXEL_EDGE_ENABLED] ?: false
+    }
+
+    val themeMode: Flow<ThemeMode> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.THEME_MODE]
+        ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    }
+
+    val dynamicColorEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.DYNAMIC_COLOR_ENABLED] ?: true
     }
 
     val dockSlots: Flow<List<String?>?> = context.repixelDataStore.data.map { prefs ->
@@ -139,6 +156,24 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setHapticsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.HAPTICS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setPixelEdgeEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.PIXEL_EDGE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setThemeMode(themeMode: ThemeMode) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = themeMode.name
+        }
+    }
+
+    suspend fun setDynamicColorEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_COLOR_ENABLED] = enabled
         }
     }
 

@@ -48,7 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -440,9 +440,8 @@ fun AppDrawerOverlay(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (size.height > 0f) {
+                                    .drawWithCache {
+                                        val maskBrush = if (size.height > 0f) {
                                             val topFadePx = 18.dp.toPx()
                                             val bottomFadeEndPx = searchBarClearanceDp.toPx()
                                             val bottomFadeStartPx = bottomFadeStartDp.toPx()
@@ -451,16 +450,24 @@ fun AppDrawerOverlay(
                                                 .coerceIn(topStop + 0.02f, 0.99f)
                                             val bottomSolidStop = (1f - bottomFadeStartPx / size.height)
                                                 .coerceIn(topStop + 0.01f, bottomClearStop - 0.01f)
-                                            drawRect(
-                                                brush = Brush.verticalGradient(
-                                                    0f to Color.Transparent,
-                                                    topStop to Color.Black,
-                                                    bottomSolidStop to Color.Black,
-                                                    bottomClearStop to Color.Transparent,
-                                                    1f to Color.Transparent,
-                                                ),
-                                                blendMode = BlendMode.DstIn,
+                                            Brush.verticalGradient(
+                                                0f to Color.Transparent,
+                                                topStop to Color.Black,
+                                                bottomSolidStop to Color.Black,
+                                                bottomClearStop to Color.Transparent,
+                                                1f to Color.Transparent,
                                             )
+                                        } else {
+                                            null
+                                        }
+                                        onDrawWithContent {
+                                            drawContent()
+                                            if (maskBrush != null) {
+                                                drawRect(
+                                                    brush = maskBrush,
+                                                    blendMode = BlendMode.DstIn,
+                                                )
+                                            }
                                         }
                                     }
                                     .testTag("drawer_apps_grid"),

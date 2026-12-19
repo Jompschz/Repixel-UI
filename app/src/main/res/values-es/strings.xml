@@ -1,0 +1,125 @@
+<resources>
+    <string name="app_name">RepixelUI</string>
+
+    <!-- Inicio y navegación -->
+    <string name="cd_open_settings">Abrir ajustes del launcher</string>
+    <string name="cd_open_app_drawer">Abrir cajón de apps</string>
+    <string name="cd_close_app_drawer">Cerrar cajón de apps</string>
+    <string name="cd_clear_search">Limpiar búsqueda</string>
+    <string name="cd_navigate_back">Volver atrás</string>
+    <string name="cd_web_search">Buscar en la web</string>
+    <string name="cd_app_icon">%1$s</string>
+    <string name="cd_open_category">Abrir %1$s</string>
+    <string name="clock_date_format">EEEE, d \'de\' MMMM</string>
+
+    <string name="search_apps_placeholder">Buscar aplicaciones</string>
+    <string name="search_bar_short_placeholder">Buscar</string>
+    <string name="open_drawer_hint">Desliza hacia arriba o toca para ver tus apps</string>
+    <string name="drawer_title">Todas las apps</string>
+    <string name="empty_search_title">Sin resultados</string>
+    <string name="empty_search_subtitle">Prueba con otro nombre o borra el filtro.</string>
+    <string name="loading_apps">Cargando aplicaciones…</string>
+    <string name="no_apps_available">No se encontraron aplicaciones instaladas.</string>
+    <string name="dock_empty_hint">Mantén pulsada una app para anclarla al dock</string>
+    <string name="apps_count_label">%1$d apps</string>
+
+    <!-- Acciones rápidas de apps -->
+    <string name="action_pin_to_dock">Anclar al dock</string>
+    <string name="action_unpin_from_dock">Quitar del dock</string>
+    <string name="action_app_info">Información de la app</string>
+    <string name="context_menu_app_info">Info. de la app</string>
+    <string name="context_menu_remove_home">Quitar de la Home</string>
+    <string name="context_menu_uninstall">Desinstalar</string>
+    <string name="dock_full_message">El dock admite hasta 4 apps. Quita una primero.</string>
+    <string name="launch_error_message">No se pudo abrir %1$s</string>
+    <string name="remove_from_home_zone">Quitar de la Home</string>
+
+    <!-- Menú principal de Ajustes -->
+    <string name="settings_title">Ajustes</string>
+    <string name="settings_subtitle">Personaliza la experiencia de RepixelUI</string>
+    <string name="settings_category_layout_title">Diseño</string>
+    <string name="settings_category_layout_desc">Modo de inicio y cuadrícula</string>
+    <string name="settings_category_icons_title">Íconos y apariencia</string>
+    <string name="settings_category_icons_desc">Tamaño de íconos, etiquetas y tema</string>
+    <string name="settings_category_dock_search_title">Dock y búsqueda</string>
+    <string name="settings_category_dock_search_desc">Fondo del dock y barra de búsqueda</string>
+    <string name="settings_category_pixel_edge_title">Pixel Edge</string>
+    <string name="settings_category_pixel_edge_desc">Panel lateral de acceso rápido</string>
+    <string name="settings_category_system_title">Sistema</string>
+    <string name="settings_category_system_desc">Vibración, launcher y acerca de</string>
+
+    <!-- Ajustes: Diseño -->
+    <string name="settings_section_home_mode">Modo de pantalla de inicio</string>
+    <string name="mode_app_drawer_title">Pantalla de inicio y cajón</string>
+    <string name="mode_app_drawer_desc">Inicio limpio con dock inferior y cajón deslizable de apps.</string>
+    <string name="mode_home_only_title">Solo pantalla de inicio</string>
+    <string name="mode_home_only_desc">Todas las apps en páginas horizontales sobre el dock.</string>
+    <string name="mode_active_badge">Activo</string>
+
+    <string name="settings_section_grid">Cuadrícula de la Home</string>
+    <string name="settings_grid_desc">Elige cuántas columnas y filas caben en cada página.</string>
+    <string name="grid_4x6_label">4×6</string>
+    <string name="grid_4x7_label">4×7</string>
+    <string name="grid_5x6_label">5×6</string>
+
+    <!-- Ajustes: Íconos y apariencia -->
+    <string name="settings_section_icons">Íconos y etiquetas</string>
+    <string name="settings_icon_size_title">Tamaño de íconos</string>
+    <string name="settings_icon_size_desc">Se aplica en la cuadrícula de la Home y en el cajón de apps.</string>
+    <string name="icon_size_small_label">Pequeño</string>
+    <string name="icon_size_medium_label">Mediano</string>
+    <string name="icon_size_large_label">Grande</string>
+    <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
+    <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
+
+    <string name="settings_section_appearance">Apariencia</string>
+    <string name="settings_theme_mode_title">Tema</string>
+    <string name="settings_theme_mode_desc">Elige cómo se adapta RepixelUI a los modos claro y oscuro.</string>
+    <string name="theme_mode_system">Sistema</string>
+    <string name="theme_mode_light">Claro</string>
+    <string name="theme_mode_dark">Oscuro</string>
+    <string name="settings_dynamic_color_title">Color dinámico</string>
+    <string name="settings_dynamic_color_desc">Adapta los tonos del launcher al fondo de pantalla.</string>
+
+    <!-- Ajustes: Dock y búsqueda -->
+    <string name="settings_section_dock">Dock inferior</string>
+    <string name="settings_show_dock_background_title">Mostrar fondo del dock</string>
+    <string name="settings_show_dock_background_desc">Muestra una cápsula tonal sólida detrás de los íconos o déjalos flotando.</string>
+    <string name="settings_search_sphere_position_title">Esfera de búsqueda web</string>
+    <string name="settings_search_sphere_position_desc">Elige en qué lado de la barra inferior aparece el botón circular de búsqueda.</string>
+    <string name="search_sphere_left">Izquierda</string>
+    <string name="search_sphere_right">Derecha</string>
+    <string name="settings_dock_desc">Tienes %1$d de 4 accesos fijados. Mantén pulsada cualquier app para anclar o quitar.</string>
+    <string name="reset_dock_button">Restablecer dock sugerido</string>
+
+    <!-- Ajustes: Pixel Edge -->
+    <string name="pixel_edge_enable_title">Activar Pixel Edge</string>
+    <string name="pixel_edge_enable_desc">Desactivado por defecto. Prepara el panel lateral de acceso rápido.</string>
+    <string name="pixel_edge_preview_badge">Próximamente</string>
+    <string name="pixel_edge_placeholder_title">Los ajustes del panel lateral llegarán pronto</string>
+    <string name="pixel_edge_placeholder_desc">Próximas actualizaciones te permitirán configurar la superposición desde aquí.</string>
+    <string name="pixel_edge_position_title">Posición del panel</string>
+    <string name="pixel_edge_position_desc">Elige borde izquierdo o derecho, altura del tirador y posición vertical.</string>
+    <string name="pixel_edge_apps_title">Apps fijadas</string>
+    <string name="pixel_edge_apps_desc">Selecciona apps y accesos favoritos para abrirlos al instante.</string>
+    <string name="pixel_edge_permissions_title">Permisos de superposición</string>
+    <string name="pixel_edge_permissions_desc">Gestiona el permiso para mostrarse sobre otras apps cuando esté disponible.</string>
+
+    <!-- Ajustes: Sistema -->
+    <string name="settings_section_system">Sistema</string>
+    <string name="settings_haptics_title">Vibración y respuesta háptica</string>
+    <string name="settings_haptics_desc">Respuesta sutil estilo Pixel en gestos, menús e interruptores.</string>
+    <string name="default_launcher_title">Launcher predeterminado</string>
+    <string name="default_launcher_is_default">RepixelUI ya es tu launcher predeterminado.</string>
+    <string name="default_launcher_not_default">Establece RepixelUI como aplicación de inicio en los ajustes del sistema.</string>
+    <string name="default_launcher_button">Elegir app de inicio</string>
+    <string name="default_launcher_badge_active">Predeterminado</string>
+    <string name="default_launcher_badge_inactive">No activo</string>
+
+    <string name="settings_section_about">Acerca de</string>
+    <string name="about_title">Acerca de RepixelUI</string>
+    <string name="about_version_label">Versión %1$s</string>
+    <string name="about_description">Un launcher limpio y rápido en Material 3 con movimiento sutil inspirado en Pixel y color dinámico.</string>
+
+    <string name="settings_gesture_tip">Consejo: mantén pulsado cualquier espacio libre del inicio para abrir estos ajustes.</string>
+</resources>

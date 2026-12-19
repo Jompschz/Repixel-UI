@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
-import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -29,6 +28,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -51,7 +51,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -94,6 +93,7 @@ import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
+import com.example.model.ThemeMode
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
@@ -113,13 +113,9 @@ import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.function.Consumer
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -134,22 +130,18 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setFormat(PixelFormat.TRANSLUCENT)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val wm = getSystemService(WindowManager::class.java)
-            if (wm?.isCrossWindowBlurEnabled == true) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-            }
-            val attrs = window.attributes
-            attrs.blurBehindRadius = 0
-            window.attributes = attrs
-            window.setBackgroundBlurRadius(0)
-        }
 
         setContent {
-            RepixelUITheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val darkTheme = when (uiState.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            RepixelUITheme(
+                darkTheme = darkTheme,
+                dynamicColor = uiState.dynamicColorEnabled,
+            ) {
                 RepixelLauncherRoot(
                     uiState = uiState,
                     loadIcon = viewModel::loadIcon,
@@ -167,6 +159,10 @@ class MainActivity : ComponentActivity() {
                     onToggleShowHomeLabels = viewModel::setShowHomeAppLabels,
                     onToggleShowDockBackground = viewModel::setShowDockBackground,
                     onSelectSearchSpherePosition = viewModel::setSearchSpherePosition,
+                    onToggleHaptics = viewModel::setHapticsEnabled,
+                    onTogglePixelEdge = viewModel::setPixelEdgeEnabled,
+                    onSelectThemeMode = viewModel::setThemeMode,
+                    onToggleDynamicColor = viewModel::setDynamicColorEnabled,
                     onOpenDefaultLauncherSettings = viewModel::openDefaultHomeSettings,
                     onToggleDockPin = viewModel::toggleDockPin,
                     onOpenAppInfo = viewModel::openAppInfo,
@@ -214,6 +210,10 @@ fun RepixelLauncherRoot(
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDockBackground: (Boolean) -> Unit = {},
     onSelectSearchSpherePosition: (SearchSpherePosition) -> Unit = {},
+    onToggleHaptics: (Boolean) -> Unit = {},
+    onTogglePixelEdge: (Boolean) -> Unit = {},
+    onSelectThemeMode: (ThemeMode) -> Unit = {},
+    onToggleDynamicColor: (Boolean) -> Unit = {},
     onOpenDefaultLauncherSettings: () -> Boolean,
     onToggleDockPin: (AppInfo) -> Boolean,
     onOpenAppInfo: (AppInfo) -> Boolean,
@@ -326,93 +326,6 @@ fun RepixelLauncherRoot(
         }
     }
 
-    val activityWindow = remember(context) {
-        tailrec fun findActivity(ctx: Context): Activity? = when (ctx) {
-            is Activity -> ctx
-            is ContextWrapper -> findActivity(ctx.baseContext)
-            else -> null
-        }
-        findActivity(context)?.window
-    }
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activityWindow != null) {
-        var crossWindowBlurEnabled by remember(activityWindow) {
-            mutableStateOf(
-                runCatching {
-                    (activityWindow.windowManager ?: context.getSystemService(WindowManager::class.java))
-                        ?.isCrossWindowBlurEnabled == true
-                }.getOrDefault(false)
-            )
-        }
-        DisposableEffect(activityWindow) {
-            val wm = activityWindow.windowManager ?: context.getSystemService(WindowManager::class.java)
-            val listener = Consumer<Boolean> { enabled ->
-                crossWindowBlurEnabled = enabled
-            }
-            runCatching {
-                if (wm != null) {
-                    crossWindowBlurEnabled = wm.isCrossWindowBlurEnabled
-                    wm.addCrossWindowBlurEnabledListener(context.mainExecutor, listener)
-                }
-            }
-            onDispose {
-                runCatching {
-                    wm?.removeCrossWindowBlurEnabledListener(listener)
-                }
-            }
-        }
-        LaunchedEffect(activityWindow, crossWindowBlurEnabled) {
-            runCatching {
-                if (crossWindowBlurEnabled) {
-                    activityWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                } else {
-                    activityWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    val attrs = activityWindow.attributes
-                    if (attrs.blurBehindRadius != 0) {
-                        attrs.blurBehindRadius = 0
-                        activityWindow.attributes = attrs
-                    }
-                }
-                activityWindow.setBackgroundBlurRadius(0)
-            }
-        }
-        val maxWallpaperBlurPx = 80
-        LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode, crossWindowBlurEnabled) {
-            snapshotFlow {
-                if (crossWindowBlurEnabled &&
-                    !uiState.isSettingsOpen &&
-                    uiState.launcherMode == LauncherMode.APP_DRAWER
-                ) {
-                    val p = drawerProgress.value.coerceIn(0f, 1f)
-                    if (p <= 0.002f) 0 else (maxWallpaperBlurPx * p).roundToInt().coerceIn(0, maxWallpaperBlurPx)
-                } else {
-                    0
-                }
-            }
-                .distinctUntilChanged()
-                .collect { blurPx ->
-                    withContext(Dispatchers.Main.immediate) {
-                        runCatching {
-                            val attrs = activityWindow.attributes
-                            if (attrs.blurBehindRadius != blurPx) {
-                                attrs.blurBehindRadius = blurPx
-                                activityWindow.attributes = attrs
-                            }
-                        }
-                    }
-                }
-        }
-        DisposableEffect(activityWindow) {
-            onDispose {
-                runCatching {
-                    val attrs = activityWindow.attributes
-                    attrs.blurBehindRadius = 0
-                    activityWindow.attributes = attrs
-                    activityWindow.setBackgroundBlurRadius(0)
-                }
-            }
-        }
-    }
 
     val homeDropPaddingPx = with(density) { 16.dp.toPx() }
     val removeDropPaddingPx = with(density) { 12.dp.toPx() }
@@ -583,6 +496,10 @@ fun RepixelLauncherRoot(
                     showHomeAppLabels = uiState.showHomeAppLabels,
                     showDockBackground = uiState.showDockBackground,
                     currentSearchSpherePosition = uiState.searchSpherePosition,
+                    hapticsEnabled = uiState.hapticsEnabled,
+                    pixelEdgeEnabled = uiState.pixelEdgeEnabled,
+                    currentThemeMode = uiState.themeMode,
+                    dynamicColorEnabled = uiState.dynamicColorEnabled,
                     isDefaultLauncher = uiState.isDefaultLauncher,
                     dockCount = effectiveDockSlots.count { it != null },
                     onSelectMode = onSelectMode,
@@ -591,6 +508,10 @@ fun RepixelLauncherRoot(
                     onToggleShowHomeLabels = onToggleShowHomeLabels,
                     onToggleShowDockBackground = onToggleShowDockBackground,
                     onSelectSearchSpherePosition = onSelectSearchSpherePosition,
+                    onToggleHaptics = onToggleHaptics,
+                    onTogglePixelEdge = onTogglePixelEdge,
+                    onSelectThemeMode = onSelectThemeMode,
+                    onToggleDynamicColor = onToggleDynamicColor,
                     onOpenDefaultLauncherSettings = { onOpenDefaultLauncherSettings() },
                     onResetDock = onResetDock,
                     onBack = onCloseSettings,
@@ -784,7 +705,7 @@ fun RepixelLauncherRoot(
                         alpha = drawerProgress.value.coerceIn(0f, 1f)
                     }
                     .background(
-                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.24f)
+                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.34f)
                     )
                     .testTag("drawer_wallpaper_scrim"),
             )
