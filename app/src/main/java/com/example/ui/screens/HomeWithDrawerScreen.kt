@@ -80,7 +80,7 @@ fun HomeWithDrawerScreen(
     iconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
     showDockBackground: Boolean,
-    drawerProgress: Float,
+    drawerProgress: () -> Float,
     dragState: DragState,
     activeDropTarget: DropTarget,
     pagerResetTrigger: Int,
@@ -123,9 +123,7 @@ fun HomeWithDrawerScreen(
         }
     }
 
-    val homeContentAlpha = (1f - drawerProgress).coerceIn(0f, 1f)
-    val homeContentScale = 1f - (drawerProgress * 0.04f)
-    val homeBlurRadius = (drawerProgress.coerceIn(0f, 1f) * 24f).dp
+
 
     fun isPointOnInteractiveApp(localOffset: Offset): Boolean {
         val rootPos = screenCoords?.relativeOffsetTo(rootCoordinates(), localOffset) ?: localOffset
@@ -188,7 +186,7 @@ fun HomeWithDrawerScreen(
                     onVerticalDrag = { change, dragAmount ->
                         if (currentDragState.isDragging) return@detectVerticalDragGestures
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        if (isTrackingDrawerSwipe || dragAmount < 0f || currentDrawerProgress > 0f) {
+                        if (isTrackingDrawerSwipe || dragAmount < 0f || currentDrawerProgress() > 0f) {
                             isTrackingDrawerSwipe = true
                             currentOnDismissHomeContextMenu()
                             change.consume()
@@ -202,20 +200,24 @@ fun HomeWithDrawerScreen(
             .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
+        val p = drawerProgress()
+        val isBlurred = p > 0.005f
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                 .align(Alignment.Center)
                 .graphicsLayer {
-                    alpha = homeContentAlpha
-                    scaleX = homeContentScale
-                    scaleY = homeContentScale
+                    val currentP = drawerProgress()
+                    alpha = (1f - currentP).coerceIn(0f, 1f)
+                    scaleX = 1f - (currentP * 0.04f)
+                    scaleY = 1f - (currentP * 0.04f)
                 }
+                .graphicsLayer()
                 .then(
-                    if (drawerProgress > 0.005f) {
+                    if (isBlurred) {
                         Modifier.blur(
-                            radius = homeBlurRadius,
+                            radius = (p.coerceIn(0f, 1f) * 24f).dp,
                             edgeTreatment = BlurredEdgeTreatment.Unbounded,
                         )
                     } else {
@@ -332,7 +334,7 @@ fun HomeWithDrawerScreen(
                         if (homeItems.isNotEmpty() || dragState.isDragging) {
                             HorizontalPager(
                                 state = pagerState,
-                                userScrollEnabled = !dragState.isDragging && drawerProgress <= 0.02f,
+                                userScrollEnabled = !dragState.isDragging && drawerProgress() <= 0.02f,
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIndex ->
                                 Column(

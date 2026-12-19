@@ -457,6 +457,7 @@ fun AppDrawerOverlay(
                                 items(
                                     items = apps,
                                     key = { it.componentKey },
+                                    contentType = { "app_item" },
                                 ) { app ->
                                     AppGridItem(
                                         app = app,

@@ -337,7 +337,8 @@ fun RepixelLauncherRoot(
                     !uiState.isSettingsOpen &&
                     uiState.launcherMode == LauncherMode.APP_DRAWER
                 ) {
-                    (drawerProgress.value.coerceIn(0f, 1f) * 70f).roundToInt().coerceIn(0, 70)
+                    val p = drawerProgress.value.coerceIn(0f, 1f)
+                    if (p < 0.05f) 0 else (p * 14f).roundToInt() * 5
                 } else {
                     0
                 }
@@ -348,6 +349,8 @@ fun RepixelLauncherRoot(
                         runCatching {
                             if (blurPx > 0) {
                                 activityWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                            } else {
+                                activityWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                             }
                             val attrs = activityWindow.attributes
                             if (attrs.blurBehindRadius != blurPx) {
@@ -561,7 +564,7 @@ fun RepixelLauncherRoot(
                             iconSizeOption = uiState.appIconSizeOption,
                             showHomeAppLabels = uiState.showHomeAppLabels,
                             showDockBackground = uiState.showDockBackground,
-                            drawerProgress = drawerProgress.value,
+                            drawerProgress = { drawerProgress.value },
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
                             pagerResetTrigger = uiState.pagerResetTrigger,
