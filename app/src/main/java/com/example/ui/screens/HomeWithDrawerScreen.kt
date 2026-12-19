@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.graphics.RenderEffect as AndroidRenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,13 +36,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -200,30 +202,29 @@ fun HomeWithDrawerScreen(
             .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
-        val p = drawerProgress()
-        val isBlurred = p > 0.005f
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                 .align(Alignment.Center)
                 .graphicsLayer {
-                    val currentP = drawerProgress()
+                    val currentP = drawerProgress().coerceIn(0f, 1f)
                     alpha = (1f - currentP).coerceIn(0f, 1f)
                     scaleX = 1f - (currentP * 0.04f)
                     scaleY = 1f - (currentP * 0.04f)
-                }
-                .graphicsLayer()
-                .then(
-                    if (isBlurred) {
-                        Modifier.blur(
-                            radius = (p.coerceIn(0f, 1f) * 24f).dp,
-                            edgeTreatment = BlurredEdgeTreatment.Unbounded,
-                        )
-                    } else {
-                        Modifier
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val blurPx = currentP * 24.dp.toPx()
+                        renderEffect = if (blurPx > 0.5f) {
+                            AndroidRenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                Shader.TileMode.DECAL,
+                            ).asComposeRenderEffect()
+                        } else {
+                            null
+                        }
                     }
-                )
+                }
                 .testTag("home_content_container"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

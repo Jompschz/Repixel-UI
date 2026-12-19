@@ -52,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -103,10 +104,12 @@ import com.example.ui.components.UnifiedSearchBar
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.screens.AppDrawerOverlay
+import com.example.ui.screens.DrawerSpringSpec
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
+import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -130,7 +133,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            val wm = getSystemService(WindowManager::class.java)
+            if (wm?.isCrossWindowBlurEnabled == true) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            }
             val attrs = window.attributes
             attrs.blurBehindRadius = 0
             window.attributes = attrs
@@ -257,6 +263,10 @@ fun RepixelLauncherRoot(
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
+    LaunchedEffect(uiState.hapticsEnabled) {
+        HapticsHelper.isEnabled = uiState.hapticsEnabled
+    }
+
     LaunchedEffect(uiState.isSettingsOpen, uiState.launcherMode, dragState.isDragging) {
         if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.HOME_ONLY || dragState.isDragging) {
             isHomeOnlySearchOpen = false
@@ -269,25 +279,41 @@ fun RepixelLauncherRoot(
             shouldFocusDrawerSearch = false
             drawerProgress.snapTo(0f)
         } else if (!isDrawerInteractivelyDragging) {
-            if (uiState.isDrawerOpen) {
-                drawerProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                )
-            } else {
+            val target = if (uiState.isDrawerOpen) 1f else 0f
+            if (!uiState.isDrawerOpen) {
                 shouldFocusDrawerSearch = false
+            }
+            if (drawerProgress.targetValue != target || (!drawerProgress.isRunning && drawerProgress.value != target)) {
                 drawerProgress.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
+                    targetValue = target,
+                    animationSpec = DrawerSpringSpec,
                 )
             }
         }
+    }
+
+    var lastSettledDrawerState by remember { mutableIntStateOf(if (uiState.isDrawerOpen) 1 else 0) }
+    LaunchedEffect(drawerProgress, uiState.isSettingsOpen, uiState.launcherMode) {
+        snapshotFlow {
+            val p = drawerProgress.value
+            when {
+                p >= 0.995f -> 1
+                p <= 0.005f -> 0
+                else -> -1
+            }
+        }
+            .distinctUntilChanged()
+            .collect { settled ->
+                if (settled == 0 || settled == 1) {
+                    if (settled != lastSettledDrawerState &&
+                        !uiState.isSettingsOpen &&
+                        uiState.launcherMode == LauncherMode.APP_DRAWER
+                    ) {
+                        HapticsHelper.playGestureEnd(view, haptic)
+                    }
+                    lastSettledDrawerState = settled
+                }
+            }
     }
 
     LaunchedEffect(uiState.isSettingsOpen, uiState.isDrawerOpen) {
@@ -331,6 +357,21 @@ fun RepixelLauncherRoot(
                 }
             }
         }
+        LaunchedEffect(activityWindow, crossWindowBlurEnabled) {
+            runCatching {
+                if (crossWindowBlurEnabled) {
+                    activityWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                } else {
+                    activityWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                    val attrs = activityWindow.attributes
+                    if (attrs.blurBehindRadius != 0) {
+                        attrs.blurBehindRadius = 0
+                        activityWindow.attributes = attrs
+                    }
+                    activityWindow.setBackgroundBlurRadius(0)
+                }
+            }
+        }
         LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode, crossWindowBlurEnabled) {
             snapshotFlow {
                 if (crossWindowBlurEnabled &&
@@ -338,7 +379,7 @@ fun RepixelLauncherRoot(
                     uiState.launcherMode == LauncherMode.APP_DRAWER
                 ) {
                     val p = drawerProgress.value.coerceIn(0f, 1f)
-                    if (p < 0.05f) 0 else (p * 14f).roundToInt() * 5
+                    if (p <= 0.005f) 0 else ((p * 35f).roundToInt() * 2).coerceIn(0, 70)
                 } else {
                     0
                 }
@@ -347,17 +388,13 @@ fun RepixelLauncherRoot(
                 .collect { blurPx ->
                     withContext(Dispatchers.Main.immediate) {
                         runCatching {
-                            if (blurPx > 0) {
-                                activityWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                            } else {
-                                activityWindow.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                            }
+                            activityWindow.setBackgroundBlurRadius(blurPx)
+                            val coarseBehindPx = if (blurPx == 0) 0 else ((blurPx + 5) / 10) * 10
                             val attrs = activityWindow.attributes
-                            if (attrs.blurBehindRadius != blurPx) {
-                                attrs.blurBehindRadius = blurPx
+                            if (attrs.blurBehindRadius != coarseBehindPx) {
+                                attrs.blurBehindRadius = coarseBehindPx
                                 activityWindow.attributes = attrs
                             }
-                            activityWindow.setBackgroundBlurRadius(blurPx)
                         }
                     }
                 }
@@ -376,8 +413,9 @@ fun RepixelLauncherRoot(
 
     val homeDropPaddingPx = with(density) { 16.dp.toPx() }
     val removeDropPaddingPx = with(density) { 12.dp.toPx() }
-    val drawerFlingVelocityThresholdPx = with(density) { -650.dp.toPx() }
-    val drawerCancelVelocityThresholdPx = with(density) { 450.dp.toPx() }
+    val drawerOpenThresholdPx = with(density) { 60.dp.toPx() }
+    val drawerFlingVelocityThresholdPx = with(density) { -350.dp.toPx() }
+    val drawerCancelVelocityThresholdPx = with(density) { 350.dp.toPx() }
 
     fun computeDropTarget(position: Offset, activeDrag: DragState): DropTarget {
         if (!activeDrag.isDragging) return DropTarget.None
@@ -610,7 +648,10 @@ fun RepixelLauncherRoot(
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
                             onInteractiveDrawerDrag = { deltaY, containerHeight ->
-                                isDrawerInteractivelyDragging = true
+                                if (!isDrawerInteractivelyDragging) {
+                                    isDrawerInteractivelyDragging = true
+                                    HapticsHelper.playGestureStart(view, haptic)
+                                }
                                 val effectiveHeight = containerHeight.coerceAtLeast(rootHeightPx)
                                 val deltaProgress = -deltaY / effectiveHeight
                                 val newProgress = (drawerProgress.value + deltaProgress).coerceIn(0f, 1f)
@@ -620,22 +661,22 @@ fun RepixelLauncherRoot(
                             },
                             onInteractiveDrawerRelease = { velocityY ->
                                 isDrawerInteractivelyDragging = false
+                                val draggedUpPx = drawerProgress.value * rootHeightPx
                                 val shouldOpen = when {
                                     velocityY >= drawerCancelVelocityThresholdPx -> false
                                     velocityY <= drawerFlingVelocityThresholdPx -> true
-                                    else -> drawerProgress.value >= 0.30f
+                                    else -> draggedUpPx >= drawerOpenThresholdPx
                                 }
+                                val velocityProgressPerSec =
+                                    (-velocityY / rootHeightPx.coerceAtLeast(1f)).coerceIn(-4f, 4f)
                                 if (shouldOpen) {
-                                    RepixelHaptics.performSubtleTick(view, haptic)
                                     shouldFocusDrawerSearch = false
                                     onOpenDrawer()
                                     scope.launch {
                                         drawerProgress.animateTo(
                                             targetValue = 1f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
+                                            animationSpec = DrawerSpringSpec,
+                                            initialVelocity = velocityProgressPerSec.coerceAtLeast(0f),
                                         )
                                     }
                                 } else {
@@ -644,10 +685,8 @@ fun RepixelLauncherRoot(
                                     scope.launch {
                                         drawerProgress.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
+                                            animationSpec = DrawerSpringSpec,
+                                            initialVelocity = velocityProgressPerSec.coerceAtMost(0f),
                                         )
                                     }
                                 }
@@ -658,10 +697,7 @@ fun RepixelLauncherRoot(
                                     scope.launch {
                                         drawerProgress.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMedium,
-                                            ),
+                                            animationSpec = DrawerSpringSpec,
                                         )
                                     }
                                 }
@@ -730,18 +766,22 @@ fun RepixelLauncherRoot(
             }
         }
 
+        val isDrawerProgressVisible by remember {
+            derivedStateOf { drawerProgress.value > 0.001f }
+        }
         val showDrawerOverlay = !uiState.isSettingsOpen &&
             uiState.launcherMode == LauncherMode.APP_DRAWER &&
-            (uiState.isDrawerOpen || drawerProgress.value > 0.005f)
+            (uiState.isDrawerOpen || isDrawerProgressVisible)
 
         if (showDrawerOverlay) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = drawerProgress.value.coerceIn(0f, 1f)
+                    }
                     .background(
-                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(
-                            alpha = (drawerProgress.value * 0.18f).coerceIn(0f, 0.18f)
-                        )
+                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.24f)
                     )
                     .testTag("drawer_wallpaper_scrim"),
             )
@@ -863,8 +903,11 @@ fun RepixelLauncherRoot(
         }
 
         if (showUnifiedSearchBar) {
+            val isDrawerMostlyOpen by remember {
+                derivedStateOf { drawerProgress.value >= 0.85f }
+            }
             val barActiveMode = if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
-                uiState.isDrawerOpen || drawerProgress.value >= 0.85f
+                uiState.isDrawerOpen || isDrawerMostlyOpen
             } else {
                 isHomeOnlySearchOpen
             }

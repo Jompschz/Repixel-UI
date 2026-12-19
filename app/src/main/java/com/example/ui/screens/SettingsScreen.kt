@@ -66,6 +66,7 @@ import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
+import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
 import kotlin.math.roundToInt
 
@@ -223,7 +224,7 @@ fun SettingsScreen(
                 currentIconSizeOption = currentIconSizeOption,
                 onSelectIconSize = { newSize ->
                     if (currentIconSizeOption != newSize) {
-                        RepixelHaptics.performModeSwitch(view, haptic)
+                        HapticsHelper.playSubtleTick(view, haptic)
                         onSelectIconSize(newSize)
                     }
                 },

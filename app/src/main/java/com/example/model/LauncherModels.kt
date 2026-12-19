@@ -115,6 +115,7 @@ data class LauncherUiState(
     val showHomeAppLabels: Boolean = true,
     val showDockBackground: Boolean = true,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
+    val hapticsEnabled: Boolean = true,
     val isDrawerOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val isDefaultLauncher: Boolean = false,

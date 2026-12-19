@@ -449,7 +449,7 @@ fun AppGridItem(
                         }
 
                         homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
-                        RepixelHaptics.performLongPress(haptic)
+                        RepixelHaptics.performLongPress(view, haptic)
                         val anchorBounds = itemCoords?.relativeBoundsTo(currentRootCoordinates?.invoke())
                             ?: Rect.Zero
                         currentOnShowContextMenu?.invoke(anchorBounds)
@@ -486,7 +486,7 @@ fun AppGridItem(
                         onDragStart = { localOffset ->
                             started = false
                             accumulated = Offset.Zero
-                            RepixelHaptics.performLongPress(haptic)
+                            RepixelHaptics.performLongPress(view, haptic)
                             if (!requireDragMovement) {
                                 started = true
                                 val rootOffset = itemCoords?.relativeOffsetTo(
@@ -544,7 +544,7 @@ fun AppGridItem(
                     onClick()
                 },
                 onLongClick = {
-                    RepixelHaptics.performLongPress(haptic)
+                    RepixelHaptics.performLongPress(view, haptic)
                     onLongClick()
                 },
             )
@@ -642,10 +642,31 @@ fun DockBar(
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
-    val containerColor = if (showDockBackground || (isDragging && !hasAnyApp)) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val showGlassPill = showDockBackground || (isDragging && !hasAnyApp)
+    val containerColor = if (showGlassPill) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDarkTheme) 0.78f else 0.80f)
     } else {
         Color.Transparent
+    }
+    val glassBorder = if (showGlassPill) {
+        BorderStroke(
+            width = 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDarkTheme) 0.42f else 0.56f),
+        )
+    } else {
+        null
+    }
+    val glassSheenModifier = if (showGlassPill) {
+        Modifier.background(
+            brush = Brush.verticalGradient(
+                0f to MaterialTheme.colorScheme.surfaceBright.copy(alpha = if (isDarkTheme) 0.12f else 0.34f),
+                0.48f to Color.Transparent,
+                1f to MaterialTheme.colorScheme.scrim.copy(alpha = if (isDarkTheme) 0.14f else 0.03f),
+            ),
+        )
+    } else {
+        Modifier
     }
 
     Surface(
@@ -657,8 +678,10 @@ fun DockBar(
             .testTag("dock_container"),
         shape = CircleShape,
         color = containerColor,
+        border = glassBorder,
         tonalElevation = 0.dp,
     ) {
+        Box(modifier = Modifier.fillMaxWidth().then(glassSheenModifier)) {
         if (!hasAnyApp && !isDragging) {
             Box(
                 modifier = Modifier
@@ -712,7 +735,7 @@ fun DockBar(
                             .pointerInput(app.componentKey, index) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { localOffset ->
-                                        RepixelHaptics.performLongPress(haptic)
+                                        RepixelHaptics.performLongPress(view, haptic)
                                         val rootOffset = slotCoords?.relativeOffsetTo(
                                             currentRootCoordinates?.invoke(),
                                             localOffset,
@@ -739,7 +762,7 @@ fun DockBar(
                                 onAppClick(app)
                             },
                             onLongClick = {
-                                RepixelHaptics.performLongPress(haptic)
+                                RepixelHaptics.performLongPress(view, haptic)
                                 onAppLongClick(app)
                             },
                         )
@@ -797,6 +820,7 @@ fun DockBar(
                 }
             }
         }
+        }
     }
 }
 
@@ -850,11 +874,29 @@ fun UnifiedSearchBar(
         }
     }
 
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
     val scrimColor = MaterialTheme.colorScheme.scrim
-    val barBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-    val highContrastContainer = MaterialTheme.colorScheme.surfaceContainerHighest
+    val barBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(
+        alpha = if (isDrawerOpen) {
+            0.50f
+        } else if (isDarkTheme) {
+            0.44f
+        } else {
+            0.58f
+        },
+    )
+    val homeGlassContainer = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+        alpha = if (isDarkTheme) 0.78f else 0.82f,
+    )
+    val drawerHighContrastContainer = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f)
+    val activeBarContainer = if (isDrawerOpen) drawerHighContrastContainer else homeGlassContainer
+    val glassSheenBrush = Brush.verticalGradient(
+        0f to MaterialTheme.colorScheme.surfaceBright.copy(alpha = if (isDarkTheme) 0.14f else 0.36f),
+        0.50f to Color.Transparent,
+        1f to scrimColor.copy(alpha = if (isDarkTheme) 0.14f else 0.03f),
+    )
 
     val renderWebSearchSphere: @Composable () -> Unit = {
         Box(
@@ -877,9 +919,16 @@ fun UnifiedSearchBar(
                     color = if (isWebPressed) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        highContrastContainer
+                        activeBarContainer
                     },
                     shape = CircleShape,
+                )
+                .then(
+                    if (!isDrawerOpen && !isWebPressed) {
+                        Modifier.background(brush = glassSheenBrush, shape = CircleShape)
+                    } else {
+                        Modifier
+                    },
                 )
                 .border(
                     width = 0.75.dp,
@@ -933,9 +982,16 @@ fun UnifiedSearchBar(
                         color = if (isPillPressed) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
-                            highContrastContainer
+                            homeGlassContainer
                         },
                         shape = CircleShape,
+                    )
+                    .then(
+                        if (!isPillPressed) {
+                            Modifier.background(brush = glassSheenBrush, shape = CircleShape)
+                        } else {
+                            Modifier
+                        },
                     )
                     .border(
                         width = 0.75.dp,
@@ -975,7 +1031,7 @@ fun UnifiedSearchBar(
                     )
                     .clip(CircleShape)
                     .background(
-                        color = highContrastContainer,
+                        color = drawerHighContrastContainer,
                         shape = CircleShape,
                     )
                     .border(

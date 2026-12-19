@@ -3,7 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -77,9 +77,15 @@ import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
-import com.example.ui.util.RepixelHaptics
+import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+
+internal val DrawerSpringSpec: SpringSpec<Float> = spring(
+    dampingRatio = 0.90f,
+    stiffness = 350f,
+    visibilityThreshold = 0.001f,
+)
 
 @Composable
 fun AppDrawerOverlay(
@@ -116,20 +122,26 @@ fun AppDrawerOverlay(
     val currentOnInteractiveDraggingChanged by rememberUpdatedState(onInteractiveDrawerDraggingChanged)
     val currentOnCloseDrawer by rememberUpdatedState(onCloseDrawer)
     var isDismissing by remember { mutableStateOf(false) }
+    var hasFiredGestureStartHaptic by remember { mutableStateOf(false) }
 
     LaunchedEffect(isDrawerOpen) {
         if (isDrawerOpen) {
             isDismissing = false
+            hasFiredGestureStartHaptic = false
         }
     }
 
-    val dismissThresholdPx = with(density) { 120.dp.toPx() }
-    val dismissVelocityPxPerSec = with(density) { 900.dp.toPx() }
+    val dismissThresholdPx = with(density) { 60.dp.toPx() }
+    val dismissVelocityPxPerSec = with(density) { 450.dp.toPx() }
 
     fun snapProgressByDelta(deltaY: Float): Float {
         val current = drawerProgress.value
         val next = (current - deltaY / currentContainerHeightPx).coerceIn(0f, 1f)
         if (next != current) {
+            if (!hasFiredGestureStartHaptic) {
+                hasFiredGestureStartHaptic = true
+                HapticsHelper.playGestureStart(view, haptic)
+            }
             currentOnInteractiveDraggingChanged(true)
             coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 drawerProgress.snapTo(next)
@@ -138,37 +150,46 @@ fun AppDrawerOverlay(
         return (current - next) * currentContainerHeightPx
     }
 
-    fun dismissWithAnimation() {
+    fun dismissWithAnimation(velocityY: Float = 0f) {
         if (isDismissing) return
         isDismissing = true
+        hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
-        RepixelHaptics.performSubtleTick(view, haptic)
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(-4f, 0f)
+        coroutineScope.launch {
+            drawerProgress.animateTo(
+                targetValue = 0f,
+                animationSpec = DrawerSpringSpec,
+                initialVelocity = initialVelocity,
+            )
+        }
         currentOnCloseDrawer()
     }
 
-    fun snapBackToOpen() {
+    fun snapBackToOpen(velocityY: Float = 0f) {
         if (isDismissing) return
+        hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(0f, 4f)
         coroutineScope.launch {
             drawerProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = DrawerSpringSpec,
+                initialVelocity = initialVelocity,
             )
         }
     }
 
     fun handleGestureRelease(velocityY: Float) {
         if (isDismissing) return
+        hasFiredGestureStartHaptic = false
         val draggedDownPx = (1f - drawerProgress.value) * currentContainerHeightPx
         when {
-            velocityY <= -dismissVelocityPxPerSec -> snapBackToOpen()
+            velocityY <= -dismissVelocityPxPerSec -> snapBackToOpen(velocityY)
             draggedDownPx >= dismissThresholdPx ||
                 ((drawerProgress.value < 1f || !gridState.canScrollBackward) && velocityY >= dismissVelocityPxPerSec) ->
-                dismissWithAnimation()
-            drawerProgress.value < 1f -> snapBackToOpen()
+                dismissWithAnimation(velocityY)
+            drawerProgress.value < 1f -> snapBackToOpen(velocityY)
             else -> currentOnInteractiveDraggingChanged(false)
         }
     }
@@ -212,7 +233,7 @@ fun AppDrawerOverlay(
                 }
                 if (!gridState.canScrollBackward && available.y >= dismissVelocityPxPerSec) {
                     releasedViaPreFling = true
-                    dismissWithAnimation()
+                    dismissWithAnimation(available.y)
                     return available
                 }
                 return Velocity.Zero
@@ -252,6 +273,7 @@ fun AppDrawerOverlay(
                         handleGestureRelease(velocity.y)
                     },
                     onDragCancel = {
+                        hasFiredGestureStartHaptic = false
                         if (drawerProgress.value < 1f) {
                             snapBackToOpen()
                         } else {

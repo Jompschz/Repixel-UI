@@ -30,6 +30,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
         val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
         val SEARCH_SPHERE_POSITION = stringPreferencesKey("search_sphere_position")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val DOCK_COMPONENTS = stringPreferencesKey("dock_components")
         val DOCK_ITEMS_JSON = stringPreferencesKey("dock_items_json")
         val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
@@ -63,6 +64,10 @@ class LauncherPreferencesRepository(private val context: Context) {
     val searchSpherePosition: Flow<SearchSpherePosition> = context.repixelDataStore.data.map { prefs ->
         val raw = prefs[Keys.SEARCH_SPHERE_POSITION]
         SearchSpherePosition.entries.firstOrNull { it.name == raw } ?: SearchSpherePosition.LEFT
+    }
+
+    val hapticsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.HAPTICS_ENABLED] ?: true
     }
 
     val dockSlots: Flow<List<String?>?> = context.repixelDataStore.data.map { prefs ->
@@ -128,6 +133,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setSearchSpherePosition(position: SearchSpherePosition) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.SEARCH_SPHERE_POSITION] = position.name
+        }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HAPTICS_ENABLED] = enabled
         }
     }
 

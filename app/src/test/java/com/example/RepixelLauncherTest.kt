@@ -1089,35 +1089,38 @@ class RepixelLauncherTest {
         val homeRoot = composeRule.onNodeWithTag("home_drawer_mode_screen")
         val heightPx = with(composeRule.density) { homeRoot.getBoundsInRoot().bottom.toPx() }
 
-        // Slow short swipe (< 30% height) snaps back closed
+        val shortDragPx = with(composeRule.density) { 40.dp.toPx() }
+        val openDragPx = with(composeRule.density) { 85.dp.toPx() }
+
+        // Slow tiny swipe (< 60.dp) snaps back closed
         homeRoot.performTouchInput {
             down(Offset(centerX, heightPx * 0.65f))
             advanceEventTime(80)
-            moveBy(Offset(0f, -heightPx * 0.14f))
+            moveBy(Offset(0f, -shortDragPx))
             advanceEventTime(350)
             up()
         }
         composeRule.waitForIdle()
         assertFalse(drawerOpened)
 
-        // Swipe up past 45% height, then reverse and drag back down near 10% without lifting -> cancels cleanly
+        // Swipe up past 45% height, then reverse and drag back down below 60.dp without lifting -> cancels cleanly
         homeRoot.performTouchInput {
             down(Offset(centerX, heightPx * 0.72f))
             advanceEventTime(80)
             moveBy(Offset(0f, -heightPx * 0.45f))
             advanceEventTime(150)
-            moveBy(Offset(0f, heightPx * 0.35f))
+            moveBy(Offset(0f, heightPx * 0.45f - shortDragPx))
             advanceEventTime(350)
             up()
         }
         composeRule.waitForIdle()
         assertFalse(drawerOpened)
 
-        // Swipe > 35% height completes opening drawer
+        // Modest swipe up (> 60.dp) auto-expands the drawer to 100%
         homeRoot.performTouchInput {
             down(Offset(centerX, heightPx * 0.72f))
             advanceEventTime(60)
-            moveBy(Offset(0f, -heightPx * 0.42f))
+            moveBy(Offset(0f, -openDragPx))
             advanceEventTime(200)
             up()
         }
@@ -2002,20 +2005,20 @@ class RepixelLauncherTest {
         assertEquals(0f, initialSheetTop, 0.5f)
         assertEquals(homeWidthClosed * 0.96f, homeWidthFullyOpen, 1.5f)
 
-        // Grab the already-open drawer via its apps grid and drag down 80dp across 5 frames (< 120dp dismiss threshold) WITHOUT lifting finger
+        // Grab the already-open drawer via its apps grid and drag down 48dp across 3 frames (< 60dp dismiss threshold) WITHOUT lifting finger
         val stepDragPx = with(composeRule.density) { 16.dp.toPx() }
         val drawerGrid = composeRule.onNodeWithTag("drawer_apps_grid")
         drawerGrid.performTouchInput {
             down(Offset(centerX, 120f))
             advanceEventTime(20)
-            repeat(5) {
+            repeat(3) {
                 moveBy(Offset(0f, stepDragPx))
                 advanceEventTime(16)
             }
         }
         composeRule.waitForIdle()
 
-        // Mid-drag: drawer is still open logically, sheet has translated down 1:1 (~72dp after ~8dp touchSlop), and Home scale/blur already updated!
+        // Mid-drag: drawer is still open logically, sheet has translated down 1:1 (~40dp after ~8dp touchSlop), and Home scale/blur already updated!
         assertTrue(isDrawerOpen)
         val midDragSheetTop = composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot().top.value
         val midDragHomeWidth = composeRule
@@ -2023,7 +2026,7 @@ class RepixelLauncherTest {
             .getBoundsInRoot()
             .width
             .value
-        assertTrue("Expected sheet to move down ~1:1 mid-drag (was $midDragSheetTop dp)", midDragSheetTop > 55f && midDragSheetTop < 85f)
+        assertTrue("Expected sheet to move down ~1:1 mid-drag (was $midDragSheetTop dp)", midDragSheetTop > 25f && midDragSheetTop < 55f)
         assertTrue(
             "Expected Home content blur/scale to recover mid-drag immediately (open=$homeWidthFullyOpen, mid=$midDragHomeWidth)",
             midDragHomeWidth > homeWidthFullyOpen + 0.5f,

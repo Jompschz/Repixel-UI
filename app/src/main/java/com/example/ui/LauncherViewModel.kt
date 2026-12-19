@@ -55,6 +55,7 @@ class LauncherViewModel(
         val showHomeAppLabels: Boolean,
         val showDockBackground: Boolean,
         val searchSpherePosition: SearchSpherePosition,
+        val hapticsEnabled: Boolean,
         val savedDockSlots: List<String?>?,
         val homeItems: List<HomeItemPlacement>,
         val homeOnlyItems: List<HomeItemPlacement>?,
@@ -84,11 +85,20 @@ class LauncherViewModel(
         combine(
             preferencesRepository.showDockBackground,
             preferencesRepository.searchSpherePosition,
-        ) { showDockBackground, searchSpherePosition ->
-            showDockBackground to searchSpherePosition
+            preferencesRepository.hapticsEnabled,
+        ) { showDockBackground, searchSpherePosition, hapticsEnabled ->
+            Triple(showDockBackground, searchSpherePosition, hapticsEnabled)
         },
     ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
-        listOf(mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch.first, dockAndSearch.second)
+        listOf(
+            mode,
+            gridSize,
+            iconSizeOption,
+            showHomeLabels,
+            dockAndSearch.first,
+            dockAndSearch.second,
+            dockAndSearch.third,
+        )
     }
 
     private val layoutPrefsFlow = combine(
@@ -110,6 +120,7 @@ class LauncherViewModel(
             showHomeAppLabels = display[3] as Boolean,
             showDockBackground = display[4] as Boolean,
             searchSpherePosition = display[5] as SearchSpherePosition,
+            hapticsEnabled = display[6] as Boolean,
             savedDockSlots = layout.first,
             homeItems = layout.second,
             homeOnlyItems = layout.third,
@@ -170,6 +181,7 @@ class LauncherViewModel(
             showHomeAppLabels = prefs.showHomeAppLabels,
             showDockBackground = prefs.showDockBackground,
             searchSpherePosition = prefs.searchSpherePosition,
+            hapticsEnabled = prefs.hapticsEnabled,
             isDrawerOpen = nav.isDrawerOpen,
             isSettingsOpen = nav.isSettingsOpen,
             isDefaultLauncher = nav.isDefaultLauncher,
@@ -284,6 +296,12 @@ class LauncherViewModel(
     fun setSearchSpherePosition(position: SearchSpherePosition) {
         viewModelScope.launch {
             preferencesRepository.setSearchSpherePosition(position)
+        }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setHapticsEnabled(enabled)
         }
     }
 
