@@ -443,9 +443,9 @@ fun HomeWithDrawerScreen(
                         onStartSlotDrag = onStartDockSlotDrag,
                     )
 
-                    // 20.dp vertical gap above the shared fixed UnifiedSearchBar (56.dp) pinned at bottom of root
+                    // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root
                     Spacer(modifier = Modifier.height(SEARCH_BAR_DOCK_VERTICAL_GAP))
-                    Spacer(modifier = Modifier.height(56.dp))
+                    Spacer(modifier = Modifier.height(60.dp))
                 }
             }
         }

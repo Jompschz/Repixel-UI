@@ -139,7 +139,7 @@ val LAUNCHER_BAR_MAX_WIDTH = 520.dp
 val DOCK_INNER_HORIZONTAL_PADDING = 4.dp
 val DOCK_PILL_UNIFORM_PADDING = 10.dp
 val SEARCH_BAR_DOCK_VERTICAL_GAP = 20.dp
-val SEARCH_BAR_RESERVED_HEIGHT = 56.dp + SEARCH_BAR_DOCK_VERTICAL_GAP
+val SEARCH_BAR_RESERVED_HEIGHT = 60.dp + SEARCH_BAR_DOCK_VERTICAL_GAP
 
 fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gridSize) {
     HomeGridSize.GRID_5X6 -> 16.dp
@@ -805,6 +805,7 @@ fun UnifiedSearchBar(
     searchQuery: String,
     requestSearchFocus: Boolean,
     searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
+    drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
     onWebSearchClick: () -> Unit,
     onOpenDrawerAndFocusSearch: () -> Unit,
@@ -882,7 +883,7 @@ fun UnifiedSearchBar(
             },
             tonalElevation = 0.dp,
             modifier = Modifier
-                .size(56.dp)
+                .size(60.dp)
                 .graphicsLayer {
                     scaleX = webScale
                     scaleY = webScale
@@ -921,7 +922,7 @@ fun UnifiedSearchBar(
                 },
                 tonalElevation = 0.dp,
                 modifier = pillModifier
-                    .height(56.dp)
+                    .height(60.dp)
                     .graphicsLayer {
                         scaleX = pillScale
                         scaleY = pillScale
@@ -947,7 +948,7 @@ fun UnifiedSearchBar(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 0.dp,
-                modifier = pillModifier.height(56.dp),
+                modifier = pillModifier.height(60.dp),
             ) {
                 Row(
                     modifier = Modifier
@@ -1025,6 +1026,13 @@ fun UnifiedSearchBar(
         modifier = modifier
             .fillMaxWidth()
             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+            .graphicsLayer {
+                val p = drawerProgress()
+                val bounce = kotlin.math.sin(p * kotlin.math.PI).toFloat()
+                scaleX = 1f - (bounce * 0.03f)
+                scaleY = 1f - (bounce * 0.06f)
+                translationY = bounce * 8.dp.toPx()
+            }
             .testTag("unified_search_bar"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,

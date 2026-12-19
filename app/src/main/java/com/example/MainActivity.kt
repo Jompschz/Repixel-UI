@@ -273,8 +273,8 @@ fun RepixelLauncherRoot(
                 drawerProgress.animateTo(
                     targetValue = 1f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
                 )
             } else {
@@ -282,8 +282,8 @@ fun RepixelLauncherRoot(
                 drawerProgress.animateTo(
                     targetValue = 0f,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
                 )
             }
@@ -633,8 +633,8 @@ fun RepixelLauncherRoot(
                                         drawerProgress.animateTo(
                                             targetValue = 1f,
                                             animationSpec = spring(
-                                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMedium,
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMediumLow,
                                             ),
                                         )
                                     }
@@ -873,6 +873,7 @@ fun RepixelLauncherRoot(
                 searchQuery = uiState.searchQuery,
                 requestSearchFocus = shouldFocusDrawerSearch,
                 searchSpherePosition = uiState.searchSpherePosition,
+                drawerProgress = { drawerProgress.value },
                 onSearchFocusHandled = { shouldFocusDrawerSearch = false },
                 onWebSearchClick = { onOpenSystemWebSearch() },
                 onOpenDrawerAndFocusSearch = {

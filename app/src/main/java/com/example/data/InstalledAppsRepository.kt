@@ -201,30 +201,33 @@ class InstalledAppsRepository(private val context: Context) {
     }
 
     fun openSystemWebSearch(): Boolean {
-        val candidates = listOf(
-            Intent(Intent.ACTION_WEB_SEARCH).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+        return try {
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://")).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            },
-        )
-
-        for (intent in candidates) {
-            if (resolveDefaultActivitySafe(intent) != null || queryActivitiesSafe(intent).isNotEmpty()) {
-                val started = runCatching {
-                    context.startActivity(intent)
-                    true
-                }.getOrDefault(false)
-                if (started) return true
             }
+            val resolveInfo = resolveDefaultActivitySafe(browserIntent)
+            val pkg = resolveInfo?.activityInfo?.packageName
+
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!pkg.isNullOrEmpty() && pkg != context.packageName && pkg != "android") {
+                    setPackage(pkg)
+                }
+            }
+            context.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            runCatching {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallbackIntent)
+                true
+            }.getOrDefault(false)
+        } catch (e: Exception) {
+            false
         }
-        return false
     }
 
     suspend fun resolveDefaultDockApps(allApps: List<AppInfo>): List<AppInfo> =
