@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -78,6 +79,7 @@ fun HomeOnlyScreen(
     gridSize: HomeGridSize,
     iconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
+    showDockBackground: Boolean,
     dragState: DragState,
     activeDropTarget: DropTarget,
     isLoading: Boolean,
@@ -90,6 +92,8 @@ fun HomeOnlyScreen(
     onRegisterDockSlotBounds: (Int, Rect) -> Unit,
     onStartHomeItemDrag: (ResolvedHomeItem, Offset) -> Unit,
     onStartDockSlotDrag: (Int, AppInfo, Offset) -> Unit,
+    onShowHomeContextMenu: (ResolvedHomeItem, Rect) -> Unit,
+    onDismissHomeContextMenu: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onOpenSettings: () -> Unit,
@@ -127,12 +131,13 @@ fun HomeOnlyScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .onGloballyPositioned { screenCoords = it }
             .pointerInput(gridSize, itemsByCellLookup) {
                 detectTapGestures(
                     onLongPress = { localOffset ->
                         if (!dragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                            onDismissHomeContextMenu()
                             RepixelHaptics.performLongPress(haptic)
                             onOpenSettings()
                         }
@@ -153,6 +158,7 @@ fun HomeOnlyScreen(
         ) {
             PixelClockHeader(
                 compact = true,
+                useWallpaperTextShadow = true,
                 onOpenSettings = {
                     RepixelHaptics.performSubtleTick(view, haptic)
                     onOpenSettings()
@@ -318,15 +324,20 @@ fun HomeOnlyScreen(
                                                                 onLongClick = { onAppLongClick(item.app) },
                                                                 iconSize = adaptedIconSize,
                                                                 showLabel = showHomeAppLabels,
+                                                                useWallpaperTextShadow = true,
                                                                 verticalPadding = adaptedVerticalPadding,
                                                                 labelSpacing = adaptedLabelSpacing,
                                                                 isDraggedSource = isDragged,
                                                                 isDropTargetHighlighted = isHighlighted,
-                                                                requireDragMovement = false,
+                                                                requireDragMovement = true,
                                                                 rootCoordinates = rootCoordinates,
                                                                 onDragStart = { rootPos ->
                                                                     onStartHomeItemDrag(item, rootPos)
                                                                 },
+                                                                onShowContextMenu = { anchorBounds ->
+                                                                    onShowHomeContextMenu(item, anchorBounds)
+                                                                },
+                                                                onDismissContextMenu = onDismissHomeContextMenu,
                                                                 modifier = Modifier
                                                                     .weight(1f)
                                                                     .fillMaxHeight()
@@ -384,6 +395,8 @@ fun HomeOnlyScreen(
                         onAppClick = onAppClick,
                         onAppLongClick = onAppLongClick,
                         iconSize = adaptedIconSize,
+                        horizontalSlotSpacing = columnSpacing,
+                        showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
                         draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
                         highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,

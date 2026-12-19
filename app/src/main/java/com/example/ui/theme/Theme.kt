@@ -1,10 +1,14 @@
 package com.example.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 
 private val RepixelDarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
@@ -65,14 +69,35 @@ private val RepixelLightColorScheme = lightColorScheme(
 @Composable
 fun RepixelTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) RepixelDarkColorScheme else RepixelLightColorScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> RepixelDarkColorScheme
+        else -> RepixelLightColorScheme
+    }
 
     MaterialTheme(
         colorScheme = colorScheme,
         typography = RepixelTypography,
         shapes = RepixelShapes,
+        content = content,
+    )
+}
+
+@Composable
+fun RepixelUITheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    RepixelTheme(
+        darkTheme = darkTheme,
+        dynamicColor = dynamicColor,
         content = content,
     )
 }

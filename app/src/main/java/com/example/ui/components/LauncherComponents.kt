@@ -1,16 +1,30 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,16 +35,25 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -39,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,12 +77,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -66,10 +95,16 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -78,9 +113,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
+import com.example.model.HomeItemPlacement
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
+import com.example.model.SearchSpherePosition
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -90,6 +128,7 @@ import kotlin.math.roundToInt
 
 private const val LEGACY_SOLID_BLEED_SCALE = 1.42f
 private const val LEGACY_TRANSPARENT_ICON_FRACTION = 0.68f
+private const val HOME_LONG_PRESS_MENU_TIMEOUT_MS = 300L
 private val LARGE_5X6_SAFE_MAX_DP = 56.dp
 private val MIN_SAFE_ICON_SIZE_DP = 36.dp
 
@@ -150,23 +189,25 @@ fun AppIconGraphic(
     )
 
     val loaded = processedIcon
-    val baseTonalContainer = MaterialTheme.colorScheme.surfaceContainer
+    val baseTonalContainer = MaterialTheme.colorScheme.surfaceContainerHighest
     val containerColor = remember(loaded?.iconType, loaded?.averageColor, baseTonalContainer) {
         when (loaded?.iconType) {
             IconType.LEGACY_TRANSPARENT -> {
                 val avg = loaded.averageColor
-                if (avg != null) lerp(baseTonalContainer, avg, 0.16f) else baseTonalContainer
+                if (avg != null) lerp(baseTonalContainer, avg, 0.22f) else baseTonalContainer
             }
             else -> baseTonalContainer
         }
     }
 
-    val bevelBrush = remember {
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val highlightColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val bevelBrush = remember(scrimColor, highlightColor) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.30f),
+                highlightColor.copy(alpha = 0.28f),
                 Color.Transparent,
-                Color.Black.copy(alpha = 0.16f),
+                scrimColor.copy(alpha = 0.18f),
             ),
         )
     }
@@ -177,8 +218,8 @@ fun AppIconGraphic(
             .shadow(
                 elevation = 3.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.16f),
-                spotColor = Color.Black.copy(alpha = 0.22f),
+                ambientColor = scrimColor.copy(alpha = 0.18f),
+                spotColor = scrimColor.copy(alpha = 0.24f),
             )
             .clip(CircleShape)
             .background(containerColor),
@@ -258,6 +299,7 @@ fun AppGridItem(
     modifier: Modifier = Modifier,
     iconSize: Dp = 54.dp,
     showLabel: Boolean = true,
+    useWallpaperTextShadow: Boolean = false,
     verticalPadding: Dp = 8.dp,
     labelSpacing: Dp = 6.dp,
     isDraggedSource: Boolean = false,
@@ -265,99 +307,208 @@ fun AppGridItem(
     requireDragMovement: Boolean = false,
     rootCoordinates: (() -> LayoutCoordinates?)? = null,
     onDragStart: ((Offset) -> Unit)? = null,
+    onShowContextMenu: ((Rect) -> Unit)? = null,
+    onDismissContextMenu: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
+    val currentOnClick by rememberUpdatedState(onClick)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
+    val currentOnShowContextMenu by rememberUpdatedState(onShowContextMenu)
+    val currentOnDismissContextMenu by rememberUpdatedState(onDismissContextMenu)
 
-    val interactionModifier = if (onDragStart != null) {
-        Modifier
-            .pointerInput(app.componentKey, requireDragMovement) {
-                var started = false
-                var accumulated = Offset.Zero
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { localOffset ->
-                        started = false
-                        accumulated = Offset.Zero
+    val interactionModifier = when {
+        onShowContextMenu != null && onDragStart != null -> {
+            // Single atomic gesture handler:
+            // - Quick tap (< 300ms): launches app
+            // - Move > touchSlop before 300ms: exits unconsumed for HorizontalPager / drawer drag
+            // - Stationary ~300ms: opens floating Context Menu
+            // - Move > touchSlop after 300ms: dismisses Context Menu & enters Drag & Drop
+            val homeInteractionSource = remember { MutableInteractionSource() }
+            Modifier
+                .indication(homeInteractionSource, ripple())
+                .semantics {
+                    role = Role.Button
+                    onClick(label = app.label) {
+                        RepixelHaptics.performAppLaunch(view, haptic)
+                        currentOnClick()
+                        true
+                    }
+                }
+                .pointerInput(app.componentKey) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val downPosition = down.position
+                        val press = PressInteraction.Press(downPosition)
+                        homeInteractionSource.tryEmit(press)
+
+                        var liftedWithinTimeout = false
+                        var movedOrCancelledEarly = false
+
+                        val earlyOutcome = withTimeoutOrNull(HOME_LONG_PRESS_MENU_TIMEOUT_MS) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || change.isConsumed) {
+                                    movedOrCancelledEarly = true
+                                    return@withTimeoutOrNull true
+                                }
+                                if (!change.pressed) {
+                                    liftedWithinTimeout = true
+                                    return@withTimeoutOrNull true
+                                }
+                                if ((change.position - downPosition).getDistance() > touchSlop) {
+                                    movedOrCancelledEarly = true
+                                    return@withTimeoutOrNull true
+                                }
+                            }
+                            @Suppress("UNREACHABLE_CODE")
+                            true
+                        }
+
+                        if (earlyOutcome == true) {
+                            if (liftedWithinTimeout && !movedOrCancelledEarly) {
+                                homeInteractionSource.tryEmit(PressInteraction.Release(press))
+                                RepixelHaptics.performAppLaunch(view, haptic)
+                                currentOnClick()
+                            } else {
+                                homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
                         RepixelHaptics.performLongPress(haptic)
-                        if (!requireDragMovement) {
-                            started = true
-                            val rootOffset = itemCoords?.relativeOffsetTo(
-                                currentRootCoordinates?.invoke(),
-                                localOffset,
-                            ) ?: localOffset
-                            currentOnDragStart?.invoke(rootOffset)
-                        }
-                    },
-                    onDragEnd = {
-                        if (requireDragMovement && !started) {
-                            currentOnLongClick()
-                        }
-                        started = false
-                        accumulated = Offset.Zero
-                    },
-                    onDragCancel = {
-                        started = false
-                        accumulated = Offset.Zero
-                    },
-                    onDrag = { change, dragAmount ->
-                        if (requireDragMovement && !started) {
-                            accumulated += dragAmount
-                            if (accumulated.getDistance() > 3f) {
-                                started = true
+                        val anchorBounds = itemCoords?.relativeBoundsTo(currentRootCoordinates?.invoke())
+                            ?: Rect.Zero
+                        currentOnShowContextMenu?.invoke(anchorBounds)
+
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                change?.consume()
+                                break
+                            }
+                            if ((change.position - downPosition).getDistance() > touchSlop) {
+                                currentOnDismissContextMenu?.invoke()
                                 change.consume()
                                 val rootOffset = itemCoords?.relativeOffsetTo(
                                     currentRootCoordinates?.invoke(),
                                     change.position,
                                 ) ?: change.position
                                 currentOnDragStart?.invoke(rootOffset)
+                                break
                             }
-                        } else if (started) {
-                            change.consume()
                         }
+                    }
+                }
+        }
+
+        onDragStart != null -> {
+            Modifier
+                .pointerInput(app.componentKey, requireDragMovement) {
+                    var started = false
+                    var accumulated = Offset.Zero
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { localOffset ->
+                            started = false
+                            accumulated = Offset.Zero
+                            RepixelHaptics.performLongPress(haptic)
+                            if (!requireDragMovement) {
+                                started = true
+                                val rootOffset = itemCoords?.relativeOffsetTo(
+                                    currentRootCoordinates?.invoke(),
+                                    localOffset,
+                                ) ?: localOffset
+                                currentOnDragStart?.invoke(rootOffset)
+                            }
+                        },
+                        onDragEnd = {
+                            if (requireDragMovement && !started) {
+                                currentOnLongClick()
+                            }
+                            started = false
+                            accumulated = Offset.Zero
+                        },
+                        onDragCancel = {
+                            started = false
+                            accumulated = Offset.Zero
+                        },
+                        onDrag = { change, dragAmount ->
+                            if (requireDragMovement && !started) {
+                                accumulated += dragAmount
+                                if (accumulated.getDistance() > 3f) {
+                                    started = true
+                                    change.consume()
+                                    val rootOffset = itemCoords?.relativeOffsetTo(
+                                        currentRootCoordinates?.invoke(),
+                                        change.position,
+                                    ) ?: change.position
+                                    currentOnDragStart?.invoke(rootOffset)
+                                }
+                            } else if (started) {
+                                change.consume()
+                            }
+                        },
+                    )
+                }
+                .clickable(
+                    onClickLabel = app.label,
+                    role = Role.Button,
+                    onClick = {
+                        RepixelHaptics.performAppLaunch(view, haptic)
+                        onClick()
                     },
                 )
-            }
-            .clickable(
+        }
+
+        else -> {
+            Modifier.combinedClickable(
                 onClickLabel = app.label,
                 role = Role.Button,
                 onClick = {
                     RepixelHaptics.performAppLaunch(view, haptic)
                     onClick()
                 },
+                onLongClick = {
+                    RepixelHaptics.performLongPress(haptic)
+                    onLongClick()
+                },
             )
-    } else {
-        Modifier.combinedClickable(
-            onClickLabel = app.label,
-            role = Role.Button,
-            onClick = {
-                RepixelHaptics.performAppLaunch(view, haptic)
-                onClick()
-            },
-            onLongClick = {
-                RepixelHaptics.performLongPress(haptic)
-                onLongClick()
-            },
-        )
+        }
     }
 
     val highlightBackground = if (isDropTargetHighlighted) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     } else {
         Color.Transparent
     }
     val highlightModifier = if (isDropTargetHighlighted) {
         Modifier.border(
             width = 1.5.dp,
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
             shape = RoundedCornerShape(22.dp),
         )
     } else {
         Modifier
+    }
+
+    val labelShadow = if (useWallpaperTextShadow) {
+        Shadow(
+            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.58f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 4f,
+        )
+    } else {
+        null
     }
 
     Column(
@@ -383,7 +534,9 @@ fun AppGridItem(
             Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = app.label,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    shadow = labelShadow,
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -403,6 +556,8 @@ fun DockBar(
     onAppLongClick: (AppInfo) -> Unit,
     modifier: Modifier = Modifier,
     iconSize: Dp = 54.dp,
+    horizontalSlotSpacing: Dp = 4.dp,
+    showDockBackground: Boolean = true,
     isDragging: Boolean = false,
     draggedSlotIndex: Int? = null,
     highlightedSlotIndex: Int? = null,
@@ -421,16 +576,22 @@ fun DockBar(
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
+    val containerColor = if (showDockBackground || (isDragging && !hasAnyApp)) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.Transparent
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 520.dp)
+            .widthIn(max = 600.dp)
             .onGloballyPositioned { coords ->
                 onRegisterDockBounds?.invoke(coords.relativeBoundsTo(currentRootCoordinates?.invoke()))
             }
             .testTag("dock_container"),
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = containerColor,
         tonalElevation = 0.dp,
     ) {
         if (!hasAnyApp && !isDragging) {
@@ -442,7 +603,13 @@ fun DockBar(
             ) {
                 Text(
                     text = stringResource(R.string.dock_empty_hint),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        shadow = Shadow(
+                            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f),
+                            offset = Offset(0f, 1.5f),
+                            blurRadius = 4f,
+                        ),
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
@@ -451,8 +618,8 @@ fun DockBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(horizontalSlotSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 normalizedSlots.forEachIndexed { index, app ->
@@ -468,7 +635,7 @@ fun DockBar(
                     val slotBorder = if (isHighlighted) {
                         Modifier.border(
                             width = 1.5.dp,
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
                             shape = RoundedCornerShape(20.dp),
                         )
                     } else {
@@ -550,7 +717,7 @@ fun DockBar(
                                     .clip(CircleShape)
                                     .background(
                                         MaterialTheme.colorScheme.surfaceContainerHighest.copy(
-                                            alpha = if (isHighlighted) 0.75f else 0.45f
+                                            alpha = if (isHighlighted) 0.78f else 0.48f
                                         )
                                     )
                                     .border(
@@ -568,6 +735,422 @@ fun DockBar(
 }
 
 @Composable
+fun UnifiedSearchBar(
+    isDrawerOpen: Boolean,
+    searchQuery: String,
+    requestSearchFocus: Boolean,
+    searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
+    onSearchFocusHandled: () -> Unit,
+    onWebSearchClick: () -> Unit,
+    onOpenDrawerAndFocusSearch: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onSubmitTopSearchMatch: () -> Unit,
+    onCloseDrawer: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+
+    val webInteraction = remember { MutableInteractionSource() }
+    val isWebPressed by webInteraction.collectIsPressedAsState()
+    val webScale by animateFloatAsState(
+        targetValue = if (isWebPressed) 0.90f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "web_search_scale",
+    )
+    val webCorner by animateDpAsState(
+        targetValue = if (isWebPressed) 18.dp else 28.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "web_search_corner",
+    )
+
+    val pillInteraction = remember { MutableInteractionSource() }
+    val isPillPressed by pillInteraction.collectIsPressedAsState()
+    val pillScale by animateFloatAsState(
+        targetValue = if (isPillPressed) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "search_pill_scale",
+    )
+    val pillCorner by animateDpAsState(
+        targetValue = if (isPillPressed) 18.dp else 28.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "search_pill_corner",
+    )
+
+    LaunchedEffect(isDrawerOpen, requestSearchFocus) {
+        if (isDrawerOpen && requestSearchFocus) {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+            onSearchFocusHandled()
+        }
+    }
+
+    val webSearchCd = stringResource(R.string.cd_web_search)
+    val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
+
+    val renderWebSearchSphere: @Composable () -> Unit = {
+        Surface(
+            onClick = {
+                RepixelHaptics.performSubtleTick(view, haptic)
+                onWebSearchClick()
+            },
+            interactionSource = webInteraction,
+            shape = RoundedCornerShape(webCorner),
+            color = if (isWebPressed) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            tonalElevation = 0.dp,
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    scaleX = webScale
+                    scaleY = webScale
+                }
+                .semantics { contentDescription = webSearchCd }
+                .testTag("web_search_circle_button"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = if (isWebPressed) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+
+    val renderSearchPill: @Composable (Modifier) -> Unit = { pillModifier ->
+        if (!isDrawerOpen) {
+            Surface(
+                onClick = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    onOpenDrawerAndFocusSearch()
+                },
+                interactionSource = pillInteraction,
+                shape = RoundedCornerShape(pillCorner),
+                color = if (isPillPressed) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+                tonalElevation = 0.dp,
+                modifier = pillModifier
+                    .height(56.dp)
+                    .graphicsLayer {
+                        scaleX = pillScale
+                        scaleY = pillScale
+                    }
+                    .semantics { contentDescription = openDrawerCd }
+                    .testTag("open_drawer_button"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 22.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_bar_short_placeholder),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        } else {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 0.dp,
+                modifier = pillModifier.height(56.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 22.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_bar_short_placeholder),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = onSearchQueryChanged,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    RepixelHaptics.performAppLaunch(view, haptic)
+                                    onSubmitTopSearchMatch()
+                                },
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag("drawer_search_input"),
+                        )
+                    }
+
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChanged("") },
+                            modifier = Modifier.testTag("clear_search_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = {
+                                RepixelHaptics.performSubtleTick(view, haptic)
+                                onCloseDrawer()
+                            },
+                            modifier = Modifier.testTag("close_drawer_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.cd_close_app_drawer),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .testTag("unified_search_bar"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (searchSpherePosition == SearchSpherePosition.LEFT) {
+            renderWebSearchSphere()
+            renderSearchPill(Modifier.weight(1f))
+        } else {
+            renderSearchPill(Modifier.weight(1f))
+            renderWebSearchSphere()
+        }
+    }
+}
+
+@Composable
+fun HomeIconContextMenu(
+    menuState: HomeContextMenuState,
+    onAppInfo: (AppInfo) -> Unit,
+    onRemoveFromHome: (HomeItemPlacement) -> Unit,
+    onUninstall: (AppInfo) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BackHandler(enabled = true) {
+        onDismiss()
+    }
+
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+
+    val scaleAnim = remember(menuState) { Animatable(0.90f) }
+    val alphaAnim = remember(menuState) { Animatable(0f) }
+    LaunchedEffect(menuState) {
+        scaleAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
+    LaunchedEffect(menuState) {
+        alphaAnim.animateTo(1f, animationSpec = tween(140))
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onDismiss() })
+            }
+            .testTag("home_icon_context_menu_backdrop"),
+    ) {
+        val containerWidthPx = with(density) { maxWidth.toPx() }
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+        val menuWidth = 224.dp
+        val menuWidthPx = with(density) { menuWidth.toPx() }
+        val estimatedMenuHeightPx = with(density) { 164.dp.toPx() }
+        val edgeMarginPx = with(density) { 16.dp.toPx() }
+        val anchorGapPx = with(density) { 10.dp.toPx() }
+        val topSafeMarginPx = with(density) { 48.dp.toPx() }
+
+        val targetX = (menuState.anchorBounds.center.x - menuWidthPx / 2f)
+            .coerceIn(edgeMarginPx, (containerWidthPx - menuWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx))
+
+        val canPlaceAbove = (menuState.anchorBounds.top - anchorGapPx - estimatedMenuHeightPx) >= topSafeMarginPx
+        val rawY = if (canPlaceAbove) {
+            menuState.anchorBounds.top - anchorGapPx - estimatedMenuHeightPx
+        } else {
+            menuState.anchorBounds.bottom + anchorGapPx
+        }
+        val targetY = rawY.coerceIn(
+            edgeMarginPx,
+            (containerHeightPx - estimatedMenuHeightPx - edgeMarginPx).coerceAtLeast(edgeMarginPx),
+        )
+
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 0.dp,
+            shadowElevation = 10.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            ),
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        x = targetX.roundToInt(),
+                        y = targetY.roundToInt(),
+                    )
+                }
+                .width(menuWidth)
+                .graphicsLayer {
+                    scaleX = scaleAnim.value
+                    scaleY = scaleAnim.value
+                    alpha = alphaAnim.value
+                }
+                .pointerInput(Unit) {
+                    // Consume taps on the card surface itself without dismissing backdrop
+                    detectTapGestures { }
+                }
+                .testTag("home_icon_context_menu"),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                ContextMenuRow(
+                    icon = Icons.Rounded.Info,
+                    label = stringResource(R.string.context_menu_app_info),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    testTag = "context_menu_app_info",
+                    onClick = {
+                        RepixelHaptics.performSubtleTick(view, haptic)
+                        onDismiss()
+                        onAppInfo(menuState.app)
+                    },
+                )
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+
+                ContextMenuRow(
+                    icon = Icons.Rounded.RemoveCircleOutline,
+                    label = stringResource(R.string.context_menu_remove_home),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    testTag = "context_menu_remove_home",
+                    onClick = {
+                        RepixelHaptics.performSubtleTick(view, haptic)
+                        onDismiss()
+                        onRemoveFromHome(menuState.placement)
+                    },
+                )
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+
+                ContextMenuRow(
+                    icon = Icons.Rounded.DeleteOutline,
+                    label = stringResource(R.string.context_menu_uninstall),
+                    tint = MaterialTheme.colorScheme.error,
+                    testTag = "context_menu_uninstall",
+                    onClick = {
+                        RepixelHaptics.performSubtleTick(view, haptic)
+                        onDismiss()
+                        onUninstall(menuState.app)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 fun FloatingDragGhost(
     app: AppInfo,
     fingerPosition: Offset,
@@ -579,6 +1162,7 @@ fun FloatingDragGhost(
     val density = LocalDensity.current
     val iconSizePx = with(density) { iconSize.toPx() }
     val liftOffsetPx = with(density) { 10.dp.toPx() }
+    val scrimColor = MaterialTheme.colorScheme.scrim
 
     Box(
         modifier = modifier
@@ -595,8 +1179,8 @@ fun FloatingDragGhost(
             .shadow(
                 elevation = 14.dp,
                 shape = CircleShape,
-                ambientColor = Color.Black.copy(alpha = 0.25f),
-                spotColor = Color.Black.copy(alpha = 0.30f),
+                ambientColor = scrimColor.copy(alpha = 0.25f),
+                spotColor = scrimColor.copy(alpha = 0.30f),
             )
             .testTag("floating_drag_ghost"),
     ) {
@@ -679,6 +1263,7 @@ fun PixelClockHeader(
     compact: Boolean,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    useWallpaperTextShadow: Boolean = false,
 ) {
     var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
@@ -703,6 +1288,16 @@ fun PixelClockHeader(
         }
     }
 
+    val textShadow = if (useWallpaperTextShadow) {
+        Shadow(
+            color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f),
+            offset = Offset(0f, 2f),
+            blurRadius = 6f,
+        )
+    } else {
+        null
+    }
+
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -713,17 +1308,17 @@ fun PixelClockHeader(
         ) {
             Text(
                 text = formattedTime,
-                style = if (compact) {
+                style = (if (compact) {
                     MaterialTheme.typography.displayMedium
                 } else {
                     MaterialTheme.typography.displayLarge
-                },
+                }).copy(shadow = textShadow),
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = formattedDate,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(shadow = textShadow),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

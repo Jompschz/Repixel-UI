@@ -7,9 +7,11 @@
     <string name="cd_close_app_drawer">Cerrar cajón de apps</string>
     <string name="cd_clear_search">Limpiar búsqueda</string>
     <string name="cd_navigate_back">Volver atrás</string>
+    <string name="cd_web_search">Buscar en la web</string>
     <string name="cd_app_icon">%1$s</string>
 
     <string name="search_apps_placeholder">Buscar aplicaciones</string>
+    <string name="search_bar_short_placeholder">Buscar</string>
     <string name="open_drawer_hint">Desliza hacia arriba o toca para ver tus apps</string>
     <string name="drawer_title">Todas las apps</string>
     <string name="empty_search_title">Sin resultados</string>
@@ -23,6 +25,9 @@
     <string name="action_pin_to_dock">Anclar al dock</string>
     <string name="action_unpin_from_dock">Quitar del dock</string>
     <string name="action_app_info">Información de la app</string>
+    <string name="context_menu_app_info">Info. de la app</string>
+    <string name="context_menu_remove_home">Quitar de la Home</string>
+    <string name="context_menu_uninstall">Desinstalar</string>
     <string name="dock_full_message">El dock admite hasta 4 apps. Quita una primero.</string>
     <string name="launch_error_message">No se pudo abrir %1$s</string>
     <string name="remove_from_home_zone">Quitar de la Home</string>
@@ -57,6 +62,12 @@
     <string name="icon_size_large_desc">62 dp</string>
     <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
     <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
+    <string name="settings_show_dock_background_title">Mostrar fondo del dock</string>
+    <string name="settings_show_dock_background_desc">Muestra una cápsula tonal detrás de los 4 íconos o déjalos flotando sobre el fondo.</string>
+    <string name="settings_search_sphere_position_title">Esfera de búsqueda web</string>
+    <string name="settings_search_sphere_position_desc">Elige en qué lado de la barra inferior aparece el botón circular de búsqueda.</string>
+    <string name="search_sphere_left">Izquierda</string>
+    <string name="search_sphere_right">Derecha</string>
 
     <string name="settings_section_system">Sistema</string>
     <string name="default_launcher_title">Launcher predeterminado</string>

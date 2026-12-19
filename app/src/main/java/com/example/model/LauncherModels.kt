@@ -1,12 +1,18 @@
 package com.example.model
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 
 enum class LauncherMode {
     APP_DRAWER,
     HOME_ONLY,
+}
+
+enum class SearchSpherePosition {
+    LEFT,
+    RIGHT,
 }
 
 enum class HomeGridSize(
@@ -62,6 +68,12 @@ data class ResolvedHomeItem(
     val placement: HomeItemPlacement,
 )
 
+data class HomeContextMenuState(
+    val app: AppInfo,
+    val placement: HomeItemPlacement,
+    val anchorBounds: Rect,
+)
+
 enum class DragSource {
     DRAWER,
     DOCK,
@@ -97,6 +109,8 @@ data class LauncherUiState(
     val homeGridSize: HomeGridSize = HomeGridSize.GRID_4X6,
     val appIconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     val showHomeAppLabels: Boolean = true,
+    val showDockBackground: Boolean = true,
+    val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     val isDrawerOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val isDefaultLauncher: Boolean = false,

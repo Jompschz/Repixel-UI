@@ -1,8 +1,14 @@
 package com.example
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -10,6 +16,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,10 +24,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +38,8 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -37,10 +48,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -49,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
@@ -57,23 +71,30 @@ import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
+import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
+import com.example.model.SearchSpherePosition
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.FloatingDragGhost
+import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.RemoveFromHomeDropZone
+import com.example.ui.components.UnifiedSearchBar
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.RepixelTheme
+import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.RepixelHaptics
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -85,8 +106,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
         setContent {
-            RepixelTheme {
+            RepixelUITheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 RepixelLauncherRoot(
                     uiState = uiState,
@@ -103,9 +127,13 @@ class MainActivity : ComponentActivity() {
                     onSelectGridSize = viewModel::setHomeGridSize,
                     onSelectIconSize = viewModel::setAppIconSizeOption,
                     onToggleShowHomeLabels = viewModel::setShowHomeAppLabels,
+                    onToggleShowDockBackground = viewModel::setShowDockBackground,
+                    onSelectSearchSpherePosition = viewModel::setSearchSpherePosition,
                     onOpenDefaultLauncherSettings = viewModel::openDefaultHomeSettings,
                     onToggleDockPin = viewModel::toggleDockPin,
                     onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstallApp = viewModel::uninstallApp,
+                    onOpenSystemWebSearch = viewModel::openSystemWebSearch,
                     onDismissAppActions = viewModel::dismissAppActions,
                     onResetDock = viewModel::resetDock,
                     onDropOnHomeCell = viewModel::dropOnHomeCell,
@@ -146,9 +174,13 @@ fun RepixelLauncherRoot(
     onSelectGridSize: (HomeGridSize) -> Unit,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
+    onToggleShowDockBackground: (Boolean) -> Unit = {},
+    onSelectSearchSpherePosition: (SearchSpherePosition) -> Unit = {},
     onOpenDefaultLauncherSettings: () -> Boolean,
     onToggleDockPin: (AppInfo) -> Boolean,
     onOpenAppInfo: (AppInfo) -> Boolean,
+    onUninstallApp: (AppInfo) -> Boolean = { false },
+    onOpenSystemWebSearch: () -> Boolean = { false },
     onDismissAppActions: () -> Unit,
     onResetDock: () -> Unit,
     onDropOnHomeCell: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int, Int, Int) -> Unit = { _, _, _, _, _, _, _ -> },
@@ -183,6 +215,7 @@ fun RepixelLauncherRoot(
     }
 
     var dragState by remember { mutableStateOf(DragState()) }
+    var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var removeZoneBounds by remember { mutableStateOf<Rect?>(null) }
     var homeGridBounds by remember { mutableStateOf<Rect?>(null) }
@@ -190,8 +223,79 @@ fun RepixelLauncherRoot(
     var dockBounds by remember { mutableStateOf<Rect?>(null) }
     val dockSlotBounds = remember { mutableStateMapOf<Int, Rect>() }
 
+    // 1:1 interactive drawer state (0f = closed, 1f = fully open)
+    val drawerProgress = remember { Animatable(if (uiState.isDrawerOpen) 1f else 0f) }
+    var isDrawerInteractivelyDragging by remember { mutableStateOf(false) }
+    var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.isDrawerOpen, uiState.isSettingsOpen, uiState.launcherMode) {
+        if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.APP_DRAWER) {
+            isDrawerInteractivelyDragging = false
+            shouldFocusDrawerSearch = false
+            drawerProgress.snapTo(0f)
+        } else if (!isDrawerInteractivelyDragging) {
+            if (uiState.isDrawerOpen) {
+                drawerProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            } else {
+                shouldFocusDrawerSearch = false
+                drawerProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 190),
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(uiState.isSettingsOpen, uiState.isDrawerOpen) {
+        if (uiState.isSettingsOpen || uiState.isDrawerOpen) {
+            homeContextMenuState = null
+        }
+    }
+
+    val activityWindow = remember(context) {
+        tailrec fun findActivity(ctx: Context): Activity? = when (ctx) {
+            is Activity -> ctx
+            is ContextWrapper -> findActivity(ctx.baseContext)
+            else -> null
+        }
+        findActivity(context)?.window
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activityWindow != null) {
+        LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode) {
+            snapshotFlow {
+                if (!uiState.isSettingsOpen && uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                    (drawerProgress.value * 60f).roundToInt().coerceIn(0, 60)
+                } else {
+                    0
+                }
+            }
+                .distinctUntilChanged()
+                .collect { blurPx ->
+                    runCatching {
+                        activityWindow.setBackgroundBlurRadius(blurPx)
+                    }
+                }
+        }
+        DisposableEffect(activityWindow) {
+            onDispose {
+                runCatching {
+                    activityWindow.setBackgroundBlurRadius(0)
+                }
+            }
+        }
+    }
+
     val homeDropPaddingPx = with(density) { 16.dp.toPx() }
     val removeDropPaddingPx = with(density) { 12.dp.toPx() }
+    val drawerFlingVelocityThresholdPx = with(density) { -650.dp.toPx() }
+    val drawerCancelVelocityThresholdPx = with(density) { 450.dp.toPx() }
 
     fun computeDropTarget(position: Offset, activeDrag: DragState): DropTarget {
         if (!activeDrag.isDragging) return DropTarget.None
@@ -301,6 +405,7 @@ fun RepixelLauncherRoot(
     val currentCommitDrop by rememberUpdatedState(::commitDrop)
 
     val launchWithFeedback: (AppInfo) -> Unit = { app ->
+        homeContextMenuState = null
         if (!onAppClick(app)) {
             scope.launch {
                 snackbarHostState.showSnackbar(
@@ -310,7 +415,7 @@ fun RepixelLauncherRoot(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { rootCoords = it }
@@ -335,6 +440,8 @@ fun RepixelLauncherRoot(
                 }
             },
     ) {
+        val rootHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+
         AnimatedContent(
             targetState = uiState.isSettingsOpen to uiState.launcherMode,
             transitionSpec = {
@@ -351,12 +458,16 @@ fun RepixelLauncherRoot(
                     currentGridSize = uiState.homeGridSize,
                     currentIconSizeOption = uiState.appIconSizeOption,
                     showHomeAppLabels = uiState.showHomeAppLabels,
+                    showDockBackground = uiState.showDockBackground,
+                    currentSearchSpherePosition = uiState.searchSpherePosition,
                     isDefaultLauncher = uiState.isDefaultLauncher,
                     dockCount = effectiveDockSlots.count { it != null },
                     onSelectMode = onSelectMode,
                     onSelectGridSize = onSelectGridSize,
                     onSelectIconSize = onSelectIconSize,
                     onToggleShowHomeLabels = onToggleShowHomeLabels,
+                    onToggleShowDockBackground = onToggleShowDockBackground,
+                    onSelectSearchSpherePosition = onSelectSearchSpherePosition,
                     onOpenDefaultLauncherSettings = { onOpenDefaultLauncherSettings() },
                     onResetDock = onResetDock,
                     onBack = onCloseSettings,
@@ -370,6 +481,8 @@ fun RepixelLauncherRoot(
                             gridSize = uiState.homeGridSize,
                             iconSizeOption = uiState.appIconSizeOption,
                             showHomeAppLabels = uiState.showHomeAppLabels,
+                            showDockBackground = uiState.showDockBackground,
+                            drawerProgress = drawerProgress.value,
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
                             pagerResetTrigger = uiState.pagerResetTrigger,
@@ -383,6 +496,7 @@ fun RepixelLauncherRoot(
                             onRegisterDockBounds = { bounds -> dockBounds = bounds },
                             onRegisterDockSlotBounds = { index, bounds -> dockSlotBounds[index] = bounds },
                             onStartHomeItemDrag = { item, rootPos ->
+                                homeContextMenuState = null
                                 dragState = DragState(
                                     isDragging = true,
                                     draggedApp = item.app,
@@ -392,6 +506,7 @@ fun RepixelLauncherRoot(
                                 )
                             },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
+                                homeContextMenuState = null
                                 dragState = DragState(
                                     isDragging = true,
                                     draggedApp = app,
@@ -400,9 +515,75 @@ fun RepixelLauncherRoot(
                                     fingerPosition = rootPos,
                                 )
                             },
+                            onShowHomeContextMenu = { item, anchorBounds ->
+                                if (!dragState.isDragging) {
+                                    homeContextMenuState = HomeContextMenuState(
+                                        app = item.app,
+                                        placement = item.placement,
+                                        anchorBounds = anchorBounds,
+                                    )
+                                }
+                            },
+                            onDismissHomeContextMenu = { homeContextMenuState = null },
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
-                            onOpenDrawer = onOpenDrawer,
+                            onInteractiveDrawerDrag = { deltaY, containerHeight ->
+                                isDrawerInteractivelyDragging = true
+                                val effectiveHeight = containerHeight.coerceAtLeast(rootHeightPx)
+                                val deltaProgress = -deltaY / effectiveHeight
+                                val newProgress = (drawerProgress.value + deltaProgress).coerceIn(0f, 1f)
+                                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                    drawerProgress.snapTo(newProgress)
+                                }
+                            },
+                            onInteractiveDrawerRelease = { velocityY ->
+                                isDrawerInteractivelyDragging = false
+                                val shouldOpen = when {
+                                    velocityY >= drawerCancelVelocityThresholdPx -> false
+                                    velocityY <= drawerFlingVelocityThresholdPx -> true
+                                    else -> drawerProgress.value >= 0.30f
+                                }
+                                if (shouldOpen) {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    shouldFocusDrawerSearch = false
+                                    onOpenDrawer()
+                                    scope.launch {
+                                        drawerProgress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    shouldFocusDrawerSearch = false
+                                    onCloseDrawer()
+                                    scope.launch {
+                                        drawerProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
+                            onInteractiveDrawerCancel = {
+                                isDrawerInteractivelyDragging = false
+                                if (!uiState.isDrawerOpen) {
+                                    scope.launch {
+                                        drawerProgress.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        )
+                                    }
+                                }
+                            },
                             onOpenSettings = onOpenSettings,
                         )
                     }
@@ -414,6 +595,7 @@ fun RepixelLauncherRoot(
                             gridSize = uiState.homeGridSize,
                             iconSizeOption = uiState.appIconSizeOption,
                             showHomeAppLabels = uiState.showHomeAppLabels,
+                            showDockBackground = uiState.showDockBackground,
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
                             isLoading = uiState.isLoading,
@@ -428,6 +610,7 @@ fun RepixelLauncherRoot(
                             onRegisterDockBounds = { bounds -> dockBounds = bounds },
                             onRegisterDockSlotBounds = { index, bounds -> dockSlotBounds[index] = bounds },
                             onStartHomeItemDrag = { item, rootPos ->
+                                homeContextMenuState = null
                                 dragState = DragState(
                                     isDragging = true,
                                     draggedApp = item.app,
@@ -437,6 +620,7 @@ fun RepixelLauncherRoot(
                                 )
                             },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
+                                homeContextMenuState = null
                                 dragState = DragState(
                                     isDragging = true,
                                     draggedApp = app,
@@ -445,6 +629,16 @@ fun RepixelLauncherRoot(
                                     fingerPosition = rootPos,
                                 )
                             },
+                            onShowHomeContextMenu = { item, anchorBounds ->
+                                if (!dragState.isDragging) {
+                                    homeContextMenuState = HomeContextMenuState(
+                                        app = item.app,
+                                        placement = item.placement,
+                                        anchorBounds = anchorBounds,
+                                    )
+                                }
+                            },
+                            onDismissHomeContextMenu = { homeContextMenuState = null },
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
                             onOpenSettings = onOpenSettings,
@@ -454,32 +648,31 @@ fun RepixelLauncherRoot(
             }
         }
 
-        AnimatedVisibility(
-            visible = uiState.isDrawerOpen &&
-                !uiState.isSettingsOpen &&
-                uiState.launcherMode == LauncherMode.APP_DRAWER,
-            enter = slideInVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
-                initialOffsetY = { fullHeight -> fullHeight / 3 },
-            ) + fadeIn(animationSpec = tween(180)),
-            exit = slideOutVertically(
-                animationSpec = tween(180),
-                targetOffsetY = { fullHeight -> fullHeight / 3 },
-            ) + fadeOut(animationSpec = tween(140)),
-        ) {
+        val showDrawerOverlay = !uiState.isSettingsOpen &&
+            uiState.launcherMode == LauncherMode.APP_DRAWER &&
+            (uiState.isDrawerOpen || drawerProgress.value > 0.005f)
+
+        if (showDrawerOverlay) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(
+                            alpha = (drawerProgress.value * 0.28f).coerceIn(0f, 0.28f)
+                        )
+                    )
+                    .testTag("drawer_wallpaper_scrim"),
+            )
             AppDrawerOverlay(
                 apps = uiState.filteredApps,
                 gridSize = uiState.homeGridSize,
                 iconSizeOption = uiState.appIconSizeOption,
                 isLoading = uiState.isLoading,
                 searchQuery = uiState.searchQuery,
+                isDrawerOpen = uiState.isDrawerOpen,
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,
                 rootCoordinates = { rootCoords },
-                onSearchQueryChanged = onSearchQueryChanged,
                 onAppClick = launchWithFeedback,
                 onAppLongClick = onAppLongClick,
                 onStartAppDrag = { app, rootPos ->
@@ -492,6 +685,59 @@ fun RepixelLauncherRoot(
                     onCloseDrawer()
                 },
                 onCloseDrawer = onCloseDrawer,
+                modifier = Modifier.graphicsLayer {
+                    translationY = (1f - drawerProgress.value) * rootHeightPx
+                    alpha = (drawerProgress.value * 2.5f).coerceIn(0f, 1f)
+                },
+            )
+        }
+
+        val showUnifiedSearchBar = !uiState.isSettingsOpen &&
+            uiState.launcherMode == LauncherMode.APP_DRAWER &&
+            !dragState.isDragging
+
+        if (showUnifiedSearchBar) {
+            val horizontalPad = when (uiState.homeGridSize) {
+                HomeGridSize.GRID_5X6 -> 16.dp
+                HomeGridSize.GRID_4X7 -> 20.dp
+                HomeGridSize.GRID_4X6 -> 20.dp
+            }
+            val barInDrawerMode = uiState.isDrawerOpen || drawerProgress.value >= 0.85f
+            UnifiedSearchBar(
+                isDrawerOpen = barInDrawerMode,
+                searchQuery = uiState.searchQuery,
+                requestSearchFocus = shouldFocusDrawerSearch,
+                searchSpherePosition = uiState.searchSpherePosition,
+                onSearchFocusHandled = { shouldFocusDrawerSearch = false },
+                onWebSearchClick = { onOpenSystemWebSearch() },
+                onOpenDrawerAndFocusSearch = {
+                    homeContextMenuState = null
+                    shouldFocusDrawerSearch = true
+                    onOpenDrawer()
+                },
+                onSearchQueryChanged = onSearchQueryChanged,
+                onSubmitTopSearchMatch = {
+                    uiState.filteredApps.firstOrNull()?.let { topMatch ->
+                        launchWithFeedback(topMatch)
+                    }
+                },
+                onCloseDrawer = onCloseDrawer,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = horizontalPad, vertical = 14.dp),
+            )
+        }
+
+        val activeContextMenu = homeContextMenuState
+        if (activeContextMenu != null && !dragState.isDragging && !uiState.isDrawerOpen && !uiState.isSettingsOpen) {
+            HomeIconContextMenu(
+                menuState = activeContextMenu,
+                onAppInfo = { app -> onOpenAppInfo(app) },
+                onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
+                onUninstall = { app -> onUninstallApp(app) },
+                onDismiss = { homeContextMenuState = null },
             )
         }
 
@@ -559,7 +805,7 @@ fun RepixelLauncherRoot(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = 78.dp),
         ) { data ->
             Snackbar(
                 snackbarData = data,

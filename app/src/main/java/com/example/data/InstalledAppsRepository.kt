@@ -189,6 +189,44 @@ class InstalledAppsRepository(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    fun uninstallApp(packageName: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.fromParts("package", packageName, null)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openSystemWebSearch(): Boolean {
+        val candidates = listOf(
+            Intent(Intent.ACTION_WEB_SEARCH).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://")).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+
+        for (intent in candidates) {
+            if (resolveDefaultActivitySafe(intent) != null || queryActivitiesSafe(intent).isNotEmpty()) {
+                val started = runCatching {
+                    context.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (started) return true
+            }
+        }
+        return false
+    }
+
     suspend fun resolveDefaultDockApps(allApps: List<AppInfo>): List<AppInfo> =
         withContext(Dispatchers.IO) {
             if (allApps.isEmpty()) return@withContext emptyList()

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,8 +29,10 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.Button
@@ -38,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -45,18 +51,23 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.LauncherMode
+import com.example.model.SearchSpherePosition
 import com.example.ui.util.RepixelHaptics
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -64,12 +75,16 @@ fun SettingsScreen(
     currentGridSize: HomeGridSize,
     currentIconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
+    showDockBackground: Boolean,
+    currentSearchSpherePosition: SearchSpherePosition,
     isDefaultLauncher: Boolean,
     dockCount: Int,
     onSelectMode: (LauncherMode) -> Unit,
     onSelectGridSize: (HomeGridSize) -> Unit,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
+    onToggleShowDockBackground: (Boolean) -> Unit,
+    onSelectSearchSpherePosition: (SearchSpherePosition) -> Unit,
     onOpenDefaultLauncherSettings: () -> Unit,
     onResetDock: () -> Unit,
     onBack: () -> Unit,
@@ -85,7 +100,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("settings_screen"),
@@ -342,6 +357,26 @@ fun SettingsScreen(
                 modifier = Modifier.padding(start = 6.dp, top = 4.dp),
             )
 
+            ShowDockBackgroundCard(
+                showDockBackground = showDockBackground,
+                onToggle = { enabled ->
+                    if (showDockBackground != enabled) {
+                        RepixelHaptics.performModeSwitch(view, haptic)
+                        onToggleShowDockBackground(enabled)
+                    }
+                },
+            )
+
+            SearchSpherePositionSelectorCard(
+                currentPosition = currentSearchSpherePosition,
+                onSelectPosition = { newPos ->
+                    if (currentSearchSpherePosition != newPos) {
+                        RepixelHaptics.performModeSwitch(view, haptic)
+                        onSelectSearchSpherePosition(newPos)
+                    }
+                },
+            )
+
             Surface(
                 shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
@@ -526,6 +561,26 @@ private fun IconSizeSelectorCard(
     currentIconSizeOption: AppIconSizeOption,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
 ) {
+    val options = listOf(
+        Triple(
+            AppIconSizeOption.SMALL,
+            stringResource(R.string.icon_size_small_label) to stringResource(R.string.icon_size_small_desc),
+            "icon_size_small_option",
+        ),
+        Triple(
+            AppIconSizeOption.MEDIUM,
+            stringResource(R.string.icon_size_medium_label) to stringResource(R.string.icon_size_medium_desc),
+            "icon_size_medium_option",
+        ),
+        Triple(
+            AppIconSizeOption.LARGE,
+            stringResource(R.string.icon_size_large_label) to stringResource(R.string.icon_size_large_desc),
+            "icon_size_large_option",
+        ),
+    )
+    val currentLabels = options.first { it.first == currentIconSizeOption }.second
+    val sliderCd = "${stringResource(R.string.settings_icon_size_title)}: ${currentLabels.first} ${currentLabels.second}"
+
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -533,7 +588,7 @@ private fun IconSizeSelectorCard(
     ) {
         Column(
             modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -565,74 +620,92 @@ private fun IconSizeSelectorCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = "${currentLabels.first} · ${currentLabels.second}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
             }
+
+            Slider(
+                value = currentIconSizeOption.ordinal.toFloat(),
+                onValueChange = { rawValue ->
+                    val stepIndex = rawValue.roundToInt().coerceIn(0, AppIconSizeOption.entries.lastIndex)
+                    val newOption = AppIconSizeOption.entries[stepIndex]
+                    if (newOption != currentIconSizeOption) {
+                        onSelectIconSize(newOption)
+                    }
+                },
+                valueRange = 0f..2f,
+                steps = 1,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = sliderCd }
+                    .testTag("icon_size_slider"),
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val options = listOf(
-                    Triple(
-                        AppIconSizeOption.SMALL,
-                        stringResource(R.string.icon_size_small_label) to stringResource(R.string.icon_size_small_desc),
-                        "icon_size_small_option",
-                    ),
-                    Triple(
-                        AppIconSizeOption.MEDIUM,
-                        stringResource(R.string.icon_size_medium_label) to stringResource(R.string.icon_size_medium_desc),
-                        "icon_size_medium_option",
-                    ),
-                    Triple(
-                        AppIconSizeOption.LARGE,
-                        stringResource(R.string.icon_size_large_label) to stringResource(R.string.icon_size_large_desc),
-                        "icon_size_large_option",
-                    ),
-                )
-
-                options.forEach { (option, labels, tag) ->
+                options.forEachIndexed { index, (option, labels, tag) ->
                     val selected = currentIconSizeOption == option
-                    Surface(
-                        onClick = { onSelectIconSize(option) },
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
+                    val stepAlignment = when (index) {
+                        0 -> Alignment.Start
+                        1 -> Alignment.CenterHorizontally
+                        else -> Alignment.End
+                    }
+                    val textAlign = when (index) {
+                        0 -> TextAlign.Start
+                        1 -> TextAlign.Center
+                        else -> TextAlign.End
+                    }
+                    Column(
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectIconSize(option) }
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
                             .testTag(tag),
+                        horizontalAlignment = stepAlignment,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 14.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = labels.first,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = labels.second,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = labels.first,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            textAlign = textAlign,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = labels.second,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f)
+                            },
+                            textAlign = textAlign,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -699,6 +772,170 @@ private fun ShowHomeLabelsCard(
                     uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun ShowDockBackgroundCard(
+    showDockBackground: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    Surface(
+        onClick = { onToggle(!showDockBackground) },
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("show_dock_background_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.settings_show_dock_background_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.settings_show_dock_background_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = showDockBackground,
+                onCheckedChange = onToggle,
+                modifier = Modifier.testTag("show_dock_background_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchSpherePositionSelectorCard(
+    currentPosition: SearchSpherePosition,
+    onSelectPosition: (SearchSpherePosition) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.settings_search_sphere_position_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_search_sphere_position_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val options = listOf(
+                    Triple(
+                        SearchSpherePosition.LEFT,
+                        stringResource(R.string.search_sphere_left),
+                        "search_sphere_left_option",
+                    ),
+                    Triple(
+                        SearchSpherePosition.RIGHT,
+                        stringResource(R.string.search_sphere_right),
+                        "search_sphere_right_option",
+                    ),
+                )
+
+                options.forEach { (position, label, tag) ->
+                    val selected = currentPosition == position
+                    Surface(
+                        onClick = { onSelectPosition(position) },
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag(tag),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

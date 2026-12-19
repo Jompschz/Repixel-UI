@@ -11,6 +11,7 @@ import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.LauncherMode
+import com.example.model.SearchSpherePosition
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -27,6 +28,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val HOME_GRID_SIZE = stringPreferencesKey("home_grid_size")
         val APP_ICON_SIZE = stringPreferencesKey("app_icon_size")
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
+        val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
+        val SEARCH_SPHERE_POSITION = stringPreferencesKey("search_sphere_position")
         val DOCK_COMPONENTS = stringPreferencesKey("dock_components")
         val DOCK_ITEMS_JSON = stringPreferencesKey("dock_items_json")
         val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
@@ -51,6 +54,15 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val showHomeAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.SHOW_HOME_LABELS] ?: true
+    }
+
+    val showDockBackground: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_DOCK_BACKGROUND] ?: true
+    }
+
+    val searchSpherePosition: Flow<SearchSpherePosition> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SEARCH_SPHERE_POSITION]
+        SearchSpherePosition.entries.firstOrNull { it.name == raw } ?: SearchSpherePosition.LEFT
     }
 
     val dockSlots: Flow<List<String?>?> = context.repixelDataStore.data.map { prefs ->
@@ -104,6 +116,18 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setShowHomeAppLabels(show: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.SHOW_HOME_LABELS] = show
+        }
+    }
+
+    suspend fun setShowDockBackground(show: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SHOW_DOCK_BACKGROUND] = show
+        }
+    }
+
+    suspend fun setSearchSpherePosition(position: SearchSpherePosition) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SEARCH_SPHERE_POSITION] = position.name
         }
     }
 

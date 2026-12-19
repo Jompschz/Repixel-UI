@@ -14,6 +14,7 @@ import com.example.model.HomeItemPlacement
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
+import com.example.model.SearchSpherePosition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -52,6 +53,8 @@ class LauncherViewModel(
         val gridSize: HomeGridSize,
         val iconSizeOption: AppIconSizeOption,
         val showHomeAppLabels: Boolean,
+        val showDockBackground: Boolean,
+        val searchSpherePosition: SearchSpherePosition,
         val savedDockSlots: List<String?>?,
         val homeItems: List<HomeItemPlacement>,
         val homeOnlyItems: List<HomeItemPlacement>?,
@@ -78,8 +81,14 @@ class LauncherViewModel(
         preferencesRepository.homeGridSize,
         preferencesRepository.appIconSizeOption,
         preferencesRepository.showHomeAppLabels,
-    ) { mode, gridSize, iconSizeOption, showHomeLabels ->
-        listOf(mode, gridSize, iconSizeOption, showHomeLabels)
+        combine(
+            preferencesRepository.showDockBackground,
+            preferencesRepository.searchSpherePosition,
+        ) { showDockBackground, searchSpherePosition ->
+            showDockBackground to searchSpherePosition
+        },
+    ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
+        listOf(mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch.first, dockAndSearch.second)
     }
 
     private val layoutPrefsFlow = combine(
@@ -99,6 +108,8 @@ class LauncherViewModel(
             gridSize = display[1] as HomeGridSize,
             iconSizeOption = display[2] as AppIconSizeOption,
             showHomeAppLabels = display[3] as Boolean,
+            showDockBackground = display[4] as Boolean,
+            searchSpherePosition = display[5] as SearchSpherePosition,
             savedDockSlots = layout.first,
             homeItems = layout.second,
             homeOnlyItems = layout.third,
@@ -157,6 +168,8 @@ class LauncherViewModel(
             homeGridSize = prefs.gridSize,
             appIconSizeOption = prefs.iconSizeOption,
             showHomeAppLabels = prefs.showHomeAppLabels,
+            showDockBackground = prefs.showDockBackground,
+            searchSpherePosition = prefs.searchSpherePosition,
             isDrawerOpen = nav.isDrawerOpen,
             isSettingsOpen = nav.isSettingsOpen,
             isDefaultLauncher = nav.isDefaultLauncher,
@@ -262,12 +275,31 @@ class LauncherViewModel(
         }
     }
 
+    fun setShowDockBackground(show: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setShowDockBackground(show)
+        }
+    }
+
+    fun setSearchSpherePosition(position: SearchSpherePosition) {
+        viewModelScope.launch {
+            preferencesRepository.setSearchSpherePosition(position)
+        }
+    }
+
     fun openDefaultHomeSettings(): Boolean = appsRepository.openDefaultHomeSettings()
 
     fun openAppInfo(app: AppInfo): Boolean {
         selectedAppForMenuFlow.value = null
         return appsRepository.openAppInfo(app.packageName)
     }
+
+    fun uninstallApp(app: AppInfo): Boolean {
+        selectedAppForMenuFlow.value = null
+        return appsRepository.uninstallApp(app.packageName)
+    }
+
+    fun openSystemWebSearch(): Boolean = appsRepository.openSystemWebSearch()
 
     fun showAppActions(app: AppInfo) {
         selectedAppForMenuFlow.value = app

@@ -16,42 +16,38 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
@@ -75,6 +71,8 @@ fun HomeWithDrawerScreen(
     gridSize: HomeGridSize,
     iconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
+    showDockBackground: Boolean,
+    drawerProgress: Float,
     dragState: DragState,
     activeDropTarget: DropTarget,
     pagerResetTrigger: Int,
@@ -86,15 +84,18 @@ fun HomeWithDrawerScreen(
     onRegisterDockSlotBounds: (Int, Rect) -> Unit,
     onStartHomeItemDrag: (ResolvedHomeItem, Offset) -> Unit,
     onStartDockSlotDrag: (Int, AppInfo, Offset) -> Unit,
+    onShowHomeContextMenu: (ResolvedHomeItem, Rect) -> Unit,
+    onDismissHomeContextMenu: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
-    onOpenDrawer: () -> Unit,
+    onInteractiveDrawerDrag: (deltaY: Float, containerHeightPx: Float) -> Unit,
+    onInteractiveDrawerRelease: (velocityY: Float) -> Unit,
+    onInteractiveDrawerCancel: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    var dragAccumulator by remember { mutableFloatStateOf(0f) }
     var screenCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var localHomeGridBounds by remember { mutableStateOf<Rect?>(null) }
     var localDockBounds by remember { mutableStateOf<Rect?>(null) }
@@ -117,6 +118,10 @@ fun HomeWithDrawerScreen(
         }
     }
 
+    val homeContentAlpha = (1f - drawerProgress).coerceIn(0f, 1f)
+    val homeContentScale = 1f - (drawerProgress * 0.04f)
+    val homeBlurRadius = (drawerProgress.coerceIn(0f, 1f) * 24f).dp
+
     fun isPointOnInteractiveApp(localOffset: Offset): Boolean {
         val rootPos = screenCoords?.relativeOffsetTo(rootCoordinates(), localOffset) ?: localOffset
         if (localDockBounds?.contains(rootPos) == true) return true
@@ -131,15 +136,23 @@ fun HomeWithDrawerScreen(
         return false
     }
 
+    val currentDrawerProgress by rememberUpdatedState(drawerProgress)
+    val currentDragState by rememberUpdatedState(dragState)
+    val currentOnInteractiveDrawerDrag by rememberUpdatedState(onInteractiveDrawerDrag)
+    val currentOnInteractiveDrawerRelease by rememberUpdatedState(onInteractiveDrawerRelease)
+    val currentOnInteractiveDrawerCancel by rememberUpdatedState(onInteractiveDrawerCancel)
+    val currentOnDismissHomeContextMenu by rememberUpdatedState(onDismissHomeContextMenu)
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(Color.Transparent)
             .onGloballyPositioned { screenCoords = it }
             .pointerInput(gridSize, itemsByCellLookup) {
                 detectTapGestures(
                     onLongPress = { localOffset ->
-                        if (!dragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                        if (!currentDragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                            currentOnDismissHomeContextMenu()
                             RepixelHaptics.performLongPress(haptic)
                             onOpenSettings()
                         }
@@ -147,35 +160,69 @@ fun HomeWithDrawerScreen(
                 )
             }
             .pointerInput(Unit) {
+                val velocityTracker = VelocityTracker()
+                var isTrackingDrawerSwipe = false
                 detectVerticalDragGestures(
-                    onDragStart = { dragAccumulator = 0f },
-                    onDragEnd = { dragAccumulator = 0f },
-                    onDragCancel = { dragAccumulator = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        if (dragState.isDragging) return@detectVerticalDragGestures
-                        dragAccumulator += dragAmount
-                        if (dragAccumulator < -90f) {
-                            dragAccumulator = 0f
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            onOpenDrawer()
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        isTrackingDrawerSwipe = false
+                    },
+                    onDragEnd = {
+                        if (!currentDragState.isDragging && isTrackingDrawerSwipe) {
+                            val velocityY = velocityTracker.calculateVelocity().y
+                            currentOnInteractiveDrawerRelease(velocityY)
+                        }
+                        isTrackingDrawerSwipe = false
+                    },
+                    onDragCancel = {
+                        if (isTrackingDrawerSwipe) {
+                            currentOnInteractiveDrawerCancel()
+                        }
+                        isTrackingDrawerSwipe = false
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (currentDragState.isDragging) return@detectVerticalDragGestures
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        if (isTrackingDrawerSwipe || dragAmount < 0f || currentDrawerProgress > 0f) {
+                            isTrackingDrawerSwipe = true
+                            currentOnDismissHomeContextMenu()
+                            change.consume()
+                            currentOnInteractiveDrawerDrag(dragAmount, size.height.toFloat())
                         }
                     },
                 )
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = horizontalPadding, vertical = 16.dp)
+            .padding(horizontal = horizontalPadding, vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
-                .align(Alignment.Center),
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    alpha = homeContentAlpha
+                    scaleX = homeContentScale
+                    scaleY = homeContentScale
+                }
+                .then(
+                    if (drawerProgress > 0.005f) {
+                        Modifier.blur(
+                            radius = homeBlurRadius,
+                            edgeTreatment = BlurredEdgeTreatment.Unbounded,
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .testTag("home_content_container"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             PixelClockHeader(
                 compact = false,
+                useWallpaperTextShadow = true,
                 onOpenSettings = {
                     RepixelHaptics.performSubtleTick(view, haptic)
                     onOpenSettings()
@@ -189,13 +236,17 @@ fun HomeWithDrawerScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(top = 8.dp),
             ) {
                 val columns = gridSize.columns
                 val rows = gridSize.rows
                 val columnSpacing = if (columns >= 5) 2.dp else 4.dp
                 val cellWidth = (maxWidth - columnSpacing * (columns - 1)) / columns
-                val rowSlotHeight = (maxHeight / rows).coerceAtLeast(48.dp)
+
+                // Reserve space at bottom for Dock + shared UnifiedSearchBar (70.dp)
+                val reservedBottomUiDp = 70.dp + (iconSizeOption.sizeDp.dp + 28.dp) + bottomGap
+                val availableGridHeight = (maxHeight - reservedBottomUiDp).coerceAtLeast(180.dp)
+                val rowSlotHeight = (availableGridHeight / rows).coerceAtLeast(48.dp)
 
                 val adaptedVerticalPadding = when {
                     !showHomeAppLabels -> if (rowSlotHeight < 78.dp) 4.dp else 6.dp
@@ -253,7 +304,7 @@ fun HomeWithDrawerScreen(
                         if (homeItems.isNotEmpty() || dragState.isDragging) {
                             HorizontalPager(
                                 state = pagerState,
-                                userScrollEnabled = !dragState.isDragging,
+                                userScrollEnabled = !dragState.isDragging && drawerProgress <= 0.02f,
                                 modifier = Modifier.fillMaxSize(),
                             ) { pageIndex ->
                                 Column(
@@ -287,15 +338,20 @@ fun HomeWithDrawerScreen(
                                                         onLongClick = { onAppLongClick(item.app) },
                                                         iconSize = resolvedIconSize,
                                                         showLabel = showHomeAppLabels,
+                                                        useWallpaperTextShadow = true,
                                                         verticalPadding = adaptedVerticalPadding,
                                                         labelSpacing = adaptedLabelSpacing,
                                                         isDraggedSource = isDragged,
                                                         isDropTargetHighlighted = isHighlighted,
-                                                        requireDragMovement = false,
+                                                        requireDragMovement = true,
                                                         rootCoordinates = rootCoordinates,
                                                         onDragStart = { rootPos ->
                                                             onStartHomeItemDrag(item, rootPos)
                                                         },
+                                                        onShowContextMenu = { anchorBounds ->
+                                                            onShowHomeContextMenu(item, anchorBounds)
+                                                        },
+                                                        onDismissContextMenu = onDismissHomeContextMenu,
                                                         modifier = Modifier
                                                             .weight(1f)
                                                             .fillMaxHeight()
@@ -306,11 +362,11 @@ fun HomeWithDrawerScreen(
                                                         Modifier
                                                             .clip(RoundedCornerShape(22.dp))
                                                             .background(
-                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
                                                             )
                                                             .border(
                                                                 width = 1.5.dp,
-                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
                                                                 shape = RoundedCornerShape(22.dp),
                                                             )
                                                     } else {
@@ -332,80 +388,31 @@ fun HomeWithDrawerScreen(
                         }
                     }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(bottomGap),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = stringResource(R.string.open_drawer_hint),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(bottomGap))
 
-                        Surface(
-                            onClick = {
-                                RepixelHaptics.performSubtleTick(view, haptic)
-                                onOpenDrawer()
-                            },
-                            shape = RoundedCornerShape(28.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .widthIn(max = 520.dp)
-                                .testTag("open_drawer_button"),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = stringResource(R.string.cd_open_app_drawer),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.search_apps_placeholder),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
+                    DockBar(
+                        dockSlots = dockSlots,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        onAppClick = onAppClick,
+                        onAppLongClick = onAppLongClick,
+                        iconSize = resolvedIconSize,
+                        horizontalSlotSpacing = columnSpacing,
+                        showDockBackground = showDockBackground,
+                        isDragging = dragState.isDragging,
+                        draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
+                        highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
+                        rootCoordinates = rootCoordinates,
+                        onRegisterDockBounds = { bounds ->
+                            localDockBounds = bounds
+                            onRegisterDockBounds(bounds)
+                        },
+                        onRegisterSlotBounds = onRegisterDockSlotBounds,
+                        onStartSlotDrag = onStartDockSlotDrag,
+                    )
 
-                        DockBar(
-                            dockSlots = dockSlots,
-                            loadIcon = loadIcon,
-                            getCachedIcon = getCachedIcon,
-                            onAppClick = onAppClick,
-                            onAppLongClick = onAppLongClick,
-                            iconSize = resolvedIconSize,
-                            isDragging = dragState.isDragging,
-                            draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
-                            highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
-                            rootCoordinates = rootCoordinates,
-                            onRegisterDockBounds = { bounds ->
-                                localDockBounds = bounds
-                                onRegisterDockBounds(bounds)
-                            },
-                            onRegisterSlotBounds = onRegisterDockSlotBounds,
-                            onStartSlotDrag = onStartDockSlotDrag,
-                        )
-                    }
+                    // Space reserved for the shared fixed UnifiedSearchBar pinned at bottom of root
+                    Spacer(modifier = Modifier.height(70.dp))
                 }
             }
         }
