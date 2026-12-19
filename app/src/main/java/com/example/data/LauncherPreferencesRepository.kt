@@ -170,6 +170,7 @@ class LauncherPreferencesRepository(private val context: Context) {
             val array = JSONArray()
             items.forEach { item ->
                 val obj = JSONObject()
+                    .put("id", item.id)
                     .put("packageName", item.packageName)
                     .put("componentKey", item.componentKey)
                     .put("page", item.page)
@@ -188,13 +189,18 @@ class LauncherPreferencesRepository(private val context: Context) {
                         val obj = array.optJSONObject(i) ?: continue
                         val packageName = obj.optString("packageName", "")
                         if (packageName.isBlank()) continue
+                        val componentKey = obj.optString("componentKey", "")
+                        val itemId = obj.optString("id", "").ifBlank {
+                            componentKey.ifBlank { packageName }
+                        }
                         add(
                             HomeItemPlacement(
                                 packageName = packageName,
-                                componentKey = obj.optString("componentKey", ""),
+                                componentKey = componentKey,
                                 page = obj.optInt("page", 0).coerceAtLeast(0),
                                 column = obj.optInt("column", 0).coerceAtLeast(0),
                                 row = obj.optInt("row", 0).coerceAtLeast(0),
+                                id = itemId,
                             )
                         )
                     }

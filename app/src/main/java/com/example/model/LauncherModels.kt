@@ -29,9 +29,9 @@ enum class HomeGridSize(
 }
 
 enum class AppIconSizeOption(val sizeDp: Int) {
-    SMALL(46),
-    MEDIUM(54),
-    LARGE(62),
+    SMALL(52),
+    MEDIUM(60),
+    LARGE(68),
 }
 
 enum class IconType {
@@ -61,12 +61,16 @@ data class HomeItemPlacement(
     val page: Int,
     val column: Int,
     val row: Int,
+    val id: String = componentKey.ifBlank { packageName },
 )
 
 data class ResolvedHomeItem(
     val app: AppInfo,
     val placement: HomeItemPlacement,
-)
+) {
+    val id: String
+        get() = placement.id
+}
 
 data class HomeContextMenuState(
     val app: AppInfo,

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -42,11 +43,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -68,6 +75,7 @@ import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.CoroutineStart
@@ -81,16 +89,20 @@ fun AppDrawerOverlay(
     isLoading: Boolean,
     searchQuery: String,
     isDrawerOpen: Boolean,
+    drawerProgress: Animatable<Float, AnimationVector1D>,
+    containerHeightPx: Float,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     rootCoordinates: () -> LayoutCoordinates?,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onStartAppDrag: (AppInfo, Offset) -> Unit,
+    onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
+        onInteractiveDrawerDraggingChanged(false)
         onCloseDrawer()
     }
 
@@ -100,31 +112,46 @@ fun AppDrawerOverlay(
     val coroutineScope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
-    val drawerOffsetY = remember { Animatable(0f) }
+    val currentContainerHeightPx by rememberUpdatedState(containerHeightPx.coerceAtLeast(1f))
+    val currentOnInteractiveDraggingChanged by rememberUpdatedState(onInteractiveDrawerDraggingChanged)
+    val currentOnCloseDrawer by rememberUpdatedState(onCloseDrawer)
     var isDismissing by remember { mutableStateOf(false) }
 
     LaunchedEffect(isDrawerOpen) {
         if (isDrawerOpen) {
             isDismissing = false
-            drawerOffsetY.snapTo(0f)
         }
     }
 
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val dismissVelocityPxPerSec = with(density) { 900.dp.toPx() }
 
+    fun snapProgressByDelta(deltaY: Float): Float {
+        val current = drawerProgress.value
+        val next = (current - deltaY / currentContainerHeightPx).coerceIn(0f, 1f)
+        if (next != current) {
+            currentOnInteractiveDraggingChanged(true)
+            coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                drawerProgress.snapTo(next)
+            }
+        }
+        return (current - next) * currentContainerHeightPx
+    }
+
     fun dismissWithAnimation() {
         if (isDismissing) return
         isDismissing = true
+        currentOnInteractiveDraggingChanged(false)
         RepixelHaptics.performSubtleTick(view, haptic)
-        onCloseDrawer()
+        currentOnCloseDrawer()
     }
 
     fun snapBackToOpen() {
         if (isDismissing) return
+        currentOnInteractiveDraggingChanged(false)
         coroutineScope.launch {
-            drawerOffsetY.animateTo(
-                targetValue = 0f,
+            drawerProgress.animateTo(
+                targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium,
@@ -135,25 +162,25 @@ fun AppDrawerOverlay(
 
     fun handleGestureRelease(velocityY: Float) {
         if (isDismissing) return
+        val draggedDownPx = (1f - drawerProgress.value) * currentContainerHeightPx
         when {
             velocityY <= -dismissVelocityPxPerSec -> snapBackToOpen()
-            drawerOffsetY.value >= dismissThresholdPx ||
-                ((drawerOffsetY.value > 0f || !gridState.canScrollBackward) && velocityY >= dismissVelocityPxPerSec) ->
+            draggedDownPx >= dismissThresholdPx ||
+                ((drawerProgress.value < 1f || !gridState.canScrollBackward) && velocityY >= dismissVelocityPxPerSec) ->
                 dismissWithAnimation()
-            drawerOffsetY.value > 0f -> snapBackToOpen()
+            drawerProgress.value < 1f -> snapBackToOpen()
+            else -> currentOnInteractiveDraggingChanged(false)
         }
     }
 
-    val drawerNestedScrollConnection = remember(gridState, dismissThresholdPx, dismissVelocityPxPerSec) {
+    val drawerNestedScrollConnection = remember(gridState, drawerProgress, dismissThresholdPx, dismissVelocityPxPerSec) {
+        var releasedViaPreFling = false
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isDismissing) return Offset.Zero
-                if (source == NestedScrollSource.UserInput && available.y < 0f && drawerOffsetY.value > 0f) {
-                    val newOffset = (drawerOffsetY.value + available.y).coerceAtLeast(0f)
-                    val consumedY = newOffset - drawerOffsetY.value
-                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        drawerOffsetY.snapTo(newOffset)
-                    }
+                if (source == NestedScrollSource.UserInput && available.y < 0f && drawerProgress.value < 1f) {
+                    releasedViaPreFling = false
+                    val consumedY = snapProgressByDelta(available.y)
                     return Offset(x = 0f, y = consumedY)
                 }
                 return Offset.Zero
@@ -169,22 +196,22 @@ fun AppDrawerOverlay(
                     available.y > 0f &&
                     !gridState.canScrollBackward
                 ) {
-                    val newOffset = (drawerOffsetY.value + available.y).coerceAtLeast(0f)
-                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        drawerOffsetY.snapTo(newOffset)
-                    }
-                    return Offset(x = 0f, y = available.y)
+                    releasedViaPreFling = false
+                    val consumedY = snapProgressByDelta(available.y)
+                    return Offset(x = 0f, y = consumedY)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 if (isDismissing) return available
-                if (drawerOffsetY.value > 0f) {
+                if (drawerProgress.value < 1f) {
+                    releasedViaPreFling = true
                     handleGestureRelease(available.y)
                     return available
                 }
                 if (!gridState.canScrollBackward && available.y >= dismissVelocityPxPerSec) {
+                    releasedViaPreFling = true
                     dismissWithAnimation()
                     return available
                 }
@@ -192,9 +219,10 @@ fun AppDrawerOverlay(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                if (!isDismissing && drawerOffsetY.value > 0f) {
+                if (!isDismissing && !releasedViaPreFling && drawerProgress.value < 1f) {
                     handleGestureRelease(available.y)
                 }
+                releasedViaPreFling = false
                 return Velocity.Zero
             }
         }
@@ -207,51 +235,56 @@ fun AppDrawerOverlay(
     }
     val horizontalSpacing = if (gridSize.columns >= 5) 2.dp else 4.dp
 
+    val drawerBgColor = resolveDrawerContainerColor()
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding(),
+            .statusBarsPadding()
+            .pointerInput(drawerProgress) {
+                val velocityTracker = VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                    },
+                    onDragEnd = {
+                        val velocity = velocityTracker.calculateVelocity()
+                        handleGestureRelease(velocity.y)
+                    },
+                    onDragCancel = {
+                        if (drawerProgress.value < 1f) {
+                            snapBackToOpen()
+                        } else {
+                            currentOnInteractiveDraggingChanged(false)
+                        }
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        if (isDismissing) return@detectVerticalDragGestures
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        val consumedY = snapProgressByDelta(dragAmount)
+                        if (consumedY != 0f) {
+                            change.consume()
+                        }
+                    },
+                )
+            },
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = drawerOffsetY.value }
+                .graphicsLayer {
+                    val progress = drawerProgress.value.coerceIn(0f, 1f)
+                    translationY = (1f - progress) * currentContainerHeightPx
+                    alpha = (progress * 2.5f).coerceIn(0f, 1f)
+                }
                 .testTag("app_drawer_sheet"),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = drawerBgColor,
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             tonalElevation = 0.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(Unit) {
-                        val velocityTracker = VelocityTracker()
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                velocityTracker.resetTracking()
-                            },
-                            onDragEnd = {
-                                val velocity = velocityTracker.calculateVelocity()
-                                handleGestureRelease(velocity.y)
-                            },
-                            onDragCancel = {
-                                if (drawerOffsetY.value > 0f) {
-                                    snapBackToOpen()
-                                }
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (isDismissing) return@detectVerticalDragGestures
-                                velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                val newOffset = (drawerOffsetY.value + dragAmount).coerceAtLeast(0f)
-                                if (newOffset != drawerOffsetY.value) {
-                                    change.consume()
-                                    coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                        drawerOffsetY.snapTo(newOffset)
-                                    }
-                                }
-                            },
-                        )
-                    }
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(horizontal = if (gridSize.columns >= 5) 12.dp else 16.dp),
@@ -394,12 +427,31 @@ fun AppDrawerOverlay(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
                                 state = gridState,
-                                // Extra bottom padding so scrolled items stay clear of the fixed UnifiedSearchBar
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
+                                // Top padding keeps first row crisp below alpha mask; bottom keeps last row clear of UnifiedSearchBar
+                                contentPadding = PaddingValues(top = 28.dp, bottom = 92.dp),
                                 horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (size.height > 0f) {
+                                            val topFadePx = 26.dp.toPx()
+                                            val bottomFadePx = 60.dp.toPx()
+                                            val topStop = (topFadePx / size.height).coerceIn(0.01f, 0.25f)
+                                            val bottomStart = (1f - bottomFadePx / size.height).coerceIn(0.65f, 0.99f)
+                                            drawRect(
+                                                brush = Brush.verticalGradient(
+                                                    0f to Color.Transparent,
+                                                    topStop to Color.Black,
+                                                    bottomStart to Color.Black,
+                                                    1f to Color.Transparent,
+                                                ),
+                                                blendMode = BlendMode.DstIn,
+                                            )
+                                        }
+                                    }
                                     .testTag("drawer_apps_grid"),
                             ) {
                                 items(

@@ -14,6 +14,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -26,17 +27,28 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +65,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,10 +94,14 @@ import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
+import com.example.ui.components.AppGridItem
 import com.example.ui.components.FloatingDragGhost
 import com.example.ui.components.HomeIconContextMenu
+import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.UnifiedSearchBar
+import com.example.ui.components.resolveDrawerContainerColor
+import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
@@ -91,8 +109,11 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.function.Consumer
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -108,6 +129,13 @@ class MainActivity : ComponentActivity() {
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            val attrs = window.attributes
+            attrs.blurBehindRadius = 0
+            window.attributes = attrs
+            window.setBackgroundBlurRadius(0)
+        }
 
         setContent {
             RepixelUITheme {
@@ -227,6 +255,13 @@ fun RepixelLauncherRoot(
     val drawerProgress = remember { Animatable(if (uiState.isDrawerOpen) 1f else 0f) }
     var isDrawerInteractivelyDragging by remember { mutableStateOf(false) }
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
+    var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.isSettingsOpen, uiState.launcherMode, dragState.isDragging) {
+        if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.HOME_ONLY || dragState.isDragging) {
+            isHomeOnlySearchOpen = false
+        }
+    }
 
     LaunchedEffect(uiState.isDrawerOpen, uiState.isSettingsOpen, uiState.launcherMode) {
         if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.APP_DRAWER) {
@@ -246,7 +281,10 @@ fun RepixelLauncherRoot(
                 shouldFocusDrawerSearch = false
                 drawerProgress.animateTo(
                     targetValue = 0f,
-                    animationSpec = tween(durationMillis = 190),
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
                 )
             }
         }
@@ -268,24 +306,65 @@ fun RepixelLauncherRoot(
     }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && activityWindow != null) {
-        LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode) {
+        var crossWindowBlurEnabled by remember(activityWindow) {
+            mutableStateOf(
+                runCatching {
+                    (activityWindow.windowManager ?: context.getSystemService(WindowManager::class.java))
+                        ?.isCrossWindowBlurEnabled == true
+                }.getOrDefault(false)
+            )
+        }
+        DisposableEffect(activityWindow) {
+            val wm = activityWindow.windowManager ?: context.getSystemService(WindowManager::class.java)
+            val listener = Consumer<Boolean> { enabled ->
+                crossWindowBlurEnabled = enabled
+            }
+            runCatching {
+                if (wm != null) {
+                    crossWindowBlurEnabled = wm.isCrossWindowBlurEnabled
+                    wm.addCrossWindowBlurEnabledListener(context.mainExecutor, listener)
+                }
+            }
+            onDispose {
+                runCatching {
+                    wm?.removeCrossWindowBlurEnabledListener(listener)
+                }
+            }
+        }
+        LaunchedEffect(activityWindow, uiState.isSettingsOpen, uiState.launcherMode, crossWindowBlurEnabled) {
             snapshotFlow {
-                if (!uiState.isSettingsOpen && uiState.launcherMode == LauncherMode.APP_DRAWER) {
-                    (drawerProgress.value * 60f).roundToInt().coerceIn(0, 60)
+                if (crossWindowBlurEnabled &&
+                    !uiState.isSettingsOpen &&
+                    uiState.launcherMode == LauncherMode.APP_DRAWER
+                ) {
+                    (drawerProgress.value.coerceIn(0f, 1f) * 70f).roundToInt().coerceIn(0, 70)
                 } else {
                     0
                 }
             }
                 .distinctUntilChanged()
                 .collect { blurPx ->
-                    runCatching {
-                        activityWindow.setBackgroundBlurRadius(blurPx)
+                    withContext(Dispatchers.Main.immediate) {
+                        runCatching {
+                            if (blurPx > 0) {
+                                activityWindow.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                            }
+                            val attrs = activityWindow.attributes
+                            if (attrs.blurBehindRadius != blurPx) {
+                                attrs.blurBehindRadius = blurPx
+                                activityWindow.attributes = attrs
+                            }
+                            activityWindow.setBackgroundBlurRadius(blurPx)
+                        }
                     }
                 }
         }
         DisposableEffect(activityWindow) {
             onDispose {
                 runCatching {
+                    val attrs = activityWindow.attributes
+                    attrs.blurBehindRadius = 0
+                    activityWindow.attributes = attrs
                     activityWindow.setBackgroundBlurRadius(0)
                 }
             }
@@ -658,7 +737,7 @@ fun RepixelLauncherRoot(
                     .fillMaxSize()
                     .background(
                         MaterialTheme.colorScheme.surfaceContainerLowest.copy(
-                            alpha = (drawerProgress.value * 0.28f).coerceIn(0f, 0.28f)
+                            alpha = (drawerProgress.value * 0.18f).coerceIn(0f, 0.18f)
                         )
                     )
                     .testTag("drawer_wallpaper_scrim"),
@@ -670,6 +749,8 @@ fun RepixelLauncherRoot(
                 isLoading = uiState.isLoading,
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
+                drawerProgress = drawerProgress,
+                containerHeightPx = rootHeightPx,
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,
                 rootCoordinates = { rootCoords },
@@ -682,29 +763,110 @@ fun RepixelLauncherRoot(
                         source = DragSource.DRAWER,
                         fingerPosition = rootPos,
                     )
+                    isDrawerInteractivelyDragging = false
                     onCloseDrawer()
                 },
-                onCloseDrawer = onCloseDrawer,
-                modifier = Modifier.graphicsLayer {
-                    translationY = (1f - drawerProgress.value) * rootHeightPx
-                    alpha = (drawerProgress.value * 2.5f).coerceIn(0f, 1f)
+                onInteractiveDrawerDraggingChanged = { isDragging ->
+                    isDrawerInteractivelyDragging = isDragging
                 },
+                onCloseDrawer = onCloseDrawer,
             )
         }
 
-        val showUnifiedSearchBar = !uiState.isSettingsOpen &&
-            uiState.launcherMode == LauncherMode.APP_DRAWER &&
-            !dragState.isDragging
+        val showUnifiedSearchBar = !uiState.isSettingsOpen && !dragState.isDragging
+        val horizontalBarPad = resolveLauncherOuterHorizontalPadding(uiState.homeGridSize)
+
+        if (showUnifiedSearchBar &&
+            uiState.launcherMode == LauncherMode.HOME_ONLY &&
+            isHomeOnlySearchOpen
+        ) {
+            BackHandler {
+                isHomeOnlySearchOpen = false
+                shouldFocusDrawerSearch = false
+                onSearchQueryChanged("")
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = {
+                            isHomeOnlySearchOpen = false
+                            shouldFocusDrawerSearch = false
+                            onSearchQueryChanged("")
+                        })
+                    }
+                    .testTag("home_only_search_backdrop"),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = resolveDrawerContainerColor(),
+                    tonalElevation = 0.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = horizontalBarPad)
+                        .padding(bottom = 84.dp)
+                        .fillMaxWidth()
+                        .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                        .heightIn(max = 264.dp)
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .testTag("home_only_search_results"),
+                ) {
+                    if (uiState.filteredApps.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 28.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = androidx.compose.ui.res.stringResource(R.string.empty_search_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(uiState.homeGridSize.columns),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            items(
+                                items = uiState.filteredApps,
+                                key = { it.componentKey },
+                            ) { app ->
+                                AppGridItem(
+                                    app = app,
+                                    loadIcon = loadIcon,
+                                    getCachedIcon = getCachedIcon,
+                                    onClick = {
+                                        isHomeOnlySearchOpen = false
+                                        onSearchQueryChanged("")
+                                        launchWithFeedback(app)
+                                    },
+                                    onLongClick = { onAppLongClick(app) },
+                                    iconSize = 52.dp,
+                                    showLabel = true,
+                                    verticalPadding = 4.dp,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (showUnifiedSearchBar) {
-            val horizontalPad = when (uiState.homeGridSize) {
-                HomeGridSize.GRID_5X6 -> 16.dp
-                HomeGridSize.GRID_4X7 -> 20.dp
-                HomeGridSize.GRID_4X6 -> 20.dp
+            val barActiveMode = if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                uiState.isDrawerOpen || drawerProgress.value >= 0.85f
+            } else {
+                isHomeOnlySearchOpen
             }
-            val barInDrawerMode = uiState.isDrawerOpen || drawerProgress.value >= 0.85f
             UnifiedSearchBar(
-                isDrawerOpen = barInDrawerMode,
+                isDrawerOpen = barActiveMode,
                 searchQuery = uiState.searchQuery,
                 requestSearchFocus = shouldFocusDrawerSearch,
                 searchSpherePosition = uiState.searchSpherePosition,
@@ -713,20 +875,34 @@ fun RepixelLauncherRoot(
                 onOpenDrawerAndFocusSearch = {
                     homeContextMenuState = null
                     shouldFocusDrawerSearch = true
-                    onOpenDrawer()
+                    if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                        onOpenDrawer()
+                    } else {
+                        isHomeOnlySearchOpen = true
+                    }
                 },
                 onSearchQueryChanged = onSearchQueryChanged,
                 onSubmitTopSearchMatch = {
                     uiState.filteredApps.firstOrNull()?.let { topMatch ->
+                        isHomeOnlySearchOpen = false
+                        onSearchQueryChanged("")
                         launchWithFeedback(topMatch)
                     }
                 },
-                onCloseDrawer = onCloseDrawer,
+                onCloseDrawer = {
+                    if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                        onCloseDrawer()
+                    } else {
+                        isHomeOnlySearchOpen = false
+                        shouldFocusDrawerSearch = false
+                        onSearchQueryChanged("")
+                    }
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = horizontalPad, vertical = 14.dp),
+                    .padding(horizontal = horizontalBarPad, vertical = 14.dp),
             )
         }
 
@@ -763,7 +939,7 @@ fun RepixelLauncherRoot(
             val ghostSize = if (uiState.homeGridSize == HomeGridSize.GRID_5X6 &&
                 uiState.appIconSizeOption == AppIconSizeOption.LARGE
             ) {
-                56.dp
+                62.dp
             } else {
                 uiState.appIconSizeOption.sizeDp.dp
             }

@@ -5,13 +5,19 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -43,6 +49,7 @@ import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
+import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.theme.RepixelTheme
 import kotlinx.coroutines.test.runTest
@@ -469,7 +476,7 @@ class RepixelLauncherTest {
             cellWidth = 90.dp,
             maxCellHeight = 90.dp,
         )
-        assertEquals(62.dp, large4x6)
+        assertEquals(68.dp, large4x6)
 
         val large5x6Wide = resolveGridIconSize(
             gridSize = HomeGridSize.GRID_5X6,
@@ -477,7 +484,7 @@ class RepixelLauncherTest {
             cellWidth = 76.dp,
             maxCellHeight = 80.dp,
         )
-        assertEquals(56.dp, large5x6Wide)
+        assertEquals(62.dp, large5x6Wide)
 
         val large5x6Narrow = resolveGridIconSize(
             gridSize = HomeGridSize.GRID_5X6,
@@ -485,8 +492,8 @@ class RepixelLauncherTest {
             cellWidth = 60.dp,
             maxCellHeight = 80.dp,
         )
-        assertEquals(48.dp, large5x6Narrow)
-        assertFalse(large5x6Narrow > 56.dp)
+        assertEquals(52.dp, large5x6Narrow)
+        assertFalse(large5x6Narrow > 62.dp)
     }
 
     @Test
@@ -535,7 +542,7 @@ class RepixelLauncherTest {
             .getBoundsInRoot()
             .width
 
-        assertEquals(56f, gridIconWidth.value, 0.5f)
+        assertEquals(62f, gridIconWidth.value, 0.5f)
         assertEquals(gridIconWidth.value, dockIconWidth.value, 0.5f)
     }
 
@@ -1281,21 +1288,21 @@ class RepixelLauncherTest {
 
         val slider = composeRule.onNodeWithTag("icon_size_slider").performScrollTo()
         slider.assertIsDisplayed()
-        composeRule.onNodeWithText("Mediano · 54 dp").assertIsDisplayed()
+        composeRule.onNodeWithText("Mediano · 60 dp").assertIsDisplayed()
 
-        // Step 0 -> Small (46 dp)
+        // Step 0 -> Small (52 dp)
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.SMALL, iconSizeState)
-        composeRule.onNodeWithText("Pequeño · 46 dp").assertIsDisplayed()
+        composeRule.onNodeWithText("Pequeño · 52 dp").assertIsDisplayed()
 
-        // Step 2 -> Large (62 dp)
+        // Step 2 -> Large (68 dp)
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.LARGE, iconSizeState)
-        composeRule.onNodeWithText("Grande · 62 dp").assertIsDisplayed()
+        composeRule.onNodeWithText("Grande · 68 dp").assertIsDisplayed()
 
-        // Step 1 -> Medium (54 dp)
+        // Step 1 -> Medium (60 dp)
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         composeRule.waitForIdle()
         assertEquals(AppIconSizeOption.MEDIUM, iconSizeState)
@@ -1386,4 +1393,661 @@ class RepixelLauncherTest {
             drawerBounds.top >= 30.dp,
         )
     }
+
+    @Test
+    fun homeAndDockLargeIcons_areNotShrunkByHomeLabelsOnFourBySevenGrid() {
+        val placements = listOf(
+            HomeItemPlacement(
+                packageName = sampleApps[0].packageName,
+                componentKey = sampleApps[0].componentKey,
+                page = 0,
+                column = 0,
+                row = 0,
+            )
+        )
+        var showLabelsState by mutableStateOf(true)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        homeItems = listOf(ResolvedHomeItem(sampleApps[0], placements[0])),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X7,
+                        appIconSizeOption = AppIconSizeOption.LARGE,
+                        showHomeAppLabels = showLabelsState,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val withLabelsGridWidth = composeRule
+            .onNodeWithTag("grid_icon_${sampleApps[0].packageName}", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+        val withLabelsDockWidth = composeRule
+            .onNodeWithTag("dock_icon_${sampleApps[0].packageName}", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+
+        assertEquals(68f, withLabelsGridWidth.value, 0.5f)
+        assertEquals(68f, withLabelsDockWidth.value, 0.5f)
+
+        showLabelsState = false
+        composeRule.waitForIdle()
+
+        val withoutLabelsGridWidth = composeRule
+            .onNodeWithTag("grid_icon_${sampleApps[0].packageName}", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+        val withoutLabelsDockWidth = composeRule
+            .onNodeWithTag("dock_icon_${sampleApps[0].packageName}", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+
+        assertEquals(68f, withoutLabelsGridWidth.value, 0.5f)
+        assertEquals(68f, withoutLabelsDockWidth.value, 0.5f)
+    }
+
+    @Test
+    fun drawerAlphaMask_rendersAppsCleanlyAndNeverBlocksTouches() {
+        var isDrawerOpen by mutableStateOf(false)
+        var launchedApp: AppInfo? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = {
+                        launchedApp = it
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        // Overlay gradient Boxes must not exist on Home or when Drawer is open
+        composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
+
+        // Tapping an app in the first row works even near top padding/alpha mask area
+        composeRule.onNodeWithText("Calculadora").performClick()
+        assertEquals(sampleApps[0], launchedApp)
+
+        // Swiping down on drawer grid still dismisses cleanly
+        composeRule.onNodeWithTag("drawer_apps_grid").performTouchInput {
+            swipeDown(startY = 150f, endY = 950f, durationMillis = 200)
+        }
+        composeRule.waitForIdle()
+        assertFalse(isDrawerOpen)
+    }
+
+    @Test
+    fun dockBackground_isEnabledByDefaultAndSearchBarAppearsInHomeOnlyMode() {
+        val defaultState = LauncherUiState()
+        assertTrue(defaultState.showDockBackground)
+
+        var mode by mutableStateOf(LauncherMode.APP_DRAWER)
+        var launchedApp: AppInfo? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = mode,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = {
+                        launchedApp = it
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+
+        mode = LauncherMode.HOME_ONLY
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+
+        // Tapping the search pill in HOME_ONLY mode opens inline app search results
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_only_search_results").assertIsDisplayed()
+
+        composeRule.onNode(
+            hasText("Calculadora") and hasAnyAncestor(hasTestTag("home_only_search_results")),
+            useUnmergedTree = true,
+        ).performClick()
+        assertEquals(sampleApps[0], launchedApp)
+    }
+
+    @Test
+    fun dockContainer_isConcentricWithUniformFourSidePaddingAndAdaptsToIconSize() {
+        var iconSizeState by mutableStateOf(AppIconSizeOption.SMALL)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        appIconSizeOption = iconSizeState,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val recordedHeights = mutableListOf<Float>()
+        val recordedWidths = mutableListOf<Float>()
+        for (option in listOf(AppIconSizeOption.SMALL, AppIconSizeOption.MEDIUM, AppIconSizeOption.LARGE)) {
+            iconSizeState = option
+            composeRule.waitForIdle()
+
+            val dockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+            val firstIconBounds = composeRule.onNodeWithTag("dock_icon_${sampleApps[0].packageName}", useUnmergedTree = true)
+                .getBoundsInRoot()
+            val lastIconBounds = composeRule.onNodeWithTag("dock_icon_${sampleApps[3].packageName}", useUnmergedTree = true)
+                .getBoundsInRoot()
+
+            val leftMargin = firstIconBounds.left.value - dockBounds.left.value
+            val rightMargin = dockBounds.right.value - lastIconBounds.right.value
+            val topMargin = firstIconBounds.top.value - dockBounds.top.value
+            val bottomMargin = dockBounds.bottom.value - firstIconBounds.bottom.value
+
+            assertEquals("Left vs top margin mismatch for $option", topMargin, leftMargin, 0.5f)
+            assertEquals("Right vs top margin mismatch for $option", topMargin, rightMargin, 0.5f)
+            assertEquals("Bottom vs top margin mismatch for $option", topMargin, bottomMargin, 0.5f)
+
+            recordedHeights.add(dockBounds.bottom.value - dockBounds.top.value)
+            recordedWidths.add(dockBounds.width.value)
+        }
+
+        assertTrue("Expected dock pill height to grow with icon size: $recordedHeights", recordedHeights[0] < recordedHeights[1] && recordedHeights[1] < recordedHeights[2])
+        assertTrue("Expected dock pill width to grow with icon size: $recordedWidths", recordedWidths[0] < recordedWidths[1] && recordedWidths[1] < recordedWidths[2])
+    }
+
+    @Test
+    fun drawerBackgroundColor_usesTranslucentMonetAlphaInLightAndDarkThemes() {
+        var useDarkTheme by mutableStateOf(false)
+        var capturedDrawerColor by mutableStateOf(Color.Unspecified)
+        var capturedSurfaceContainer by mutableStateOf(Color.Unspecified)
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = useDarkTheme, dynamicColor = false) {
+                capturedDrawerColor = resolveDrawerContainerColor()
+                capturedSurfaceContainer = MaterialTheme.colorScheme.surfaceContainer
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        isDrawerOpen = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        assertEquals(capturedSurfaceContainer.copy(alpha = 0.92f), capturedDrawerColor)
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+
+        useDarkTheme = true
+        composeRule.waitForIdle()
+
+        assertEquals(capturedSurfaceContainer.copy(alpha = 0.88f), capturedDrawerColor)
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+    }
+
+    @Test
+    fun dockAndSearchBar_maintainTwentyDpVerticalGapAndGridNeverClipsBottomRow() {
+        var hostView: android.view.View? = null
+        var modeState by mutableStateOf(LauncherMode.APP_DRAWER)
+        var showDockBgState by mutableStateOf(true)
+        val bottomRowItem = HomeItemPlacement(
+            packageName = sampleApps[0].packageName,
+            componentKey = sampleApps[0].componentKey,
+            page = 0,
+            column = 0,
+            row = 6,
+        )
+
+        composeRule.setContent {
+            hostView = LocalView.current
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        homeItems = listOf(ResolvedHomeItem(sampleApps[0], bottomRowItem)),
+                        homeOnlyItems = listOf(ResolvedHomeItem(sampleApps[0], bottomRowItem)),
+                        launcherMode = modeState,
+                        homeGridSize = HomeGridSize.GRID_4X7,
+                        appIconSizeOption = AppIconSizeOption.LARGE,
+                        showHomeAppLabels = true,
+                        showDockBackground = showDockBgState,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val statusBarPx = with(composeRule.density) { 28.dp.roundToPx() }
+        val navBarPx = with(composeRule.density) { 44.dp.roundToPx() }
+        composeRule.runOnUiThread {
+            val view = requireNotNull(hostView)
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarPx, 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navBarPx))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(view.rootView, insets)
+        }
+
+        for (mode in listOf(LauncherMode.APP_DRAWER, LauncherMode.HOME_ONLY)) {
+            modeState = mode
+            for (dockBg in listOf(true, false)) {
+                showDockBgState = dockBg
+                composeRule.waitForIdle()
+
+                val dockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+                val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+                val bottomCellBounds = composeRule.onNodeWithTag("home_cell_0_0_6", useUnmergedTree = true)
+                    .getBoundsInRoot()
+
+                val gapDp = searchBounds.top.value - dockBounds.bottom.value
+                assertEquals(
+                    "Vertical gap mismatch for $mode / showDockBackground=$dockBg",
+                    20f,
+                    gapDp,
+                    0.5f,
+                )
+                assertTrue(
+                    "Bottom row must sit cleanly above dock in $mode",
+                    bottomCellBounds.bottom.value <= dockBounds.top.value,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun homeDragAndDrop_onOccupiedCell_swapsCleanlyWithoutDuplicatingOrRecyclingIcons() {
+        val appA = sampleApps[0]
+        val appB = sampleApps[1]
+        val initialA = HomeItemPlacement(appA.packageName, appA.componentKey, page = 0, column = 0, row = 0)
+        val initialB = HomeItemPlacement(appB.packageName, appB.componentKey, page = 0, column = 1, row = 0)
+        var placements by mutableStateOf(listOf(initialA, initialB))
+
+        // Distinct non-null cached icons per app to ensure Compose key() never recycles another app's icon
+        val bitmapA = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.RED)
+        }
+        val bitmapB = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.BLUE)
+        }
+        val iconsByKey = mapOf(
+            appA.componentKey to com.example.model.ProcessedAppIcon(
+                bitmap = bitmapA.asImageBitmap(),
+                iconType = IconType.ADAPTIVE,
+            ),
+            appB.componentKey to com.example.model.ProcessedAppIcon(
+                bitmap = bitmapB.asImageBitmap(),
+                iconType = IconType.ADAPTIVE,
+            ),
+        )
+
+        composeRule.setContent {
+            val resolvedHome = placements.map { placement ->
+                val app = sampleApps.first { it.componentKey == placement.componentKey }
+                ResolvedHomeItem(app = app, placement = placement)
+            }
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.drop(2).take(4),
+                        homeItems = resolvedHome,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { iconsByKey[it.componentKey] },
+                    getCachedIcon = { iconsByKey[it.componentKey] },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onDropOnHomeCell = { app, source, sourceHomeItem, _, page, col, row ->
+                        placements = LauncherLayoutEngine.moveOrPlaceOnHome(
+                            currentPlacements = placements,
+                            app = app,
+                            source = source,
+                            sourceHomeItem = sourceHomeItem,
+                            targetPage = page,
+                            targetColumn = col,
+                            targetRow = row,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                    },
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val cell0Before = composeRule.onNodeWithTag("home_cell_0_0_0", useUnmergedTree = true).getBoundsInRoot()
+        val cell1Before = composeRule.onNodeWithTag("home_cell_0_1_0", useUnmergedTree = true).getBoundsInRoot()
+        val cell0Center = with(composeRule.density) {
+            Offset(
+                x = (cell0Before.left.toPx() + cell0Before.right.toPx()) / 2f,
+                y = (cell0Before.top.toPx() + cell0Before.bottom.toPx()) / 2f,
+            )
+        }
+        val cell1Center = with(composeRule.density) {
+            Offset(
+                x = (cell1Before.left.toPx() + cell1Before.right.toPx()) / 2f,
+                y = (cell1Before.top.toPx() + cell1Before.bottom.toPx()) / 2f,
+            )
+        }
+
+        // Drag appA from (0, 0) onto occupied (1, 0) where appB sits
+        val root = composeRule.onNodeWithTag("home_drawer_mode_screen")
+        root.performTouchInput {
+            down(cell0Center)
+            advanceEventTime(450)
+            moveTo(cell1Center)
+            advanceEventTime(120)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        // Must have exactly 2 distinct items, zero duplicates, swapped coordinates, and preserved immutable IDs
+        assertEquals(2, placements.size)
+        assertEquals(2, placements.map { it.id }.distinct().size)
+        assertEquals(2, placements.map { Triple(it.page, it.column, it.row) }.distinct().size)
+
+        val movedA = placements.first { it.id == initialA.id }
+        val movedB = placements.first { it.id == initialB.id }
+        assertEquals(1, movedA.column)
+        assertEquals(0, movedA.row)
+        assertEquals(0, movedB.column)
+        assertEquals(0, movedB.row)
+
+        // Verify UI tags rendered each app at its new swapped cell without duplicating
+        composeRule.onNodeWithTag("grid_icon_${appA.packageName}", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("grid_icon_${appB.packageName}", useUnmergedTree = true).assertIsDisplayed()
+        val iconABounds = composeRule.onNodeWithTag("grid_icon_${appA.packageName}", useUnmergedTree = true).getBoundsInRoot()
+        val iconBBounds = composeRule.onNodeWithTag("grid_icon_${appB.packageName}", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue("Expected appA icon to move right of appB icon after swap", iconABounds.left > iconBBounds.right)
+    }
+
+    @Test
+    fun regrabbedOpenDrawer_updatesProgressAndHomeBlurOneToOneBeforeRelease() {
+        var isDrawerOpen by mutableStateOf(false)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val homeWidthClosed = composeRule
+            .onNodeWithTag("home_content_container", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+            .value
+
+        // Open and release the drawer fully (progress = 1f, scale = 0.96f)
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+
+        val initialSheetTop = composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot().top.value
+        val homeWidthFullyOpen = composeRule
+            .onNodeWithTag("home_content_container", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+            .value
+        assertEquals(0f, initialSheetTop, 0.5f)
+        assertEquals(homeWidthClosed * 0.96f, homeWidthFullyOpen, 1.5f)
+
+        // Grab the already-open drawer via its apps grid and drag down 80dp across 5 frames (< 120dp dismiss threshold) WITHOUT lifting finger
+        val stepDragPx = with(composeRule.density) { 16.dp.toPx() }
+        val drawerGrid = composeRule.onNodeWithTag("drawer_apps_grid")
+        drawerGrid.performTouchInput {
+            down(Offset(centerX, 120f))
+            advanceEventTime(20)
+            repeat(5) {
+                moveBy(Offset(0f, stepDragPx))
+                advanceEventTime(16)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Mid-drag: drawer is still open logically, sheet has translated down 1:1 (~72dp after ~8dp touchSlop), and Home scale/blur already updated!
+        assertTrue(isDrawerOpen)
+        val midDragSheetTop = composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot().top.value
+        val midDragHomeWidth = composeRule
+            .onNodeWithTag("home_content_container", useUnmergedTree = true)
+            .getBoundsInRoot()
+            .width
+            .value
+        assertTrue("Expected sheet to move down ~1:1 mid-drag (was $midDragSheetTop dp)", midDragSheetTop > 55f && midDragSheetTop < 85f)
+        assertTrue(
+            "Expected Home content blur/scale to recover mid-drag immediately (open=$homeWidthFullyOpen, mid=$midDragHomeWidth)",
+            midDragHomeWidth > homeWidthFullyOpen + 0.5f,
+        )
+
+        // Release short slow drag -> snaps back open to 1f
+        drawerGrid.performTouchInput {
+            advanceEventTime(250)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(isDrawerOpen)
+        assertEquals(0f, composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot().top.value, 0.5f)
+
+        // Grab again via top handle/container and drag past 120dp threshold -> blur drops mid-drag, release dismisses
+        val longDragPx = with(composeRule.density) { 200.dp.toPx() }
+        val drawerSheet = composeRule.onNodeWithTag("app_drawer_sheet")
+        drawerSheet.performTouchInput {
+            down(Offset(centerX, 24f))
+            advanceEventTime(60)
+            moveBy(Offset(0f, longDragPx))
+            advanceEventTime(100)
+        }
+        composeRule.waitForIdle()
+        assertTrue(isDrawerOpen)
+        assertTrue(composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot().top.value > 140f)
+        assertTrue(
+            composeRule.onNodeWithTag("home_content_container", useUnmergedTree = true)
+                .getBoundsInRoot()
+                .width
+                .value > homeWidthFullyOpen + 2f
+        )
+
+        drawerSheet.performTouchInput {
+            advanceEventTime(250)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertFalse(isDrawerOpen)
+    }
 }
+

@@ -144,99 +144,104 @@ object LauncherLayoutEngine {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
         val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
-        val mutable = currentPlacements.toMutableList()
 
         if (source == DragSource.HOME && sourceHomeItem != null) {
-            val sourceIndex = mutable.indexOfFirst {
-                it.page == sourceHomeItem.page &&
-                    it.column == sourceHomeItem.column &&
-                    it.row == sourceHomeItem.row &&
-                    (it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName)
-            }
-            if (sourceIndex == -1) return currentPlacements
+            val draggedItem = currentPlacements.firstOrNull {
+                it.id == sourceHomeItem.id ||
+                    (it.page == sourceHomeItem.page &&
+                        it.column == sourceHomeItem.column &&
+                        it.row == sourceHomeItem.row &&
+                        (it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName))
+            } ?: return currentPlacements
 
-            if (sourceHomeItem.page == safePage &&
-                sourceHomeItem.column == safeCol &&
-                sourceHomeItem.row == safeRow
+            if (draggedItem.page == safePage &&
+                draggedItem.column == safeCol &&
+                draggedItem.row == safeRow
             ) {
                 return currentPlacements
             }
 
-            val occupantIndex = mutable.indexOfFirst {
-                it.page == safePage && it.column == safeCol && it.row == safeRow
+            val existingItem = currentPlacements.firstOrNull {
+                it.page == safePage &&
+                    it.column == safeCol &&
+                    it.row == safeRow &&
+                    it.id != draggedItem.id
             }
-            if (occupantIndex != -1) {
-                val occupant = mutable[occupantIndex]
-                mutable[occupantIndex] = occupant.copy(
-                    page = sourceHomeItem.page,
-                    column = sourceHomeItem.column,
-                    row = sourceHomeItem.row,
-                )
+
+            return currentPlacements.map { item ->
+                when (item.id) {
+                    draggedItem.id -> item.copy(
+                        page = safePage,
+                        column = safeCol,
+                        row = safeRow,
+                    )
+                    existingItem?.id -> item.copy(
+                        page = draggedItem.page,
+                        column = draggedItem.column,
+                        row = draggedItem.row,
+                    )
+                    else -> item
+                }
             }
-            mutable[sourceIndex] = mutable[sourceIndex].copy(
-                page = safePage,
-                column = safeCol,
-                row = safeRow,
-            )
-            return mutable
         }
 
         // Source is DRAWER or DOCK
-        val existingSelfIndex = mutable.indexOfFirst {
+        val existingSelf = currentPlacements.firstOrNull {
             it.componentKey == app.componentKey ||
                 (it.componentKey.isBlank() && it.packageName == app.packageName)
         }
-        val occupantIndex = mutable.indexOfFirst {
-            it.page == safePage && it.column == safeCol && it.row == safeRow
+        val existingAtTarget = currentPlacements.firstOrNull {
+            it.page == safePage &&
+                it.column == safeCol &&
+                it.row == safeRow &&
+                it.id != existingSelf?.id
         }
 
-        if (existingSelfIndex != -1) {
-            val existingSelf = mutable[existingSelfIndex]
+        if (existingSelf != null) {
             if (existingSelf.page == safePage &&
                 existingSelf.column == safeCol &&
                 existingSelf.row == safeRow
             ) {
                 return currentPlacements
             }
-            if (occupantIndex != -1) {
-                // Move self to nearest free cell if target is occupied by another app
-                val occupied = mutable
-                    .filterIndexed { idx, _ -> idx != existingSelfIndex }
+            val destination = if (existingAtTarget != null) {
+                val occupied = currentPlacements
+                    .filter { it.id != existingSelf.id }
                     .map { Triple(it.page, it.column, it.row) }
                     .toSet()
-                val freeCell = findNearestFreeCell(occupied, safePage, safeCol, safeRow, gridSize)
-                mutable[existingSelfIndex] = existingSelf.copy(
-                    page = freeCell.first,
-                    column = freeCell.second,
-                    row = freeCell.third,
-                )
+                findNearestFreeCell(occupied, safePage, safeCol, safeRow, gridSize)
             } else {
-                mutable[existingSelfIndex] = existingSelf.copy(
-                    page = safePage,
-                    column = safeCol,
-                    row = safeRow,
-                )
+                Triple(safePage, safeCol, safeRow)
             }
-            return mutable
+            return currentPlacements.map { item ->
+                if (item.id == existingSelf.id) {
+                    item.copy(
+                        page = destination.first,
+                        column = destination.second,
+                        row = destination.third,
+                    )
+                } else {
+                    item
+                }
+            }
         }
 
-        val occupied = mutable.map { Triple(it.page, it.column, it.row) }.toSet()
+        val occupied = currentPlacements.map { Triple(it.page, it.column, it.row) }.toSet()
         val targetCell = Triple(safePage, safeCol, safeRow)
         val finalCell = if (targetCell !in occupied) {
             targetCell
         } else {
             findNearestFreeCell(occupied, safePage, safeCol, safeRow, gridSize)
         }
-        mutable.add(
-            HomeItemPlacement(
-                packageName = app.packageName,
-                componentKey = app.componentKey,
-                page = finalCell.first,
-                column = finalCell.second,
-                row = finalCell.third,
-            )
+        val newItem = HomeItemPlacement(
+            packageName = app.packageName,
+            componentKey = app.componentKey,
+            page = finalCell.first,
+            column = finalCell.second,
+            row = finalCell.third,
+            id = app.componentKey.ifBlank { app.packageName },
         )
-        return mutable
+        return currentPlacements + newItem
     }
 
     fun removeFromHome(

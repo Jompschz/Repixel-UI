@@ -55,11 +55,11 @@
     <string name="settings_icon_size_title">Tamaño de íconos</string>
     <string name="settings_icon_size_desc">Se aplica en la cuadrícula de la Home y en el cajón de apps.</string>
     <string name="icon_size_small_label">Pequeño</string>
-    <string name="icon_size_small_desc">46 dp</string>
+    <string name="icon_size_small_desc">52 dp</string>
     <string name="icon_size_medium_label">Mediano</string>
-    <string name="icon_size_medium_desc">54 dp</string>
+    <string name="icon_size_medium_desc">60 dp</string>
     <string name="icon_size_large_label">Grande</string>
-    <string name="icon_size_large_desc">62 dp</string>
+    <string name="icon_size_large_desc">68 dp</string>
     <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
     <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
     <string name="settings_show_dock_background_title">Mostrar fondo del dock</string>

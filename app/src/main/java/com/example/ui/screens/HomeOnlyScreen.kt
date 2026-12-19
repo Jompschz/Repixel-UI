@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,11 +66,18 @@ import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DockBar
+import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.PixelClockHeader
+import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
+import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
+import com.example.ui.components.resolveDockIconSize
+import com.example.ui.components.resolveDockIconSpacing
 import com.example.ui.components.resolveGridIconSize
+import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.util.RepixelHaptics
 
 @Composable
@@ -106,7 +114,8 @@ fun HomeOnlyScreen(
     var localDockBounds by remember { mutableStateOf<Rect?>(null) }
     var currentPage by remember { mutableIntStateOf(0) }
 
-    val horizontalPadding = if (gridSize.columns >= 5) 12.dp else 18.dp
+    val screenOuterHorizontalPadding = resolveLauncherOuterHorizontalPadding(gridSize)
+    val dockInnerHorizontalPadding = DOCK_INNER_HORIZONTAL_PADDING
     val showRemoveZone = dragState.isDragging && dragState.source == DragSource.HOME
     val itemsByCellLookup = remember(homeOnlyItems) {
         homeOnlyItems.associateBy {
@@ -146,13 +155,13 @@ fun HomeOnlyScreen(
             }
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = horizontalPadding, vertical = 14.dp)
+            .padding(horizontal = screenOuterHorizontalPadding, vertical = 14.dp)
             .testTag("home_only_mode_screen"),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 600.dp)
+                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                 .align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -164,7 +173,12 @@ fun HomeOnlyScreen(
                     onOpenSettings()
                 },
                 modifier = Modifier
-                    .padding(top = 4.dp, start = 6.dp, end = 6.dp, bottom = 8.dp)
+                    .padding(
+                        top = 4.dp,
+                        start = dockInnerHorizontalPadding + 4.dp,
+                        end = dockInnerHorizontalPadding + 4.dp,
+                        bottom = 8.dp,
+                    )
                     .alpha(if (showRemoveZone) 0.18f else 1f),
             )
 
@@ -177,26 +191,44 @@ fun HomeOnlyScreen(
                 val columns = gridSize.columns
                 val rows = gridSize.rows
 
-                // Compute exact icon size once for both the Home grid and the Dock so they always match
+                // Compute Dock icon size independently from Home labels
                 val columnSpacing = if (columns >= 5) 2.dp else 4.dp
-                val cellWidth = (maxWidth - columnSpacing * (columns - 1)) / columns
+                val gridContentWidth = (maxWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
+                val cellWidth = (gridContentWidth - columnSpacing * (columns - 1)) / columns
+                val dockIconSize = resolveDockIconSize(
+                    gridSize = gridSize,
+                    iconSizeOption = iconSizeOption,
+                    referenceCellWidth = cellWidth,
+                )
+                val dockIconSpacing = resolveDockIconSpacing(
+                    columns = columns,
+                    availableWidth = maxWidth,
+                    dockIconSize = dockIconSize,
+                    gridInnerHorizontalPadding = dockInnerHorizontalPadding,
+                    columnSpacing = columnSpacing,
+                )
 
-                // Estimate available grid height using the requested icon size's dock slot height
-                val preliminarySlotHeight = (iconSizeOption.sizeDp.dp + 8.dp).coerceAtLeast(56.dp) + 20.dp
+                val bottomGap = if (gridSize == HomeGridSize.GRID_4X7) 6.dp else 8.dp
+                val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
+                    (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
+                    bottomGap
                 val indicatorSpace = 26.dp
-                val availableGridHeight = (maxHeight - preliminarySlotHeight - indicatorSpace).coerceAtLeast(180.dp)
+                val pagerVerticalPadding = if (showHomeAppLabels) 4.dp else 12.dp
+                val availableGridHeight = (maxHeight - reservedBottomUiDp - indicatorSpace - pagerVerticalPadding)
+                    .coerceAtLeast(180.dp)
                 val rowSlotHeight = availableGridHeight / rows
 
                 val adaptedVerticalPadding = when {
-                    !showHomeAppLabels -> if (rowSlotHeight < 78.dp) 4.dp else 6.dp
-                    rowSlotHeight < 78.dp -> 2.dp
-                    else -> 4.dp
+                    !showHomeAppLabels -> if (rowSlotHeight < 82.dp) 2.dp else 4.dp
+                    gridSize.rows >= 7 -> 0.dp
+                    rowSlotHeight < 92.dp -> 1.dp
+                    else -> 2.dp
                 }
-                val adaptedLabelSpacing = if (rowSlotHeight < 78.dp) 3.dp else 5.dp
+                val adaptedLabelSpacing = 2.dp
                 val reservedVerticalSpace = if (showHomeAppLabels) {
-                    24.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
+                    15.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
                 } else {
-                    adaptedVerticalPadding * 2 + 4.dp
+                    adaptedVerticalPadding * 2 + 2.dp
                 }
                 val adaptedIconSize = resolveGridIconSize(
                     gridSize = gridSize,
@@ -283,6 +315,7 @@ fun HomeOnlyScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxWidth()
+                                            .padding(horizontal = dockInnerHorizontalPadding)
                                             .onGloballyPositioned { coords ->
                                                 val bounds = coords.relativeBoundsTo(rootCoordinates())
                                                 localHomeGridBounds = bounds
@@ -313,36 +346,38 @@ fun HomeOnlyScreen(
                                                             highlightedCell.row == rowIndex
 
                                                         if (item != null) {
-                                                            val isDragged = dragState.isDragging &&
-                                                                dragState.source == DragSource.HOME &&
-                                                                dragState.sourceHomeItem == item.placement
-                                                            AppGridItem(
-                                                                app = item.app,
-                                                                loadIcon = loadIcon,
-                                                                getCachedIcon = getCachedIcon,
-                                                                onClick = { onAppClick(item.app) },
-                                                                onLongClick = { onAppLongClick(item.app) },
-                                                                iconSize = adaptedIconSize,
-                                                                showLabel = showHomeAppLabels,
-                                                                useWallpaperTextShadow = true,
-                                                                verticalPadding = adaptedVerticalPadding,
-                                                                labelSpacing = adaptedLabelSpacing,
-                                                                isDraggedSource = isDragged,
-                                                                isDropTargetHighlighted = isHighlighted,
-                                                                requireDragMovement = true,
-                                                                rootCoordinates = rootCoordinates,
-                                                                onDragStart = { rootPos ->
-                                                                    onStartHomeItemDrag(item, rootPos)
-                                                                },
-                                                                onShowContextMenu = { anchorBounds ->
-                                                                    onShowHomeContextMenu(item, anchorBounds)
-                                                                },
-                                                                onDismissContextMenu = onDismissHomeContextMenu,
-                                                                modifier = Modifier
-                                                                    .weight(1f)
-                                                                    .fillMaxHeight()
-                                                                    .testTag("home_cell_${pageIndex}_${colIndex}_$rowIndex"),
-                                                            )
+                                                            key(item.id) {
+                                                                val isDragged = dragState.isDragging &&
+                                                                    dragState.source == DragSource.HOME &&
+                                                                    dragState.sourceHomeItem?.id == item.id
+                                                                AppGridItem(
+                                                                    app = item.app,
+                                                                    loadIcon = loadIcon,
+                                                                    getCachedIcon = getCachedIcon,
+                                                                    onClick = { onAppClick(item.app) },
+                                                                    onLongClick = { onAppLongClick(item.app) },
+                                                                    iconSize = adaptedIconSize,
+                                                                    showLabel = showHomeAppLabels,
+                                                                    useWallpaperTextShadow = true,
+                                                                    verticalPadding = adaptedVerticalPadding,
+                                                                    labelSpacing = adaptedLabelSpacing,
+                                                                    isDraggedSource = isDragged,
+                                                                    isDropTargetHighlighted = isHighlighted,
+                                                                    requireDragMovement = true,
+                                                                    rootCoordinates = rootCoordinates,
+                                                                    onDragStart = { rootPos ->
+                                                                        onStartHomeItemDrag(item, rootPos)
+                                                                    },
+                                                                    onShowContextMenu = { anchorBounds ->
+                                                                        onShowHomeContextMenu(item, anchorBounds)
+                                                                    },
+                                                                    onDismissContextMenu = onDismissHomeContextMenu,
+                                                                    modifier = Modifier
+                                                                        .weight(1f)
+                                                                        .fillMaxHeight()
+                                                                        .testTag("home_cell_${pageIndex}_${colIndex}_$rowIndex"),
+                                                                )
+                                                            }
                                                         } else {
                                                             val emptyHighlightMod = if (isHighlighted) {
                                                                 Modifier
@@ -394,8 +429,8 @@ fun HomeOnlyScreen(
                         getCachedIcon = getCachedIcon,
                         onAppClick = onAppClick,
                         onAppLongClick = onAppLongClick,
-                        iconSize = adaptedIconSize,
-                        horizontalSlotSpacing = columnSpacing,
+                        iconSize = dockIconSize,
+                        horizontalIconSpacing = dockIconSpacing,
                         showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
                         draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
@@ -408,6 +443,10 @@ fun HomeOnlyScreen(
                         onRegisterSlotBounds = onRegisterDockSlotBounds,
                         onStartSlotDrag = onStartDockSlotDrag,
                     )
+
+                    // 20.dp vertical gap above the shared fixed UnifiedSearchBar (56.dp) pinned at bottom of root
+                    Spacer(modifier = Modifier.height(SEARCH_BAR_DOCK_VERTICAL_GAP))
+                    Spacer(modifier = Modifier.height(56.dp))
                 }
             }
         }

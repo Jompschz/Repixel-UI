@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -66,6 +67,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -87,6 +89,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -110,6 +113,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
@@ -129,8 +133,54 @@ import kotlin.math.roundToInt
 private const val LEGACY_SOLID_BLEED_SCALE = 1.42f
 private const val LEGACY_TRANSPARENT_ICON_FRACTION = 0.68f
 private const val HOME_LONG_PRESS_MENU_TIMEOUT_MS = 300L
-private val LARGE_5X6_SAFE_MAX_DP = 56.dp
+private val LARGE_5X6_SAFE_MAX_DP = 62.dp
 private val MIN_SAFE_ICON_SIZE_DP = 36.dp
+val LAUNCHER_BAR_MAX_WIDTH = 520.dp
+val DOCK_INNER_HORIZONTAL_PADDING = 4.dp
+val DOCK_PILL_UNIFORM_PADDING = 10.dp
+val SEARCH_BAR_DOCK_VERTICAL_GAP = 20.dp
+val SEARCH_BAR_RESERVED_HEIGHT = 56.dp + SEARCH_BAR_DOCK_VERTICAL_GAP
+
+fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gridSize) {
+    HomeGridSize.GRID_5X6 -> 16.dp
+    HomeGridSize.GRID_4X7 -> 20.dp
+    HomeGridSize.GRID_4X6 -> 20.dp
+}
+
+@Composable
+fun resolveDrawerContainerColor(): Color {
+    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val alpha = if (isDarkTheme) 0.88f else 0.92f
+    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
+}
+
+@Composable
+fun resolveDockIconSpacing(
+    columns: Int,
+    availableWidth: Dp,
+    dockIconSize: Dp,
+    gridInnerHorizontalPadding: Dp,
+    columnSpacing: Dp,
+): Dp {
+    val density = LocalDensity.current
+    return with(density) {
+        val availablePx = availableWidth.roundToPx()
+        val gridInnerPadPx = gridInnerHorizontalPadding.roundToPx()
+        val pillPadPx = DOCK_PILL_UNIFORM_PADDING.roundToPx()
+        val iconPx = dockIconSize.roundToPx()
+        val colSpacingPx = columnSpacing.roundToPx()
+        val maxFitGapPx = ((availablePx - pillPadPx * 2 - iconPx * 4) / 3)
+            .coerceAtLeast(8.dp.roundToPx())
+        val desiredGapPx = if (columns == 4) {
+            val gridWidthPx = (availablePx - gridInnerPadPx * 2).coerceAtLeast(180.dp.roundToPx())
+            val exactStepPx = (gridWidthPx - colSpacingPx * (columns - 1)).toFloat() / columns + colSpacingPx
+            kotlin.math.floor((exactStepPx - iconPx).toDouble()).toInt()
+        } else {
+            18.dp.roundToPx()
+        }
+        desiredGapPx.coerceIn(8.dp.roundToPx(), maxFitGapPx).toDp()
+    }
+}
 
 fun resolveGridIconSize(
     gridSize: HomeGridSize,
@@ -144,9 +194,24 @@ fun resolveGridIconSize(
     } else {
         requested
     }
-    val widthSafeMax = (cellWidth - 12.dp).coerceAtLeast(MIN_SAFE_ICON_SIZE_DP)
+    val widthSafeMax = (cellWidth - 8.dp).coerceAtLeast(MIN_SAFE_ICON_SIZE_DP)
     val heightSafeMax = maxCellHeight?.coerceAtLeast(MIN_SAFE_ICON_SIZE_DP) ?: requested
     return minOf(requested, gridSafeMax, widthSafeMax, heightSafeMax)
+}
+
+fun resolveDockIconSize(
+    gridSize: HomeGridSize,
+    iconSizeOption: AppIconSizeOption,
+    referenceCellWidth: Dp,
+): Dp {
+    val requested = iconSizeOption.sizeDp.dp
+    val gridSafeMax = if (gridSize == HomeGridSize.GRID_5X6 && iconSizeOption == AppIconSizeOption.LARGE) {
+        LARGE_5X6_SAFE_MAX_DP
+    } else {
+        requested
+    }
+    val widthSafeMax = (referenceCellWidth - 8.dp).coerceAtLeast(MIN_SAFE_ICON_SIZE_DP)
+    return minOf(requested, gridSafeMax, widthSafeMax)
 }
 
 fun LayoutCoordinates.relativeBoundsTo(rootCoords: LayoutCoordinates?): Rect {
@@ -177,9 +242,8 @@ fun AppIconGraphic(
         initialValue = getCachedIcon(app),
         key1 = app.componentKey,
     ) {
-        if (value == null) {
-            value = loadIcon(app)
-        }
+        val cached = getCachedIcon(app)
+        value = cached ?: loadIcon(app)
     }
 
     val iconAlpha by animateFloatAsState(
@@ -297,11 +361,11 @@ fun AppGridItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 54.dp,
+    iconSize: Dp = 60.dp,
     showLabel: Boolean = true,
     useWallpaperTextShadow: Boolean = false,
-    verticalPadding: Dp = 8.dp,
-    labelSpacing: Dp = 6.dp,
+    verticalPadding: Dp = 2.dp,
+    labelSpacing: Dp = 2.dp,
     isDraggedSource: Boolean = false,
     isDropTargetHighlighted: Boolean = false,
     requireDragMovement: Boolean = false,
@@ -535,6 +599,8 @@ fun AppGridItem(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
                     shadow = labelShadow,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -555,8 +621,8 @@ fun DockBar(
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 54.dp,
-    horizontalSlotSpacing: Dp = 4.dp,
+    iconSize: Dp = 60.dp,
+    horizontalIconSpacing: Dp = 16.dp,
     showDockBackground: Boolean = true,
     isDragging: Boolean = false,
     draggedSlotIndex: Int? = null,
@@ -568,7 +634,6 @@ fun DockBar(
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    val slotHeight = (iconSize + 8.dp).coerceAtLeast(56.dp)
     val normalizedSlots = remember(dockSlots) {
         List(4) { idx -> dockSlots.getOrNull(idx) }
     }
@@ -577,28 +642,27 @@ fun DockBar(
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
     val containerColor = if (showDockBackground || (isDragging && !hasAnyApp)) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
     } else {
         Color.Transparent
     }
 
     Surface(
         modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 600.dp)
+            .wrapContentWidth()
             .onGloballyPositioned { coords ->
                 onRegisterDockBounds?.invoke(coords.relativeBoundsTo(currentRootCoordinates?.invoke()))
             }
             .testTag("dock_container"),
-        shape = RoundedCornerShape(28.dp),
+        shape = CircleShape,
         color = containerColor,
         tonalElevation = 0.dp,
     ) {
         if (!hasAnyApp && !isDragging) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -617,9 +681,9 @@ fun DockBar(
         } else {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(horizontalSlotSpacing),
+                    .wrapContentWidth()
+                    .padding(DOCK_PILL_UNIFORM_PADDING),
+                horizontalArrangement = Arrangement.spacedBy(horizontalIconSpacing),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 normalizedSlots.forEachIndexed { index, app ->
@@ -636,7 +700,7 @@ fun DockBar(
                         Modifier.border(
                             width = 1.5.dp,
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = CircleShape,
                         )
                     } else {
                         Modifier
@@ -684,8 +748,7 @@ fun DockBar(
 
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(slotHeight)
+                            .size(iconSize)
                             .onGloballyPositioned { coords ->
                                 slotCoords = coords
                                 onRegisterSlotBounds?.invoke(
@@ -693,7 +756,7 @@ fun DockBar(
                                     coords.relativeBoundsTo(currentRootCoordinates?.invoke()),
                                 )
                             }
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(CircleShape)
                             .background(slotBg)
                             .then(slotBorder)
                             .then(slotInteraction)
@@ -701,15 +764,17 @@ fun DockBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (app != null) {
-                            AppIconGraphic(
-                                app = app,
-                                loadIcon = loadIcon,
-                                getCachedIcon = getCachedIcon,
-                                size = iconSize,
-                                modifier = Modifier
-                                    .alpha(if (isDragged) 0.18f else 1f)
-                                    .testTag("dock_icon_${app.packageName}"),
-                            )
+                            key(app.componentKey) {
+                                AppIconGraphic(
+                                    app = app,
+                                    loadIcon = loadIcon,
+                                    getCachedIcon = getCachedIcon,
+                                    size = iconSize,
+                                    modifier = Modifier
+                                        .alpha(if (isDragged) 0.18f else 1f)
+                                        .testTag("dock_icon_${app.packageName}"),
+                                )
+                            }
                         } else if (isDragging) {
                             Box(
                                 modifier = Modifier
@@ -959,7 +1024,7 @@ fun UnifiedSearchBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .widthIn(max = 520.dp)
+            .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
             .testTag("unified_search_bar"),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
