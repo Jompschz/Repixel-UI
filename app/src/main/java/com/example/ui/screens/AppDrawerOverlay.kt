@@ -282,57 +282,35 @@ fun AppDrawerOverlay(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             tonalElevation = 0.dp,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = if (gridSize.columns >= 5) 12.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-            // Top handle for drag-down dismiss
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .padding(top = 12.dp, bottom = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
+            Box(modifier = Modifier.fillMaxSize()) {
+                Column(
                     modifier = Modifier
-                        .size(width = 40.dp, height = 4.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
-            }
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = if (gridSize.columns >= 5) 12.dp else 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Top handle for drag-down dismiss
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 600.dp)
+                            .padding(top = 14.dp, bottom = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 40.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.outlineVariant),
+                        )
+                    }
 
-            // Section metadata row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 600.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.drawer_title),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.apps_count_label, apps.size),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .widthIn(max = 600.dp)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(max = 600.dp)
                     .fillMaxWidth()
                     .nestedScroll(drawerNestedScrollConnection),
                 contentAlignment = Alignment.Center,
@@ -424,11 +402,17 @@ fun AppDrawerOverlay(
                                 cellWidth = cellWidth,
                             )
 
+                            // Keep 0% alpha strictly above UnifiedSearchBar (60.dp) + vertical margins (14.dp * 2) + 16.dp clearance
+                            val searchBarClearanceDp = 60.dp + 14.dp * 2 + 16.dp // 104.dp
+                            val bottomFadeTransitionDp = 40.dp
+                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 144.dp
+                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 148.dp
+
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
                                 state = gridState,
-                                // Top padding keeps first row crisp below alpha mask; bottom keeps last row clear of UnifiedSearchBar
-                                contentPadding = PaddingValues(top = 28.dp, bottom = 92.dp),
+                                // Top padding sits cleanly below drag handle; bottom keeps last row fully above fade start
+                                contentPadding = PaddingValues(top = 14.dp, bottom = gridBottomPaddingDp),
                                 horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
@@ -437,15 +421,20 @@ fun AppDrawerOverlay(
                                     .drawWithContent {
                                         drawContent()
                                         if (size.height > 0f) {
-                                            val topFadePx = 26.dp.toPx()
-                                            val bottomFadePx = 60.dp.toPx()
-                                            val topStop = (topFadePx / size.height).coerceIn(0.01f, 0.25f)
-                                            val bottomStart = (1f - bottomFadePx / size.height).coerceIn(0.65f, 0.99f)
+                                            val topFadePx = 18.dp.toPx()
+                                            val bottomFadeEndPx = searchBarClearanceDp.toPx()
+                                            val bottomFadeStartPx = bottomFadeStartDp.toPx()
+                                            val topStop = (topFadePx / size.height).coerceIn(0.01f, 0.18f)
+                                            val bottomClearStop = (1f - bottomFadeEndPx / size.height)
+                                                .coerceIn(topStop + 0.02f, 0.99f)
+                                            val bottomSolidStop = (1f - bottomFadeStartPx / size.height)
+                                                .coerceIn(topStop + 0.01f, bottomClearStop - 0.01f)
                                             drawRect(
                                                 brush = Brush.verticalGradient(
                                                     0f to Color.Transparent,
                                                     topStop to Color.Black,
-                                                    bottomStart to Color.Black,
+                                                    bottomSolidStop to Color.Black,
+                                                    bottomClearStop to Color.Transparent,
                                                     1f to Color.Transparent,
                                                 ),
                                                 blendMode = BlendMode.DstIn,
@@ -478,7 +467,38 @@ fun AppDrawerOverlay(
                     }
                 }
             }
+                }
+
+                // Seamless bottom gradient scrim aligned to the exact same 104.dp–144.dp band above nav bar / IME
+                val bottomFadeBaseColor = MaterialTheme.colorScheme.surfaceContainer
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .testTag("drawer_bottom_scrim"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(144.dp)
+                            .background(
+                                brush = Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.14f to bottomFadeBaseColor.copy(alpha = 0.45f),
+                                    0.28f to bottomFadeBaseColor,
+                                    1f to bottomFadeBaseColor,
+                                ),
+                            ),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(bottomFadeBaseColor)
+                            .navigationBarsPadding()
+                            .imePadding(),
+                    )
+                }
+            }
         }
-    }
     }
 }

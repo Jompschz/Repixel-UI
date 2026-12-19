@@ -136,15 +136,16 @@ private const val HOME_LONG_PRESS_MENU_TIMEOUT_MS = 300L
 private val LARGE_5X6_SAFE_MAX_DP = 62.dp
 private val MIN_SAFE_ICON_SIZE_DP = 36.dp
 val LAUNCHER_BAR_MAX_WIDTH = 520.dp
-val DOCK_INNER_HORIZONTAL_PADDING = 4.dp
+val LAUNCHER_OUTER_HORIZONTAL_PADDING = 20.dp
+val DOCK_INNER_HORIZONTAL_PADDING = 0.dp
 val DOCK_PILL_UNIFORM_PADDING = 10.dp
 val SEARCH_BAR_DOCK_VERTICAL_GAP = 20.dp
 val SEARCH_BAR_RESERVED_HEIGHT = 60.dp + SEARCH_BAR_DOCK_VERTICAL_GAP
 
 fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gridSize) {
     HomeGridSize.GRID_5X6 -> 16.dp
-    HomeGridSize.GRID_4X7 -> 20.dp
-    HomeGridSize.GRID_4X6 -> 20.dp
+    HomeGridSize.GRID_4X7 -> LAUNCHER_OUTER_HORIZONTAL_PADDING
+    HomeGridSize.GRID_4X6 -> LAUNCHER_OUTER_HORIZONTAL_PADDING
 }
 
 @Composable
@@ -649,7 +650,7 @@ fun DockBar(
 
     Surface(
         modifier = modifier
-            .wrapContentWidth()
+            .fillMaxWidth()
             .onGloballyPositioned { coords ->
                 onRegisterDockBounds?.invoke(coords.relativeBoundsTo(currentRootCoordinates?.invoke()))
             }
@@ -661,7 +662,7 @@ fun DockBar(
         if (!hasAnyApp && !isDragging) {
             Box(
                 modifier = Modifier
-                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                    .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -681,9 +682,9 @@ fun DockBar(
         } else {
             Row(
                 modifier = Modifier
-                    .wrapContentWidth()
+                    .fillMaxWidth()
                     .padding(DOCK_PILL_UNIFORM_PADDING),
-                horizontalArrangement = Arrangement.spacedBy(horizontalIconSpacing),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 normalizedSlots.forEachIndexed { index, app ->
@@ -829,14 +830,6 @@ fun UnifiedSearchBar(
         ),
         label = "web_search_scale",
     )
-    val webCorner by animateDpAsState(
-        targetValue = if (isWebPressed) 18.dp else 28.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "web_search_corner",
-    )
 
     val pillInteraction = remember { MutableInteractionSource() }
     val isPillPressed by pillInteraction.collectIsPressedAsState()
@@ -847,14 +840,6 @@ fun UnifiedSearchBar(
             stiffness = Spring.StiffnessMedium,
         ),
         label = "search_pill_scale",
-    )
-    val pillCorner by animateDpAsState(
-        targetValue = if (isPillPressed) 18.dp else 28.dp,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium,
-        ),
-        label = "search_pill_corner",
     )
 
     LaunchedEffect(isDrawerOpen, requestSearchFocus) {
@@ -867,93 +852,145 @@ fun UnifiedSearchBar(
 
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val barBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val highContrastContainer = MaterialTheme.colorScheme.surfaceContainerHighest
 
     val renderWebSearchSphere: @Composable () -> Unit = {
-        Surface(
-            onClick = {
-                RepixelHaptics.performSubtleTick(view, haptic)
-                onWebSearchClick()
-            },
-            interactionSource = webInteraction,
-            shape = RoundedCornerShape(webCorner),
-            color = if (isWebPressed) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-            tonalElevation = 0.dp,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(60.dp)
                 .graphicsLayer {
                     scaleX = webScale
                     scaleY = webScale
                 }
+                .shadow(
+                    elevation = 3.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = scrimColor.copy(alpha = 0.16f),
+                    spotColor = scrimColor.copy(alpha = 0.22f),
+                )
+                .clip(CircleShape)
+                .background(
+                    color = if (isWebPressed) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        highContrastContainer
+                    },
+                    shape = CircleShape,
+                )
+                .border(
+                    width = 0.75.dp,
+                    color = barBorderColor,
+                    shape = CircleShape,
+                )
+                .clickable(
+                    interactionSource = webInteraction,
+                    indication = ripple(),
+                    role = Role.Button,
+                    onClick = {
+                        RepixelHaptics.performSubtleTick(view, haptic)
+                        onWebSearchClick()
+                    },
+                )
                 .semantics { contentDescription = webSearchCd }
                 .testTag("web_search_circle_button"),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = if (isWebPressed) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = if (isWebPressed) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+                modifier = Modifier.size(24.dp),
+            )
         }
     }
 
     val renderSearchPill: @Composable (Modifier) -> Unit = { pillModifier ->
         if (!isDrawerOpen) {
-            Surface(
-                onClick = {
-                    RepixelHaptics.performSubtleTick(view, haptic)
-                    onOpenDrawerAndFocusSearch()
-                },
-                interactionSource = pillInteraction,
-                shape = RoundedCornerShape(pillCorner),
-                color = if (isPillPressed) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                tonalElevation = 0.dp,
+            Box(
+                contentAlignment = Alignment.CenterStart,
                 modifier = pillModifier
                     .height(60.dp)
                     .graphicsLayer {
                         scaleX = pillScale
                         scaleY = pillScale
                     }
+                    .shadow(
+                        elevation = 3.dp,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = scrimColor.copy(alpha = 0.16f),
+                        spotColor = scrimColor.copy(alpha = 0.22f),
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        color = if (isPillPressed) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            highContrastContainer
+                        },
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 0.75.dp,
+                        color = barBorderColor,
+                        shape = CircleShape,
+                    )
+                    .clickable(
+                        interactionSource = pillInteraction,
+                        indication = ripple(),
+                        role = Role.Button,
+                        onClick = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onOpenDrawerAndFocusSearch()
+                        },
+                    )
+                    .padding(horizontal = 24.dp)
                     .semantics { contentDescription = openDrawerCd }
                     .testTag("open_drawer_button"),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 22.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_bar_short_placeholder),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = stringResource(R.string.search_bar_short_placeholder),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         } else {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 0.dp,
-                modifier = pillModifier.height(60.dp),
+            Box(
+                contentAlignment = Alignment.CenterStart,
+                modifier = pillModifier
+                    .height(60.dp)
+                    .shadow(
+                        elevation = 3.dp,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = scrimColor.copy(alpha = 0.16f),
+                        spotColor = scrimColor.copy(alpha = 0.22f),
+                    )
+                    .clip(CircleShape)
+                    .background(
+                        color = highContrastContainer,
+                        shape = CircleShape,
+                    )
+                    .border(
+                        width = 0.75.dp,
+                        color = barBorderColor,
+                        shape = CircleShape,
+                    ),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = 22.dp, end = 6.dp),
+                        .padding(
+                            start = 24.dp,
+                            end = if (searchQuery.isNotEmpty()) 6.dp else 24.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
@@ -999,21 +1036,6 @@ fun UnifiedSearchBar(
                                 contentDescription = stringResource(R.string.cd_clear_search),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    } else {
-                        IconButton(
-                            onClick = {
-                                RepixelHaptics.performSubtleTick(view, haptic)
-                                onCloseDrawer()
-                            },
-                            modifier = Modifier.testTag("close_drawer_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.cd_close_app_drawer),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }

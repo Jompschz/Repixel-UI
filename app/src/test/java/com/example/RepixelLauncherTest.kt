@@ -595,14 +595,18 @@ class RepixelLauncherTest {
             }
         }
 
-        for (col in 0 until 4) {
-            val pkg = sampleApps[col].packageName
-            val homeBounds = composeRule.onNodeWithTag("grid_icon_$pkg", useUnmergedTree = true).getBoundsInRoot()
-            val dockBounds = composeRule.onNodeWithTag("dock_icon_$pkg", useUnmergedTree = true).getBoundsInRoot()
-            val homeCenterX = (homeBounds.left.value + homeBounds.right.value) / 2f
-            val dockCenterX = (dockBounds.left.value + dockBounds.right.value) / 2f
-            assertEquals("Column $col center X mismatch", homeCenterX, dockCenterX, 0.5f)
-        }
+        val gridBounds = composeRule.onNodeWithTag("home_drawer_grid_area", useUnmergedTree = true).getBoundsInRoot()
+        val firstCellBounds = composeRule.onNodeWithTag("home_cell_0_0_0", useUnmergedTree = true).getBoundsInRoot()
+        val lastCellBounds = composeRule.onNodeWithTag("home_cell_0_3_0", useUnmergedTree = true).getBoundsInRoot()
+        val dockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+
+        assertEquals("Home grid left vs dock left mismatch", dockBounds.left.value, gridBounds.left.value, 0.5f)
+        assertEquals("Home grid right vs dock right mismatch", dockBounds.right.value, gridBounds.right.value, 0.5f)
+        assertEquals("Dock left vs search bar left mismatch", searchBounds.left.value, dockBounds.left.value, 0.5f)
+        assertEquals("Dock right vs search bar right mismatch", searchBounds.right.value, dockBounds.right.value, 0.5f)
+        assertEquals("First column left edge mismatch", searchBounds.left.value, firstCellBounds.left.value, 0.5f)
+        assertEquals("Last column right edge mismatch", searchBounds.right.value, lastCellBounds.right.value, 0.5f)
     }
 
     @Test
@@ -1516,13 +1520,23 @@ class RepixelLauncherTest {
         // Overlay gradient Boxes must not exist on Home or when Drawer is open
         composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_bottom_scrim").assertDoesNotExist()
 
         isDrawerOpen = true
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+        composeRule.onNodeWithText("Todas las apps").assertDoesNotExist()
+        composeRule.onNodeWithTag("close_drawer_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_bottom_scrim").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
+        val scrimBounds = composeRule.onNodeWithTag("drawer_bottom_scrim").getBoundsInRoot()
+        val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+        assertTrue(
+            "Expected drawer_bottom_scrim.top (${scrimBounds.top}) to sit at least 60.dp above unified_search_bar.top (${searchBounds.top})",
+            (searchBounds.top - scrimBounds.top) >= 60.dp,
+        )
 
         // Tapping an app in the first row works even near top padding/alpha mask area
         composeRule.onNodeWithText("Calculadora").performClick()
@@ -1639,7 +1653,7 @@ class RepixelLauncherTest {
         }
 
         val recordedHeights = mutableListOf<Float>()
-        val recordedWidths = mutableListOf<Float>()
+        val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
         for (option in listOf(AppIconSizeOption.SMALL, AppIconSizeOption.MEDIUM, AppIconSizeOption.LARGE)) {
             iconSizeState = option
             composeRule.waitForIdle()
@@ -1658,13 +1672,14 @@ class RepixelLauncherTest {
             assertEquals("Left vs top margin mismatch for $option", topMargin, leftMargin, 0.5f)
             assertEquals("Right vs top margin mismatch for $option", topMargin, rightMargin, 0.5f)
             assertEquals("Bottom vs top margin mismatch for $option", topMargin, bottomMargin, 0.5f)
+            assertEquals("Dock width must match search bar width for $option", searchBounds.width.value, dockBounds.width.value, 0.5f)
+            assertEquals("Dock left must align with search bar left for $option", searchBounds.left.value, dockBounds.left.value, 0.5f)
+            assertEquals("Dock right must align with search bar right for $option", searchBounds.right.value, dockBounds.right.value, 0.5f)
 
             recordedHeights.add(dockBounds.bottom.value - dockBounds.top.value)
-            recordedWidths.add(dockBounds.width.value)
         }
 
         assertTrue("Expected dock pill height to grow with icon size: $recordedHeights", recordedHeights[0] < recordedHeights[1] && recordedHeights[1] < recordedHeights[2])
-        assertTrue("Expected dock pill width to grow with icon size: $recordedWidths", recordedWidths[0] < recordedWidths[1] && recordedWidths[1] < recordedWidths[2])
     }
 
     @Test
