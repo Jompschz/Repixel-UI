@@ -54,11 +54,13 @@ import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
 import com.example.model.HomeGridSize
+import com.example.model.HomeNavigationState
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DockBar
+import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
@@ -85,6 +87,10 @@ fun HomeWithDrawerScreen(
     dragState: DragState,
     activeDropTarget: DropTarget,
     pagerResetTrigger: Int,
+    homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
+    defaultHomePage: Int = 0,
+    explicitEmptyPages: Set<Int> = emptySet(),
+    requestedPageJump: Pair<Int, Int>? = null,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     rootCoordinates: () -> LayoutCoordinates?,
@@ -100,6 +106,9 @@ fun HomeWithDrawerScreen(
     onInteractiveDrawerDrag: (deltaY: Float, containerHeightPx: Float) -> Unit,
     onInteractiveDrawerRelease: (velocityY: Float) -> Unit,
     onInteractiveDrawerCancel: () -> Unit,
+    onEnterEditGrid: () -> Unit = {},
+    onExitEditGrid: () -> Unit = {},
+    onOpenPageOverview: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -149,10 +158,14 @@ fun HomeWithDrawerScreen(
 
     val currentDrawerProgress by rememberUpdatedState(drawerProgress)
     val currentDragState by rememberUpdatedState(dragState)
+    val currentHomeNavState by rememberUpdatedState(homeNavigationState)
     val currentOnInteractiveDrawerDrag by rememberUpdatedState(onInteractiveDrawerDrag)
     val currentOnInteractiveDrawerRelease by rememberUpdatedState(onInteractiveDrawerRelease)
     val currentOnInteractiveDrawerCancel by rememberUpdatedState(onInteractiveDrawerCancel)
     val currentOnDismissHomeContextMenu by rememberUpdatedState(onDismissHomeContextMenu)
+    val currentOnEnterEditGrid by rememberUpdatedState(onEnterEditGrid)
+    val currentOnExitEditGrid by rememberUpdatedState(onExitEditGrid)
+    val currentOnOpenPageOverview by rememberUpdatedState(onOpenPageOverview)
 
     Box(
         modifier = modifier
@@ -161,11 +174,23 @@ fun HomeWithDrawerScreen(
             .onGloballyPositioned { screenCoords = it }
             .pointerInput(gridSize, itemsByCellLookup) {
                 detectTapGestures(
+                    onTap = { localOffset ->
+                        if (currentHomeNavState == HomeNavigationState.EditGrid &&
+                            !currentDragState.isDragging &&
+                            !isPointOnInteractiveApp(localOffset)
+                        ) {
+                            currentOnExitEditGrid()
+                        }
+                    },
                     onLongPress = { localOffset ->
                         if (!currentDragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
                             currentOnDismissHomeContextMenu()
-                            RepixelHaptics.performLongPress(haptic)
-                            onOpenSettings()
+                            RepixelHaptics.performLongPress(view, haptic)
+                            if (currentHomeNavState == HomeNavigationState.Home) {
+                                currentOnOpenPageOverview()
+                            } else if (currentHomeNavState == HomeNavigationState.EditGrid) {
+                                currentOnExitEditGrid()
+                            }
                         }
                     },
                 )
@@ -192,7 +217,9 @@ fun HomeWithDrawerScreen(
                         isTrackingDrawerSwipe = false
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (currentDragState.isDragging) return@detectVerticalDragGestures
+                        if (currentDragState.isDragging || currentHomeNavState != HomeNavigationState.Home) {
+                            return@detectVerticalDragGestures
+                        }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         if (isTrackingDrawerSwipe || dragAmount < 0f || currentDrawerProgress() > 0f) {
                             isTrackingDrawerSwipe = true
@@ -268,13 +295,16 @@ fun HomeWithDrawerScreen(
                     columnSpacing = columnSpacing,
                 )
 
-                val basePageCount = remember(homeItems) {
-                    maxOf(1, (homeItems.maxOfOrNull { it.placement.page } ?: 0) + 1)
+                val basePageCount = remember(homeItems, explicitEmptyPages) {
+                    val maxOccupied = homeItems.maxOfOrNull { it.placement.page } ?: 0
+                    val maxExplicit = explicitEmptyPages.maxOfOrNull { it } ?: -1
+                    maxOf(1, maxOccupied + 1, maxExplicit + 1)
                 }
                 val pageCount = basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
+                val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
                 val indicatorReservedDp = if (pageCount > 1) 28.dp else 0.dp
 
-                // Reserve space at bottom for Dock + indicator (when 2+ pages) + 20.dp gap + shared UnifiedSearchBar (60.dp)
+                // Reserve space at bottom for Dock + indicator/pill + 20.dp gap + shared UnifiedSearchBar (60.dp)
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
                     bottomGap +
@@ -302,7 +332,10 @@ fun HomeWithDrawerScreen(
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
                 )
 
-                val pagerState = rememberPagerState(pageCount = { pageCount })
+                val pagerState = rememberPagerState(
+                    initialPage = defaultHomePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+                    pageCount = { pageCount },
+                )
 
                 LaunchedEffect(pageCount) {
                     val maxPage = (pageCount - 1).coerceAtLeast(0)
@@ -319,8 +352,19 @@ fun HomeWithDrawerScreen(
                 }
 
                 LaunchedEffect(pagerResetTrigger) {
-                    if (pagerResetTrigger > 0 && pagerState.currentPage != 0) {
-                        pagerState.animateScrollToPage(0)
+                    if (pagerResetTrigger > 0) {
+                        val targetDefault = defaultHomePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                        if (pagerState.currentPage != targetDefault) {
+                            pagerState.animateScrollToPage(targetDefault)
+                        }
+                    }
+                }
+
+                LaunchedEffect(requestedPageJump) {
+                    val targetPage = requestedPageJump?.second ?: return@LaunchedEffect
+                    val safeTarget = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                    if (pagerState.currentPage != safeTarget) {
+                        pagerState.scrollToPage(safeTarget)
                     }
                 }
 
@@ -357,7 +401,7 @@ fun HomeWithDrawerScreen(
                                 .testTag("home_drawer_grid_area"),
                         )
 
-                        if (homeItems.isNotEmpty() || dragState.isDragging) {
+                        if (homeItems.isNotEmpty() || dragState.isDragging || isEditGrid) {
                             HorizontalPager(
                                 state = pagerState,
                                 contentPadding = PaddingValues(0.dp),
@@ -371,12 +415,25 @@ fun HomeWithDrawerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
                                 ) {
+                                    val editGridOutlineModifier = if (isEditGrid && !dragState.isDragging) {
+                                        Modifier
+                                            .clip(RoundedCornerShape(28.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.14f))
+                                            .border(
+                                                width = 1.dp,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                                                shape = RoundedCornerShape(28.dp),
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
                                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                                            .fillMaxWidth(),
+                                            .fillMaxWidth()
+                                            .then(editGridOutlineModifier),
                                         verticalArrangement = Arrangement.Center,
                                     ) {
                                     for (rowIndex in 0 until rows) {

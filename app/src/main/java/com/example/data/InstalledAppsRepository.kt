@@ -149,15 +149,33 @@ class InstalledAppsRepository(private val context: Context) {
     }
 
     fun launchApp(app: AppInfo): Boolean {
-        return runCatching {
-            val intent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                component = ComponentName(app.packageName, app.activityName)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-            }
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        return launchAppWithOutcome(
+            app = app,
+            freeformEnabled = false,
+            selectedFreeformPackages = emptySet(),
+            fallbackToNormal = true,
+            forceNormal = false,
+            reorderToFront = false,
+        ) != AppLaunchOutcome.FAILED
+    }
+
+    fun launchAppWithOutcome(
+        app: AppInfo,
+        freeformEnabled: Boolean,
+        selectedFreeformPackages: Set<String>,
+        fallbackToNormal: Boolean = true,
+        forceNormal: Boolean = false,
+        reorderToFront: Boolean = false,
+    ): AppLaunchOutcome {
+        return FreeformLaunchHelper.launchApp(
+            context = context,
+            app = app,
+            freeformEnabled = freeformEnabled,
+            selectedPackages = selectedFreeformPackages,
+            fallbackToNormal = fallbackToNormal,
+            forceNormal = forceNormal,
+            reorderToFront = reorderToFront,
+        )
     }
 
     fun openDefaultHomeSettings(): Boolean {

@@ -19,6 +19,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -79,6 +80,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
 import com.example.model.AppIconSizeOption
@@ -89,6 +91,8 @@ import com.example.model.DropTarget
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.HomeNavigationState
+import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
@@ -98,10 +102,16 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.FloatingDragGhost
+import com.example.ui.components.FreeformControllerPill
 import com.example.ui.components.HomeIconContextMenu
+import com.example.ui.components.HomePageSnapshotCache
+import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
+import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.UnifiedSearchBar
+import com.example.ui.components.relativeBoundsTo
+import com.example.ui.components.rememberInvocationHaloController
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.screens.AppDrawerOverlay
@@ -173,6 +183,20 @@ class MainActivity : ComponentActivity() {
                     onDropOnHomeCell = viewModel::dropOnHomeCell,
                     onDropOnDockSlot = viewModel::dropOnDockSlot,
                     onRemoveFromHome = viewModel::removeFromHome,
+                    onHomeNavigationStateChanged = viewModel::setHomeNavigationState,
+                    onSetDefaultHomePage = viewModel::setDefaultHomePage,
+                    onReorderHomePages = viewModel::reorderHomePages,
+                    onAddHomePage = viewModel::addEmptyHomePage,
+                    onDeleteEmptyHomePage = viewModel::deleteEmptyHomePage,
+                    onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
+                    onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
+                    onToggleFreeformLaunch = viewModel::setFreeformLaunchEnabled,
+                    onToggleFreeformFallback = viewModel::setFreeformFallbackToNormal,
+                    onToggleFreeformPackage = viewModel::toggleFreeformPackage,
+                    onClearFreeformPackages = viewModel::clearFreeformPackages,
+                    onFocusFreeformApp = viewModel::focusActiveFreeformApp,
+                    onLaunchAppFullscreenNormal = viewModel::launchAppFullscreenNormal,
+                    onDismissFreeformController = viewModel::dismissFreeformController,
                 )
             }
         }
@@ -224,6 +248,20 @@ fun RepixelLauncherRoot(
     onDropOnHomeCell: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int, Int, Int) -> Unit = { _, _, _, _, _, _, _ -> },
     onDropOnDockSlot: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int) -> Unit = { _, _, _, _, _ -> },
     onRemoveFromHome: (HomeItemPlacement) -> Unit = {},
+    onHomeNavigationStateChanged: (HomeNavigationState) -> Unit = {},
+    onSetDefaultHomePage: (Int) -> Unit = {},
+    onReorderHomePages: (fromPage: Int, toPage: Int) -> Unit = { _, _ -> },
+    onAddHomePage: (() -> Int)? = null,
+    onDeleteEmptyHomePage: (Int) -> Unit = {},
+    onToggleInvocationHalo: (Boolean) -> Unit = {},
+    onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
+    onToggleFreeformLaunch: (Boolean) -> Unit = {},
+    onToggleFreeformFallback: (Boolean) -> Unit = {},
+    onToggleFreeformPackage: (String) -> Unit = {},
+    onClearFreeformPackages: () -> Unit = {},
+    onFocusFreeformApp: (AppInfo) -> Boolean = { false },
+    onLaunchAppFullscreenNormal: (AppInfo) -> Boolean = { false },
+    onDismissFreeformController: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -265,7 +303,36 @@ fun RepixelLauncherRoot(
     var homeGridBounds by remember { mutableStateOf<Rect?>(null) }
     var currentHomePage by remember { mutableIntStateOf(0) }
     var dockBounds by remember { mutableStateOf<Rect?>(null) }
+    var searchBarBounds by remember { mutableStateOf<Rect?>(null) }
+    var searchPillBounds by remember { mutableStateOf<Rect?>(null) }
     val dockSlotBounds = remember { mutableStateMapOf<Int, Rect>() }
+    val invocationHaloController = rememberInvocationHaloController(scope)
+
+    // Launcher Home navigation state (Home / EditGrid / PageOverviewCarousel) synced with ViewModel
+    var localNavState by remember { mutableStateOf(uiState.homeNavigationState) }
+    var localDefaultHomePage by remember { mutableIntStateOf(uiState.defaultHomePage) }
+    var localExplicitEmptyPages by remember { mutableStateOf(uiState.explicitEmptyPages) }
+    var requestedPageJump by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var pageJumpNonce by remember { mutableIntStateOf(0) }
+    val pageSnapshotCache = remember { HomePageSnapshotCache() }
+
+    LaunchedEffect(uiState.homeNavigationState) {
+        localNavState = uiState.homeNavigationState
+    }
+    LaunchedEffect(uiState.defaultHomePage) {
+        localDefaultHomePage = uiState.defaultHomePage
+    }
+    LaunchedEffect(uiState.explicitEmptyPages) {
+        localExplicitEmptyPages = uiState.explicitEmptyPages
+    }
+
+    fun updateHomeNavigationState(next: HomeNavigationState) {
+        localNavState = next
+        if (next == HomeNavigationState.Home) {
+            localExplicitEmptyPages = emptySet()
+        }
+        onHomeNavigationStateChanged(next)
+    }
 
     // 1:1 interactive drawer state (0f = closed, 1f = fully open)
     val drawerProgress = remember { Animatable(if (uiState.isDrawerOpen) 1f else 0f) }
@@ -273,14 +340,51 @@ fun RepixelLauncherRoot(
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
+    val isOverviewVisible = !uiState.isSettingsOpen &&
+        !uiState.isDrawerOpen &&
+        localNavState == HomeNavigationState.PageOverviewCarousel
+    val overviewProgress by animateFloatAsState(
+        targetValue = if (isOverviewVisible) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.86f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "home_overview_zoom_progress",
+    )
+
+    BackHandler(
+        enabled = !uiState.isSettingsOpen &&
+            !uiState.isDrawerOpen &&
+            localNavState == HomeNavigationState.EditGrid,
+    ) {
+        updateHomeNavigationState(HomeNavigationState.Home)
+    }
+
     LaunchedEffect(uiState.hapticsEnabled) {
         HapticsHelper.isEnabled = uiState.hapticsEnabled
+    }
+
+    LaunchedEffect(uiState.invocationHaloEnabled) {
+        if (!uiState.invocationHaloEnabled) {
+            invocationHaloController.resetImmediate()
+        }
     }
 
     LaunchedEffect(uiState.isSettingsOpen, uiState.launcherMode, dragState.isDragging) {
         if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.HOME_ONLY || dragState.isDragging) {
             isHomeOnlySearchOpen = false
         }
+        if (uiState.isSettingsOpen || dragState.isDragging) {
+            invocationHaloController.retractAndCancel()
+        }
+    }
+
+    var wasDrawerOpenForHalo by remember { mutableStateOf(uiState.isDrawerOpen) }
+    LaunchedEffect(uiState.isDrawerOpen) {
+        if (wasDrawerOpenForHalo && !uiState.isDrawerOpen) {
+            invocationHaloController.retractAndCancel()
+        }
+        wasDrawerOpenForHalo = uiState.isDrawerOpen
     }
 
     LaunchedEffect(uiState.isDrawerOpen, uiState.isSettingsOpen, uiState.launcherMode) {
@@ -329,6 +433,9 @@ fun RepixelLauncherRoot(
     LaunchedEffect(uiState.isSettingsOpen, uiState.isDrawerOpen) {
         if (uiState.isSettingsOpen || uiState.isDrawerOpen) {
             homeContextMenuState = null
+        }
+        if (uiState.isDrawerOpen && localNavState != HomeNavigationState.Home) {
+            updateHomeNavigationState(HomeNavigationState.Home)
         }
     }
 
@@ -521,8 +628,36 @@ fun RepixelLauncherRoot(
                     onOpenDefaultLauncherSettings = { onOpenDefaultLauncherSettings() },
                     onResetDock = onResetDock,
                     onBack = onCloseSettings,
+                    invocationHaloEnabled = uiState.invocationHaloEnabled,
+                    invocationHaloStyle = uiState.invocationHaloStyle,
+                    onToggleInvocationHalo = onToggleInvocationHalo,
+                    onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
+                    allApps = uiState.allApps,
+                    freeformLaunchEnabled = uiState.freeformLaunchEnabled,
+                    freeformFallbackToNormal = uiState.freeformFallbackToNormal,
+                    freeformSelectedPackages = uiState.freeformSelectedPackages,
+                    loadIcon = loadIcon,
+                    getCachedIcon = getCachedIcon,
+                    onToggleFreeformLaunch = onToggleFreeformLaunch,
+                    onToggleFreeformFallback = onToggleFreeformFallback,
+                    onToggleFreeformPackage = onToggleFreeformPackage,
+                    onClearFreeformPackages = onClearFreeformPackages,
                 )
             } else {
+                val clampedOverview = overviewProgress.coerceIn(0f, 1f)
+                val desktopZoomModifier = if (clampedOverview > 0.001f) {
+                    Modifier.graphicsLayer {
+                        val zoomScale = lerp(1f, 0.75f, clampedOverview)
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        alpha = lerp(1f, 0.22f, clampedOverview)
+                        shape = RoundedCornerShape((28f * clampedOverview).dp)
+                        clip = true
+                    }
+                } else {
+                    Modifier
+                }
+
                 when (mode) {
                     LauncherMode.APP_DRAWER -> {
                         HomeWithDrawerScreen(
@@ -536,6 +671,10 @@ fun RepixelLauncherRoot(
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
                             pagerResetTrigger = uiState.pagerResetTrigger,
+                            homeNavigationState = localNavState,
+                            defaultHomePage = localDefaultHomePage,
+                            explicitEmptyPages = localExplicitEmptyPages,
+                            requestedPageJump = requestedPageJump,
                             loadIcon = loadIcon,
                             getCachedIcon = getCachedIcon,
                             rootCoordinates = { rootCoords },
@@ -632,7 +771,17 @@ fun RepixelLauncherRoot(
                                     }
                                 }
                             },
+                            onEnterEditGrid = {
+                                updateHomeNavigationState(HomeNavigationState.PageOverviewCarousel)
+                            },
+                            onExitEditGrid = {
+                                updateHomeNavigationState(HomeNavigationState.Home)
+                            },
+                            onOpenPageOverview = {
+                                updateHomeNavigationState(HomeNavigationState.PageOverviewCarousel)
+                            },
                             onOpenSettings = onOpenSettings,
+                            modifier = desktopZoomModifier,
                         )
                     }
 
@@ -648,6 +797,10 @@ fun RepixelLauncherRoot(
                             activeDropTarget = activeDropTarget,
                             isLoading = uiState.isLoading,
                             pagerResetTrigger = uiState.pagerResetTrigger,
+                            homeNavigationState = localNavState,
+                            defaultHomePage = localDefaultHomePage,
+                            explicitEmptyPages = localExplicitEmptyPages,
+                            requestedPageJump = requestedPageJump,
                             loadIcon = loadIcon,
                             getCachedIcon = getCachedIcon,
                             rootCoordinates = { rootCoords },
@@ -689,7 +842,17 @@ fun RepixelLauncherRoot(
                             onDismissHomeContextMenu = { homeContextMenuState = null },
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
+                            onEnterEditGrid = {
+                                updateHomeNavigationState(HomeNavigationState.PageOverviewCarousel)
+                            },
+                            onExitEditGrid = {
+                                updateHomeNavigationState(HomeNavigationState.Home)
+                            },
+                            onOpenPageOverview = {
+                                updateHomeNavigationState(HomeNavigationState.PageOverviewCarousel)
+                            },
                             onOpenSettings = onOpenSettings,
+                            modifier = desktopZoomModifier,
                         )
                     }
                 }
@@ -742,11 +905,14 @@ fun RepixelLauncherRoot(
                 onInteractiveDrawerDraggingChanged = { isDragging ->
                     isDrawerInteractivelyDragging = isDragging
                 },
-                onCloseDrawer = onCloseDrawer,
+                onCloseDrawer = {
+                    invocationHaloController.retractAndCancel()
+                    onCloseDrawer()
+                },
             )
         }
 
-        val showUnifiedSearchBar = !uiState.isSettingsOpen
+        val showUnifiedSearchBar = !uiState.isSettingsOpen && !isOverviewVisible
         val horizontalBarPad = resolveLauncherOuterHorizontalPadding(uiState.homeGridSize)
 
         if (showUnifiedSearchBar &&
@@ -755,6 +921,7 @@ fun RepixelLauncherRoot(
             isHomeOnlySearchOpen
         ) {
             BackHandler {
+                invocationHaloController.retractAndCancel()
                 isHomeOnlySearchOpen = false
                 shouldFocusDrawerSearch = false
                 onSearchQueryChanged("")
@@ -764,6 +931,7 @@ fun RepixelLauncherRoot(
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = {
+                            invocationHaloController.retractAndCancel()
                             isHomeOnlySearchOpen = false
                             shouldFocusDrawerSearch = false
                             onSearchQueryChanged("")
@@ -850,10 +1018,20 @@ fun RepixelLauncherRoot(
                 searchSpherePosition = uiState.searchSpherePosition,
                 drawerProgress = { drawerProgress.value },
                 onSearchFocusHandled = { shouldFocusDrawerSearch = false },
-                onWebSearchClick = { onOpenSystemWebSearch() },
+                onWebSearchClick = {
+                    if (uiState.invocationHaloEnabled) {
+                        HapticsHelper.playGestureStart(view, haptic)
+                        invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
+                    }
+                    onOpenSystemWebSearch()
+                },
                 onOpenDrawerAndFocusSearch = {
                     homeContextMenuState = null
                     shouldFocusDrawerSearch = true
+                    if (uiState.invocationHaloEnabled) {
+                        HapticsHelper.playGestureStart(view, haptic)
+                        invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
+                    }
                     if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
                         onOpenDrawer()
                     } else {
@@ -869,6 +1047,7 @@ fun RepixelLauncherRoot(
                     }
                 },
                 onCloseDrawer = {
+                    invocationHaloController.retractAndCancel()
                     if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
                         onCloseDrawer()
                     } else {
@@ -877,11 +1056,100 @@ fun RepixelLauncherRoot(
                         onSearchQueryChanged("")
                     }
                 },
+                onPillPositioned = { coords ->
+                    searchPillBounds = coords.relativeBoundsTo(rootCoords)
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(horizontal = horizontalBarPad, vertical = 14.dp),
+                    .padding(horizontal = horizontalBarPad, vertical = 14.dp)
+                    .onGloballyPositioned { coords ->
+                        searchBarBounds = coords.relativeBoundsTo(rootCoords)
+                    },
+            )
+        }
+
+        if (isOverviewVisible || overviewProgress > 0.01f) {
+            val activeOverviewItems = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+                effectiveHomeOnlyItems
+            } else {
+                uiState.homeItems
+            }
+            val overviewPageCount = LauncherLayoutEngine.resolveTotalPageCount(
+                placements = activeOverviewItems.map { it.placement },
+                explicitEmptyPages = localExplicitEmptyPages,
+            )
+            PageOverviewCarousel(
+                items = activeOverviewItems,
+                pageCount = overviewPageCount,
+                initialPage = currentHomePage.coerceIn(0, (overviewPageCount - 1).coerceAtLeast(0)),
+                defaultHomePage = localDefaultHomePage.coerceIn(0, (overviewPageCount - 1).coerceAtLeast(0)),
+                gridSize = uiState.homeGridSize,
+                showHomeAppLabels = uiState.showHomeAppLabels,
+                snapshotCache = pageSnapshotCache,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                onSelectPage = { selectedPage ->
+                    pageJumpNonce++
+                    requestedPageJump = pageJumpNonce to selectedPage
+                    currentHomePage = selectedPage
+                    updateHomeNavigationState(HomeNavigationState.Home)
+                },
+                onSetDefaultHomePage = { page ->
+                    localDefaultHomePage = page.coerceIn(0, (overviewPageCount - 1).coerceAtLeast(0))
+                    onSetDefaultHomePage(localDefaultHomePage)
+                },
+                onReorderPages = { fromPage, toPage ->
+                    val preview = LauncherLayoutEngine.reorderHomePages(
+                        placements = activeOverviewItems.map { it.placement },
+                        fromPage = fromPage,
+                        toPage = toPage,
+                        totalPageCount = overviewPageCount,
+                        defaultHomePage = localDefaultHomePage,
+                        explicitEmptyPages = localExplicitEmptyPages,
+                        isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY,
+                        gridSize = uiState.homeGridSize,
+                    )
+                    localDefaultHomePage = preview.updatedDefaultHomePage
+                    localExplicitEmptyPages = preview.updatedExplicitEmptyPages
+                    onReorderHomePages(fromPage, toPage)
+                },
+                onDeleteEmptyPage = { targetPage ->
+                    val deleted = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+                        LauncherLayoutEngine.deleteEmptyHomePage(
+                            placements = activeOverviewItems.map { it.placement },
+                            targetPage = targetPage,
+                            defaultHomePage = localDefaultHomePage,
+                            explicitEmptyPages = localExplicitEmptyPages,
+                        )
+                    } else {
+                        LauncherLayoutEngine.deleteHomePage(
+                            placements = activeOverviewItems.map { it.placement },
+                            targetPage = targetPage,
+                            defaultHomePage = localDefaultHomePage,
+                            explicitEmptyPages = localExplicitEmptyPages,
+                        )
+                    }
+                    localDefaultHomePage = deleted.updatedDefaultHomePage
+                    localExplicitEmptyPages = deleted.updatedExplicitEmptyPages
+                    onDeleteEmptyHomePage(targetPage)
+                },
+                onOpenSettings = onOpenSettings,
+                onDismissToEditGrid = {
+                    updateHomeNavigationState(HomeNavigationState.Home)
+                },
+                onDismissToHome = {
+                    updateHomeNavigationState(HomeNavigationState.Home)
+                },
+                allowDeletePopulatedPages = uiState.launcherMode != LauncherMode.HOME_ONLY,
+                modifier = Modifier.graphicsLayer {
+                    val safeProgress = overviewProgress.coerceIn(0f, 1f)
+                    val entryScale = lerp(1.08f, 1f, safeProgress)
+                    scaleX = entryScale
+                    scaleY = entryScale
+                    alpha = safeProgress
+                },
             )
         }
 
@@ -952,6 +1220,38 @@ fun RepixelLauncherRoot(
                 },
                 onOpenAppInfo = { onOpenAppInfo(selectedApp) },
                 onDismiss = onDismissAppActions,
+            )
+        }
+
+        val activeFreeformApp = uiState.activeFreeformApp
+        if (activeFreeformApp != null &&
+            uiState.freeformLaunchEnabled &&
+            !uiState.isSettingsOpen &&
+            !dragState.isDragging &&
+            !isOverviewVisible
+        ) {
+            FreeformControllerPill(
+                app = activeFreeformApp,
+                onFocus = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    onFocusFreeformApp(activeFreeformApp)
+                },
+                onOpenNormal = {
+                    RepixelHaptics.performModeSwitch(view, haptic)
+                    onLaunchAppFullscreenNormal(activeFreeformApp)
+                },
+                onDismiss = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    onDismissFreeformController()
+                },
+            )
+        }
+
+        if (uiState.invocationHaloEnabled && invocationHaloController.isVisible) {
+            InvocationHaloOverlay(
+                controller = invocationHaloController,
+                style = uiState.invocationHaloStyle,
+                liveOriginBounds = searchPillBounds,
             )
         }
 

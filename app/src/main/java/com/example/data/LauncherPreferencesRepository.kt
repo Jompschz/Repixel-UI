@@ -5,11 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
@@ -41,6 +44,12 @@ class LauncherPreferencesRepository(private val context: Context) {
         val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
         val HOME_ITEMS_JSON = stringPreferencesKey("home_items_json")
         val HOME_ONLY_ITEMS_JSON = stringPreferencesKey("home_only_items_json")
+        val DEFAULT_HOME_PAGE = intPreferencesKey("default_home_page")
+        val INVOCATION_HALO_ENABLED = booleanPreferencesKey("invocation_halo_enabled")
+        val INVOCATION_HALO_STYLE = stringPreferencesKey("invocation_halo_style")
+        val FREEFORM_LAUNCH_ENABLED = booleanPreferencesKey("freeform_launch_enabled")
+        val FREEFORM_FALLBACK_NORMAL = booleanPreferencesKey("freeform_fallback_normal")
+        val FREEFORM_SELECTED_PACKAGES = stringSetPreferencesKey("freeform_selected_packages")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -116,6 +125,31 @@ class LauncherPreferencesRepository(private val context: Context) {
     val homeOnlyItems: Flow<List<HomeItemPlacement>?> = context.repixelDataStore.data.map { prefs ->
         val raw = prefs[Keys.HOME_ONLY_ITEMS_JSON]
         if (raw == null) null else decodeHomeItemsJson(raw)
+    }
+
+    val defaultHomePage: Flow<Int> = context.repixelDataStore.data.map { prefs ->
+        (prefs[Keys.DEFAULT_HOME_PAGE] ?: 0).coerceAtLeast(0)
+    }
+
+    val invocationHaloEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.INVOCATION_HALO_ENABLED] ?: false
+    }
+
+    val invocationHaloStyle: Flow<InvocationHaloStyle> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.INVOCATION_HALO_STYLE]
+        InvocationHaloStyle.entries.firstOrNull { it.name == raw } ?: InvocationHaloStyle.MONET
+    }
+
+    val freeformLaunchEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.FREEFORM_LAUNCH_ENABLED] ?: false
+    }
+
+    val freeformFallbackToNormal: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.FREEFORM_FALLBACK_NORMAL] ?: true
+    }
+
+    val freeformSelectedPackages: Flow<Set<String>> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.FREEFORM_SELECTED_PACKAGES]?.filter { it.isNotBlank() }?.toSet().orEmpty()
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -206,6 +240,55 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setHomeOnlyItems(items: List<HomeItemPlacement>) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.HOME_ONLY_ITEMS_JSON] = encodeHomeItemsJson(items)
+        }
+    }
+
+    suspend fun setDefaultHomePage(page: Int) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_HOME_PAGE] = page.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun setInvocationHaloEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.INVOCATION_HALO_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setInvocationHaloStyle(style: InvocationHaloStyle) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.INVOCATION_HALO_STYLE] = style.name
+        }
+    }
+
+    suspend fun setFreeformLaunchEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.FREEFORM_LAUNCH_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setFreeformFallbackToNormal(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.FREEFORM_FALLBACK_NORMAL] = enabled
+        }
+    }
+
+    suspend fun setFreeformSelectedPackages(packages: Set<String>) {
+        val cleaned = packages.filter { it.isNotBlank() }.toSet()
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.FREEFORM_SELECTED_PACKAGES] = cleaned
+        }
+    }
+
+    suspend fun toggleFreeformPackage(packageName: String) {
+        if (packageName.isBlank()) return
+        context.repixelDataStore.edit { prefs ->
+            val current = prefs[Keys.FREEFORM_SELECTED_PACKAGES].orEmpty()
+            prefs[Keys.FREEFORM_SELECTED_PACKAGES] = if (packageName in current) {
+                current - packageName
+            } else {
+                current + packageName
+            }
         }
     }
 

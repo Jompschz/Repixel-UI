@@ -35,6 +35,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,11 +60,13 @@ import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
 import com.example.model.HomeGridSize
+import com.example.model.HomeNavigationState
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DockBar
+import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
@@ -90,6 +93,10 @@ fun HomeOnlyScreen(
     activeDropTarget: DropTarget,
     isLoading: Boolean,
     pagerResetTrigger: Int,
+    homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
+    defaultHomePage: Int = 0,
+    explicitEmptyPages: Set<Int> = emptySet(),
+    requestedPageJump: Pair<Int, Int>? = null,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     rootCoordinates: () -> LayoutCoordinates?,
@@ -102,6 +109,9 @@ fun HomeOnlyScreen(
     onDismissHomeContextMenu: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onEnterEditGrid: () -> Unit = {},
+    onExitEditGrid: () -> Unit = {},
+    onOpenPageOverview: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -142,6 +152,13 @@ fun HomeOnlyScreen(
         return false
     }
 
+    val currentDragState by rememberUpdatedState(dragState)
+    val currentHomeNavState by rememberUpdatedState(homeNavigationState)
+    val currentOnDismissHomeContextMenu by rememberUpdatedState(onDismissHomeContextMenu)
+    val currentOnEnterEditGrid by rememberUpdatedState(onEnterEditGrid)
+    val currentOnExitEditGrid by rememberUpdatedState(onExitEditGrid)
+    val currentOnOpenPageOverview by rememberUpdatedState(onOpenPageOverview)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -149,11 +166,23 @@ fun HomeOnlyScreen(
             .onGloballyPositioned { screenCoords = it }
             .pointerInput(gridSize, itemsByCellLookup) {
                 detectTapGestures(
+                    onTap = { localOffset ->
+                        if (currentHomeNavState == HomeNavigationState.EditGrid &&
+                            !currentDragState.isDragging &&
+                            !isPointOnInteractiveApp(localOffset)
+                        ) {
+                            currentOnExitEditGrid()
+                        }
+                    },
                     onLongPress = { localOffset ->
-                        if (!dragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
-                            onDismissHomeContextMenu()
-                            RepixelHaptics.performLongPress(haptic)
-                            onOpenSettings()
+                        if (!currentDragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                            currentOnDismissHomeContextMenu()
+                            RepixelHaptics.performLongPress(view, haptic)
+                            if (currentHomeNavState == HomeNavigationState.Home) {
+                                currentOnOpenPageOverview()
+                            } else if (currentHomeNavState == HomeNavigationState.EditGrid) {
+                                currentOnExitEditGrid()
+                            }
                         }
                     },
                 )
@@ -216,14 +245,17 @@ fun HomeOnlyScreen(
                     columnSpacing = columnSpacing,
                 )
 
-                val basePageCount = remember(homeOnlyItems) {
-                    if (homeOnlyItems.isEmpty()) 0 else (homeOnlyItems.maxOf { it.placement.page } + 1)
+                val basePageCount = remember(homeOnlyItems, explicitEmptyPages) {
+                    val maxOccupied = homeOnlyItems.maxOfOrNull { it.placement.page }
+                    val maxExplicit = explicitEmptyPages.maxOfOrNull { it } ?: -1
+                    if (maxOccupied == null && maxExplicit < 0) 0 else maxOf((maxOccupied ?: 0) + 1, maxExplicit + 1)
                 }
                 val pageCount = if (basePageCount == 0) {
                     0
                 } else {
                     basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
                 }
+                val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
                 val bottomGap = if (gridSize == HomeGridSize.GRID_4X7) 6.dp else 8.dp
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
@@ -310,7 +342,10 @@ fun HomeOnlyScreen(
                             }
 
                             else -> {
-                                val pagerState = rememberPagerState(pageCount = { pageCount })
+                                val pagerState = rememberPagerState(
+                                    initialPage = defaultHomePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
+                                    pageCount = { pageCount },
+                                )
 
                                 LaunchedEffect(pageCount) {
                                     val maxPage = (pageCount - 1).coerceAtLeast(0)
@@ -327,8 +362,19 @@ fun HomeOnlyScreen(
                                 }
 
                                 LaunchedEffect(pagerResetTrigger) {
-                                    if (pagerResetTrigger > 0 && pagerState.currentPage != 0) {
-                                        pagerState.animateScrollToPage(0)
+                                    if (pagerResetTrigger > 0) {
+                                        val targetDefault = defaultHomePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                                        if (pagerState.currentPage != targetDefault) {
+                                            pagerState.animateScrollToPage(targetDefault)
+                                        }
+                                    }
+                                }
+
+                                LaunchedEffect(requestedPageJump) {
+                                    val targetPage = requestedPageJump?.second ?: return@LaunchedEffect
+                                    val safeTarget = targetPage.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+                                    if (pagerState.currentPage != safeTarget) {
+                                        pagerState.scrollToPage(safeTarget)
                                     }
                                 }
 
@@ -370,6 +416,18 @@ fun HomeOnlyScreen(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentAlignment = Alignment.Center,
                                             ) {
+                                                val editGridOutlineModifier = if (isEditGrid && !dragState.isDragging) {
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(28.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.14f))
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.32f),
+                                                            shape = RoundedCornerShape(28.dp),
+                                                        )
+                                                } else {
+                                                    Modifier
+                                                }
                                                 Column(
                                                     modifier = Modifier
                                                         .fillMaxHeight()
@@ -378,7 +436,8 @@ fun HomeOnlyScreen(
                                                             vertical = if (showHomeAppLabels) 2.dp else 6.dp,
                                                         )
                                                         .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                                                        .fillMaxWidth(),
+                                                        .fillMaxWidth()
+                                                        .then(editGridOutlineModifier),
                                                     verticalArrangement = Arrangement.Center,
                                                 ) {
                                             for (rowIndex in 0 until rows) {

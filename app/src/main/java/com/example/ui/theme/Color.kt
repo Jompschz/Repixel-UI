@@ -61,3 +61,10 @@ val DarkOnSurface = Color(0xFFF2F0EC)
 val DarkOnSurfaceVariant = Color(0xFFA9A69F)
 val DarkOutline = Color(0xFF72706B)
 val DarkOutlineVariant = Color(0xFF34343B)
+
+// Experimental Invocation Halo — Optional Vibrant Gradient Palette
+val HaloVibrantAzure = Color(0xFF4285F4)
+val HaloVibrantPeriwinkle = Color(0xFF6E7BF2)
+val HaloVibrantLavender = Color(0xFF9B72CB)
+val HaloVibrantCyan = Color(0xFF4FC3F7)
+

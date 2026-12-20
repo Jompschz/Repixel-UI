@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -87,6 +88,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -796,6 +799,7 @@ fun UnifiedSearchBar(
     onSearchQueryChanged: (String) -> Unit,
     onSubmitTopSearchMatch: () -> Unit,
     onCloseDrawer: () -> Unit,
+    onPillPositioned: (LayoutCoordinates) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -886,9 +890,7 @@ fun UnifiedSearchBar(
                 .semantics { contentDescription = webSearchCd }
                 .testTag("web_search_circle_button"),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
+            BoldSearchIcon(
                 tint = if (isWebPressed) {
                     MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
@@ -905,6 +907,7 @@ fun UnifiedSearchBar(
                 contentAlignment = Alignment.CenterStart,
                 modifier = pillModifier
                     .height(60.dp)
+                    .onGloballyPositioned(onPillPositioned)
                     .graphicsLayer {
                         scaleX = pillScale
                         scaleY = pillScale
@@ -954,6 +957,7 @@ fun UnifiedSearchBar(
                 contentAlignment = Alignment.CenterStart,
                 modifier = pillModifier
                     .height(60.dp)
+                    .onGloballyPositioned(onPillPositioned)
                     .shadow(
                         elevation = 3.dp,
                         shape = CircleShape,
@@ -1052,6 +1056,34 @@ fun UnifiedSearchBar(
             renderSearchPill(Modifier.weight(1f))
             renderWebSearchSphere()
         }
+    }
+}
+
+@Composable
+private fun BoldSearchIcon(
+    tint: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.testTag("web_search_bold_icon")) {
+        val strokeWidth = size.minDimension * 0.145f
+        val center = Offset(size.width * 0.43f, size.height * 0.43f)
+        val radius = size.minDimension * 0.275f
+        drawCircle(
+            color = tint,
+            radius = radius,
+            center = center,
+            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+        )
+        val handleStartOffset = radius * 0.7071f
+        val start = Offset(center.x + handleStartOffset, center.y + handleStartOffset)
+        val end = Offset(size.width * 0.84f, size.height * 0.84f)
+        drawLine(
+            color = tint,
+            start = start,
+            end = end,
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round,
+        )
     }
 }
 

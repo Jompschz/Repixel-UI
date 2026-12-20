@@ -122,5 +122,64 @@
     <string name="about_version_label">Versión %1$s</string>
     <string name="about_description">Un launcher limpio y rápido en Material 3 con movimiento sutil inspirado en Pixel y color dinámico.</string>
 
-    <string name="settings_gesture_tip">Consejo: mantén pulsado cualquier espacio libre del inicio para abrir estos ajustes.</string>
+    <string name="settings_gesture_tip">Consejo: mantén pulsado un espacio libre del inicio para editar páginas y abrir el carrusel de RepixelUI.</string>
+
+    <!-- Modo edición y carrusel de pantallas -->
+    <string name="cd_repixel_edit_pill">Abrir administrador de pantallas de RepixelUI</string>
+    <string name="edit_mode_done">Listo</string>
+    <string name="overview_title">Pantallas de inicio</string>
+    <string name="overview_main_page_badge">Principal</string>
+    <string name="overview_empty_page_label">Página vacía</string>
+    <string name="overview_add_page_label">Nueva página</string>
+    <string name="overview_add_page_button">Añadir página</string>
+    <string name="overview_reorder_hint">Mantén pulsada una página y arrástrala para reordenar</string>
+    <string name="cd_set_default_home_page">Establecer la página %1$d como inicio principal</string>
+    <string name="cd_is_default_home_page">La página %1$d es tu inicio principal</string>
+    <string name="cd_delete_empty_page">Eliminar página vacía %1$d</string>
+    <string name="cd_delete_home_page">Eliminar página %1$d</string>
+    <string name="overview_delete_confirm_title">¿Eliminar página %1$d?</string>
+    <string name="overview_delete_confirm_message_populated">Se quitarán los accesos de esta página del inicio. Tus apps seguirán instaladas.</string>
+    <string name="overview_delete_confirm_message_empty">Esta página se eliminará de tu pantalla de inicio.</string>
+    <string name="overview_delete_confirm_action">Eliminar</string>
+    <string name="overview_delete_cancel_action">Cancelar</string>
+    <string name="cd_add_home_page">Añadir nueva página de inicio</string>
+    <string name="cd_move_page_left">Mover página a la izquierda</string>
+    <string name="cd_move_page_right">Mover página a la derecha</string>
+    <string name="cd_overview_page_preview">Vista previa de la página %1$d</string>
+    <string name="cd_overview_settings">Abrir ajustes de RepixelUI</string>
+
+    <!-- Experimental: Halo de invocación -->
+    <string name="settings_section_experimental">Experimental</string>
+    <string name="experimental_badge">Experimental</string>
+    <string name="settings_invocation_halo_title">Halo de luz al buscar</string>
+    <string name="settings_invocation_halo_desc">Emite un halo de luz sutil rodeando únicamente la píldora de búsqueda al invocarla.</string>
+    <string name="settings_invocation_halo_style_title">Paleta del halo</string>
+    <string name="halo_style_monet">Tonos Monet</string>
+    <string name="halo_style_vibrant">Degradado vibrante</string>
+
+    <!-- Inicio en ventana flotante (Freeform) -->
+    <string name="settings_category_freeform_title">Inicio en ventana libre</string>
+    <string name="settings_category_freeform_desc">Abrir apps seleccionadas en ventanas flotantes</string>
+    <string name="settings_section_freeform">Ventanas de forma libre</string>
+    <string name="freeform_enable_title">Abrir apps seleccionadas en ventana libre</string>
+    <string name="freeform_enable_desc">Desactivado por defecto. Usa el lanzamiento estándar cuando está apagado.</string>
+    <string name="freeform_select_apps_title">Apps seleccionadas</string>
+    <string name="freeform_select_apps_count_zero">Ninguna app seleccionada</string>
+    <string name="freeform_select_apps_count_one">1 app seleccionada</string>
+    <string name="freeform_select_apps_count_many">%1$d apps seleccionadas</string>
+    <string name="freeform_fallback_title">Volver al inicio normal si falla</string>
+    <string name="freeform_fallback_desc">Abre la app en modo normal automáticamente si el sistema rechaza el modo libre.</string>
+    <string name="freeform_compatibility_note">Usa las opciones nativas de ventana libre de Android sin inyectar barras de título sobre otras apps.</string>
+    <string name="freeform_selector_title">Apps en ventana libre</string>
+    <string name="freeform_selector_search_placeholder">Filtrar apps instaladas</string>
+    <string name="freeform_selector_clear_all">Limpiar</string>
+    <string name="freeform_selector_empty">No se encontraron apps coincidentes.</string>
+    <string name="freeform_fallback_notice">Modo libre no disponible; se abrió %1$s en modo normal.</string>
+    <string name="freeform_pill_focus">Enfocar</string>
+    <string name="freeform_pill_normal">Normal</string>
+    <string name="freeform_pill_dismiss">Ocultar</string>
+    <string name="cd_freeform_pill_drag">Arrastrar píldora de control libre</string>
+    <string name="cd_freeform_pill_focus">Enfocar ventana libre de %1$s</string>
+    <string name="cd_freeform_pill_normal">Abrir %1$s en pantalla completa</string>
+    <string name="cd_freeform_pill_dismiss">Ocultar píldora de control libre</string>
 </resources>

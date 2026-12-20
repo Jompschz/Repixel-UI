@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -36,6 +37,8 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppLaunchOutcome
+import com.example.data.FreeformLaunchHelper
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
@@ -45,6 +48,7 @@ import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.IconType
+import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
@@ -416,9 +420,11 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("settings_category_pixel_edge").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_category_system").assertIsDisplayed()
 
-        // Quick toggle for Pixel Edge (default false -> true)
-        composeRule.onNodeWithTag("pixel_edge_quick_switch").performScrollTo().performClick()
-        assertEquals(true, pixelEdgeEnabled)
+        // Pixel Edge / Pixel Panel switch is disabled with a Coming Soon badge
+        composeRule.onNodeWithTag("settings_category_pixel_edge").performScrollTo()
+        composeRule.onNodeWithTag("pixel_edge_coming_soon_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("pixel_edge_quick_switch").performScrollTo().assertIsNotEnabled()
+        assertEquals(null, pixelEdgeEnabled)
 
         // Navigate into Layout sub-screen
         composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
@@ -453,7 +459,8 @@ class RepixelLauncherTest {
 
         // Navigate into Pixel Edge sub-screen
         composeRule.onNodeWithTag("settings_category_pixel_edge").performScrollTo().performClick()
-        composeRule.onNodeWithTag("pixel_edge_enable_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("pixel_edge_enable_coming_soon_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("pixel_edge_enable_switch").assertIsDisplayed().assertIsNotEnabled()
         composeRule.onNodeWithTag("pixel_edge_placeholder_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_back_button").performClick()
 
@@ -2809,7 +2816,753 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("edge_drop_zone_right").assertDoesNotExist()
     }
+
+    @Test
+    fun editGridPill_strictVisibilityAndCarouselTransition() {
+        var settingsOpened = false
+        var selectedDefaultPage = 0
+        val deletedPages = mutableListOf<Int>()
+        var lastNavState = com.example.model.HomeNavigationState.Home
+        val initialHomeItems = listOf(
+            ResolvedHomeItem(
+                app = sampleApps[0],
+                placement = HomeItemPlacement(
+                    packageName = sampleApps[0].packageName,
+                    componentKey = sampleApps[0].componentKey,
+                    page = 0,
+                    column = 0,
+                    row = 0,
+                    id = "p0-item",
+                ),
+            ),
+            ResolvedHomeItem(
+                app = sampleApps[1],
+                placement = HomeItemPlacement(
+                    packageName = sampleApps[1].packageName,
+                    componentKey = sampleApps[1].componentKey,
+                    page = 1,
+                    column = 0,
+                    row = 0,
+                    id = "p1-item",
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            var currentHomeItems by remember { mutableStateOf(initialHomeItems) }
+            var currentDefaultPage by remember { mutableStateOf(0) }
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeItems = currentHomeItems,
+                        defaultHomePage = currentDefaultPage,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { settingsOpened = true },
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onHomeNavigationStateChanged = { lastNavState = it },
+                    onSetDefaultHomePage = {
+                        selectedDefaultPage = it
+                        currentDefaultPage = it
+                    },
+                    onDeleteEmptyHomePage = { targetPage ->
+                        deletedPages.add(targetPage)
+                        val deleted = LauncherLayoutEngine.deleteHomePage(
+                            placements = currentHomeItems.map { it.placement },
+                            targetPage = targetPage,
+                            defaultHomePage = currentDefaultPage,
+                            explicitEmptyPages = emptySet(),
+                        )
+                        currentDefaultPage = deleted.updatedDefaultHomePage
+                        currentHomeItems = deleted.updatedPlacements.mapNotNull { placement ->
+                            val app = sampleApps.firstOrNull { it.componentKey == placement.componentKey }
+                                ?: return@mapNotNull null
+                            ResolvedHomeItem(app = app, placement = placement)
+                        }
+                    },
+                )
+            }
+        }
+
+        // Hidden by default in Home
+        composeRule.onNodeWithTag("repixel_edit_pill").assertDoesNotExist()
+        composeRule.onNodeWithTag("page_overview_carousel").assertDoesNotExist()
+
+        // Long-press empty space on Home grid opens PageOverviewCarousel directly
+        val gridBounds = composeRule.onNodeWithTag("home_drawer_grid_area").getBoundsInRoot()
+        val rootNode = composeRule.onNodeWithTag("home_drawer_mode_screen")
+        val rootBounds = rootNode.getBoundsInRoot()
+        val emptyX = with(composeRule.density) { (gridBounds.right - rootBounds.left - 16.dp).toPx() }
+        val emptyY = with(composeRule.density) { (gridBounds.bottom - rootBounds.top - 16.dp).toPx() }
+
+        rootNode.performTouchInput {
+            down(Offset(emptyX, emptyY))
+            advanceEventTime(700)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        // Carousel opens directly, displays RepixelUI pill, and exposes NO page creation UI
+        assertEquals(com.example.model.HomeNavigationState.PageOverviewCarousel, lastNavState)
+        composeRule.onNodeWithTag("page_overview_carousel").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_page_card_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_add_page_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("overview_add_page_card").assertDoesNotExist()
+        val pillNode = composeRule.onNodeWithTag("repixel_edit_pill").assertIsDisplayed()
+        val pillBounds = pillNode.getBoundsInRoot()
+        assertTrue(pillBounds.left.value < (rootBounds.left.value + rootBounds.right.value) / 2f)
+
+        // Delete opens a compact, thumb-reachable confirmation dialog near the bottom
+        composeRule.onNodeWithTag("overview_delete_page_0").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        val dialogBounds = composeRule.onNodeWithTag("overview_delete_confirm_dialog")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        assertTrue(dialogBounds.top.value >= (rootBounds.top.value + rootBounds.bottom.value) * 0.45f)
+
+        // Cancel dismisses dialog without deleting the page
+        composeRule.onNodeWithTag("overview_delete_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("overview_delete_confirm_dialog").assertDoesNotExist()
+        assertTrue(deletedPages.isEmpty())
+
+        // Confirming deletion via thumb-reachable bottom delete button removes page 0 and leaves 1 page
+        composeRule.onNodeWithTag("overview_delete_active_page_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("overview_delete_confirm_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(0), deletedPages)
+        composeRule.onNodeWithTag("overview_delete_confirm_dialog").assertDoesNotExist()
+
+        // With only 1 page remaining, delete controls are hidden so the last screen cannot be deleted
+        composeRule.onNodeWithTag("overview_delete_page_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("overview_delete_active_page_button").assertDoesNotExist()
+
+        // Tapping RepixelUI pill inside carousel opens main Settings
+        pillNode.performClick()
+        assertTrue(settingsOpened)
+
+        // Done exits cleanly back to Home and hides carousel + pill
+        composeRule.onNodeWithTag("overview_done_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.example.model.HomeNavigationState.Home, lastNavState)
+        composeRule.onNodeWithTag("page_overview_carousel").assertDoesNotExist()
+        composeRule.onNodeWithTag("repixel_edit_pill").assertDoesNotExist()
+    }
+
+    @Test
+    fun editGridPill_hiddenWhenDrawerIsOpen() {
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        isDrawerOpen = true,
+                        homeNavigationState = com.example.model.HomeNavigationState.PageOverviewCarousel,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("repixel_edit_pill").assertDoesNotExist()
+    }
+
+    @Test
+    fun layoutEngine_pageOverviewReorderAddAndDeleteEmptyPages() {
+        val grid = HomeGridSize.GRID_4X6
+        val initial = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 1, row = 2, id = "p0"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 1, column = 3, row = 4, id = "p1"),
+        )
+
+        // Add empty trailing page 2
+        val added = LauncherLayoutEngine.addEmptyHomePage(
+            placements = initial,
+            defaultHomePage = 0,
+            explicitEmptyPages = emptySet(),
+        )
+        assertEquals(3, added.updatedPageCount)
+        assertTrue(2 in added.updatedExplicitEmptyPages)
+
+        // Reorder page 1 -> page 0: preserves exact (col, row) coordinates and shifts defaultHomePage 0 -> 1
+        val reordered = LauncherLayoutEngine.reorderHomePages(
+            placements = added.updatedPlacements,
+            fromPage = 1,
+            toPage = 0,
+            totalPageCount = added.updatedPageCount,
+            defaultHomePage = added.updatedDefaultHomePage,
+            explicitEmptyPages = added.updatedExplicitEmptyPages,
+            isHomeOnly = false,
+            gridSize = grid,
+        )
+        assertEquals(1, reordered.updatedDefaultHomePage)
+        val movedP1 = reordered.updatedPlacements.first { it.id == "p1" }
+        val movedP0 = reordered.updatedPlacements.first { it.id == "p0" }
+        assertEquals(Triple(0, 3, 4), Triple(movedP1.page, movedP1.column, movedP1.row))
+        assertEquals(Triple(1, 1, 2), Triple(movedP0.page, movedP0.column, movedP0.row))
+
+        // Deleting non-empty page 0 is ignored
+        val protectedDelete = LauncherLayoutEngine.deleteEmptyHomePage(
+            placements = reordered.updatedPlacements,
+            targetPage = 0,
+            defaultHomePage = reordered.updatedDefaultHomePage,
+            explicitEmptyPages = reordered.updatedExplicitEmptyPages,
+        )
+        assertEquals(3, protectedDelete.updatedPageCount)
+
+        // Deleting empty page 2 removes it cleanly
+        val deletedEmpty = LauncherLayoutEngine.deleteEmptyHomePage(
+            placements = reordered.updatedPlacements,
+            targetPage = 2,
+            defaultHomePage = reordered.updatedDefaultHomePage,
+            explicitEmptyPages = reordered.updatedExplicitEmptyPages,
+        )
+        assertEquals(2, deletedEmpty.updatedPageCount)
+        assertTrue(deletedEmpty.updatedExplicitEmptyPages.isEmpty())
+
+        // Confirmed deleteHomePage removes shortcuts on page 0 and shifts page 1 -> page 0
+        val deletedPopulated = LauncherLayoutEngine.deleteHomePage(
+            placements = deletedEmpty.updatedPlacements,
+            targetPage = 0,
+            defaultHomePage = deletedEmpty.updatedDefaultHomePage,
+            explicitEmptyPages = deletedEmpty.updatedExplicitEmptyPages,
+        )
+        assertEquals(1, deletedPopulated.updatedPageCount)
+        assertEquals(0, deletedPopulated.updatedDefaultHomePage)
+        assertEquals(1, deletedPopulated.updatedPlacements.size)
+        assertEquals("p0", deletedPopulated.updatedPlacements.first().id)
+        assertEquals(0, deletedPopulated.updatedPlacements.first().page)
+
+        // Refuses to delete when only 1 page remains
+        val lastPageProtected = LauncherLayoutEngine.deleteHomePage(
+            placements = deletedPopulated.updatedPlacements,
+            targetPage = 0,
+            defaultHomePage = deletedPopulated.updatedDefaultHomePage,
+            explicitEmptyPages = deletedPopulated.updatedExplicitEmptyPages,
+        )
+        assertEquals(1, lastPageProtected.updatedPageCount)
+        assertEquals(1, lastPageProtected.updatedPlacements.size)
+    }
+
+    @Test
+    fun pageSnapshotCache_reusesFrozenBitmapForIdenticalPageState() {
+        val cache = com.example.ui.components.HomePageSnapshotCache()
+        val items = listOf(
+            ResolvedHomeItem(
+                app = sampleApps[0],
+                placement = HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 0, row = 0, id = "snap-0"),
+            )
+        )
+        val key = cache.buildCacheKey(
+            pageIndex = 0,
+            items = items,
+            gridSize = HomeGridSize.GRID_4X6,
+            showLabels = true,
+            isDefaultHomePage = true,
+            surfaceTint = androidx.compose.ui.graphics.Color.White,
+            accentColor = androidx.compose.ui.graphics.Color.DarkGray,
+            labelColor = androidx.compose.ui.graphics.Color.Black,
+            iconReadyCount = 0,
+        )
+
+        val first = cache.getOrRender(
+            cacheKey = key,
+            items = items,
+            gridSize = HomeGridSize.GRID_4X6,
+            showLabels = true,
+            isDefaultHomePage = true,
+            surfaceTint = androidx.compose.ui.graphics.Color.White,
+            accentColor = androidx.compose.ui.graphics.Color.DarkGray,
+            labelColor = androidx.compose.ui.graphics.Color.Black,
+            placeholderFill = androidx.compose.ui.graphics.Color.LightGray,
+            getCachedIcon = { null },
+        )
+        val second = cache.getOrRender(
+            cacheKey = key,
+            items = items,
+            gridSize = HomeGridSize.GRID_4X6,
+            showLabels = true,
+            isDefaultHomePage = true,
+            surfaceTint = androidx.compose.ui.graphics.Color.White,
+            accentColor = androidx.compose.ui.graphics.Color.DarkGray,
+            labelColor = androidx.compose.ui.graphics.Color.Black,
+            placeholderFill = androidx.compose.ui.graphics.Color.LightGray,
+            getCachedIcon = { null },
+        )
+
+        assertTrue(first === second)
+    }
+
+    @Test
+    fun invocationHalo_disabledByDefaultAndNoOverlayRenderedOnSearchTap() {
+        val defaultState = LauncherUiState()
+        assertFalse(defaultState.invocationHaloEnabled)
+        assertEquals(InvocationHaloStyle.MONET, defaultState.invocationHaloStyle)
+
+        var webSearchClicks = 0
+        var drawerOpened = false
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        invocationHaloEnabled = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { drawerOpened = true },
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onOpenSystemWebSearch = {
+                        webSearchClicks++
+                        true
+                    },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.mainClock.advanceTimeBy(120)
+        assertTrue(drawerOpened)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("web_search_circle_button").performClick()
+        composeRule.mainClock.advanceTimeBy(120)
+        assertEquals(1, webSearchClicks)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsDockSearch_displaysExperimentalInvocationHaloToggleAndStyleSelector() {
+        var haloEnabled by mutableStateOf(false)
+        var haloStyle by mutableStateOf(InvocationHaloStyle.MONET)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        isSettingsOpen = true,
+                        invocationHaloEnabled = haloEnabled,
+                        invocationHaloStyle = haloStyle,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onToggleInvocationHalo = { haloEnabled = it },
+                    onSelectInvocationHaloStyle = { haloStyle = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_category_dock_search").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("invocation_halo_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("invocation_halo_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("halo_style_monet_option").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("invocation_halo_switch").performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(haloEnabled)
+        composeRule.onNodeWithTag("halo_style_monet_option").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("halo_style_vibrant_option").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(InvocationHaloStyle.VIBRANT_GRADIENT, haloStyle)
+    }
+
+    @Test
+    fun invocationHalo_triggersOnSplitSearchTapAndDissolvesOrRetractsCleanly() {
+        var isDrawerOpen by mutableStateOf(false)
+        var mode by mutableStateOf(LauncherMode.APP_DRAWER)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = mode,
+                        isDrawerOpen = isDrawerOpen,
+                        invocationHaloEnabled = true,
+                        invocationHaloStyle = InvocationHaloStyle.VIBRANT_GRADIENT,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("web_search_bold_icon", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+
+        // Tap search pill -> halo expands from search bar contour while drawer opens
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.mainClock.advanceTimeBy(120)
+        assertTrue(isDrawerOpen)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertIsDisplayed()
+
+        // After expansion + dissolution finishes, halo unmounts with zero residue
+        composeRule.mainClock.advanceTimeBy(700)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+
+        // Cancel/retract mid-flight in HOME_ONLY mode leaves zero residue
+        isDrawerOpen = false
+        mode = LauncherMode.HOME_ONLY
+        composeRule.mainClock.advanceTimeBy(500)
+
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.mainClock.advanceTimeBy(100)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_only_search_backdrop").performClick()
+        composeRule.mainClock.advanceTimeBy(600)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+
+        // Web search circle button also triggers the halo when enabled and dissolves cleanly
+        composeRule.onNodeWithTag("web_search_circle_button").performClick()
+        composeRule.mainClock.advanceTimeBy(120)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertIsDisplayed()
+        composeRule.mainClock.advanceTimeBy(700)
+        composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+    }
+
+    @Test
+    fun freeformLaunchHelper_respectsToggleSelectedSetAndFallback() {
+        val defaults = LauncherUiState()
+        assertFalse(defaults.freeformLaunchEnabled)
+        assertTrue(defaults.freeformFallbackToNormal)
+        assertTrue(defaults.freeformSelectedPackages.isEmpty())
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val targetApp = sampleApps[0]
+        val unselectedApp = sampleApps[1]
+        val selectedSet = setOf(targetApp.packageName)
+
+        // 1. Toggle OFF -> standard intent with no ActivityOptions bundle
+        var capturedOptionsCount = 0
+        val offOutcome = FreeformLaunchHelper.launchApp(
+            context = context,
+            app = targetApp,
+            freeformEnabled = false,
+            selectedPackages = selectedSet,
+            fallbackToNormal = true,
+            startActivityFn = { _, options ->
+                if (options != null) capturedOptionsCount++
+            },
+        )
+        assertEquals(AppLaunchOutcome.NORMAL, offOutcome)
+        assertEquals(0, capturedOptionsCount)
+
+        // 2. Toggle ON, unselected package -> standard launch
+        val unselectedOutcome = FreeformLaunchHelper.launchApp(
+            context = context,
+            app = unselectedApp,
+            freeformEnabled = true,
+            selectedPackages = selectedSet,
+            fallbackToNormal = true,
+            startActivityFn = { _, options ->
+                if (options != null) capturedOptionsCount++
+            },
+        )
+        assertEquals(AppLaunchOutcome.NORMAL, unselectedOutcome)
+        assertEquals(0, capturedOptionsCount)
+
+        // 3. Toggle ON, selected package -> freeform ActivityOptions with windowing mode 5
+        var launchedWindowingMode = -1
+        val freeformOutcome = FreeformLaunchHelper.launchApp(
+            context = context,
+            app = targetApp,
+            freeformEnabled = true,
+            selectedPackages = selectedSet,
+            fallbackToNormal = true,
+            startActivityFn = { _, options ->
+                assertNotNull(options)
+                launchedWindowingMode = options!!.getInt(FreeformLaunchHelper.KEY_WINDOWING_MODE, -1)
+            },
+        )
+        assertEquals(AppLaunchOutcome.FREEFORM, freeformOutcome)
+        assertEquals(FreeformLaunchHelper.WINDOWING_MODE_FREEFORM, launchedWindowingMode)
+
+        // 4. Freeform throws SecurityException + fallback ON -> automatic fallback to normal launch
+        var attempts = 0
+        val fallbackOutcome = FreeformLaunchHelper.launchApp(
+            context = context,
+            app = targetApp,
+            freeformEnabled = true,
+            selectedPackages = selectedSet,
+            fallbackToNormal = true,
+            startActivityFn = { _, options ->
+                attempts++
+                if (options != null) {
+                    throw SecurityException("Freeform denied by OEM")
+                }
+            },
+        )
+        assertEquals(AppLaunchOutcome.FALLBACK_NORMAL, fallbackOutcome)
+        assertEquals(2, attempts)
+
+        // 5. Freeform throws SecurityException + fallback OFF -> returns FAILED without retry
+        var noFallbackAttempts = 0
+        val deniedOutcome = FreeformLaunchHelper.launchApp(
+            context = context,
+            app = targetApp,
+            freeformEnabled = true,
+            selectedPackages = selectedSet,
+            fallbackToNormal = false,
+            startActivityFn = { _, _ ->
+                noFallbackAttempts++
+                throw SecurityException("Freeform denied by OEM")
+            },
+        )
+        assertEquals(AppLaunchOutcome.FAILED, deniedOutcome)
+        assertEquals(1, noFallbackAttempts)
+    }
+
+    @Test
+    fun settingsFreeform_toggleAndSearchableAppSelectorManageSelectedPackages() {
+        var freeformEnabled by mutableStateOf(false)
+        var fallbackEnabled by mutableStateOf(true)
+        var selectedPackages by mutableStateOf(emptySet<String>())
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        isSettingsOpen = true,
+                        freeformLaunchEnabled = freeformEnabled,
+                        freeformFallbackToNormal = fallbackEnabled,
+                        freeformSelectedPackages = selectedPackages,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onToggleFreeformLaunch = { freeformEnabled = it },
+                    onToggleFreeformFallback = { fallbackEnabled = it },
+                    onToggleFreeformPackage = { pkg ->
+                        selectedPackages = if (pkg in selectedPackages) {
+                            selectedPackages - pkg
+                        } else {
+                            selectedPackages + pkg
+                        }
+                    },
+                    onClearFreeformPackages = { selectedPackages = emptySet() },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_category_freeform").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("freeform_launch_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(freeformEnabled)
+
+        composeRule.onNodeWithTag("freeform_select_apps_card").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("freeform_app_selector_screen").assertIsDisplayed()
+
+        // Filter installed apps and select matching package
+        val targetApp = sampleApps[0]
+        composeRule.onNodeWithTag("freeform_selector_search_input").performTextInput("Calc")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("freeform_app_row_${targetApp.packageName}").performClick()
+        composeRule.waitForIdle()
+        assertTrue(targetApp.packageName in selectedPackages)
+
+        // Clear all resets selection cleanly
+        composeRule.onNodeWithTag("freeform_selector_clear_all").performClick()
+        composeRule.waitForIdle()
+        assertTrue(selectedPackages.isEmpty())
+    }
+
+    @Test
+    fun freeformControllerPill_showsQuickActionsAndInvokesFocusNormalDismiss() {
+        var activeApp by mutableStateOf<AppInfo?>(sampleApps[0])
+        var focusedApp: AppInfo? = null
+        var normalizedApp: AppInfo? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        freeformLaunchEnabled = true,
+                        freeformSelectedPackages = setOf(sampleApps[0].packageName),
+                        activeFreeformApp = activeApp,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onFocusFreeformApp = { app ->
+                        focusedApp = app
+                        true
+                    },
+                    onLaunchAppFullscreenNormal = { app ->
+                        normalizedApp = app
+                        true
+                    },
+                    onDismissFreeformController = { activeApp = null },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("freeform_controller_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("freeform_pill_focus").performClick()
+        assertEquals(sampleApps[0], focusedApp)
+
+        composeRule.onNodeWithTag("freeform_pill_normal").performClick()
+        assertEquals(sampleApps[0], normalizedApp)
+
+        composeRule.onNodeWithTag("freeform_pill_dismiss").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("freeform_controller_pill").assertDoesNotExist()
+    }
 }
+
 
 
 

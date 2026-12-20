@@ -12,6 +12,13 @@ data class DockDropOutcome(
     val swappedOutAppKey: String? = null,
 )
 
+data class PageManagementResult(
+    val updatedPlacements: List<HomeItemPlacement>,
+    val updatedDefaultHomePage: Int,
+    val updatedExplicitEmptyPages: Set<Int>,
+    val updatedPageCount: Int,
+)
+
 object LauncherLayoutEngine {
 
     fun findAppByKeyOrPackage(
@@ -122,6 +129,189 @@ object LauncherLayoutEngine {
             val remappedPage = pageRemap[safeOldPage] ?: 0
             if (remappedPage == item.page) item else item.copy(page = remappedPage)
         }
+    }
+
+    fun resolveTotalPageCount(
+        placements: List<HomeItemPlacement>,
+        explicitEmptyPages: Set<Int> = emptySet(),
+    ): Int {
+        val maxOccupied = placements.maxOfOrNull { it.page.coerceAtLeast(0) } ?: 0
+        val maxExplicit = explicitEmptyPages.maxOfOrNull { it.coerceAtLeast(0) } ?: -1
+        return maxOf(1, maxOccupied + 1, maxExplicit + 1)
+    }
+
+    /**
+     * Reorders entire desktop pages in the PageOverviewCarousel.
+     * In APP_DRAWER mode, every item preserves its exact (column, row) on the moved page.
+     * In HOME_ONLY mode, items follow the new page order and re-compact seamlessly without gaps.
+     */
+    fun reorderHomePages(
+        placements: List<HomeItemPlacement>,
+        fromPage: Int,
+        toPage: Int,
+        totalPageCount: Int,
+        defaultHomePage: Int,
+        explicitEmptyPages: Set<Int>,
+        isHomeOnly: Boolean,
+        gridSize: HomeGridSize,
+    ): PageManagementResult {
+        val safeTotal = totalPageCount.coerceAtLeast(1)
+        val safeFrom = fromPage.coerceIn(0, safeTotal - 1)
+        val safeTo = toPage.coerceIn(0, safeTotal - 1)
+        if (safeFrom == safeTo) {
+            return PageManagementResult(
+                updatedPlacements = placements,
+                updatedDefaultHomePage = defaultHomePage.coerceIn(0, safeTotal - 1),
+                updatedExplicitEmptyPages = explicitEmptyPages,
+                updatedPageCount = safeTotal,
+            )
+        }
+
+        val order = (0 until safeTotal).toMutableList()
+        val moved = order.removeAt(safeFrom)
+        order.add(safeTo, moved)
+        val oldToNew = order.withIndex().associate { (newIdx, oldIdx) -> oldIdx to newIdx }
+
+        val remapped = placements.map { item ->
+            val mappedPage = oldToNew[item.page.coerceAtLeast(0)] ?: item.page
+            item.copy(page = mappedPage)
+        }
+
+        val finalPlacements = if (isHomeOnly) {
+            val sorted = remapped.sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
+            compactHomeOnlyPlacements(sorted, gridSize)
+        } else {
+            remapped
+        }
+
+        val updatedDefault = oldToNew[defaultHomePage.coerceIn(0, safeTotal - 1)] ?: 0
+        val updatedEmptyPages = explicitEmptyPages
+            .mapNotNull { oldToNew[it] }
+            .filter { emptyIdx -> finalPlacements.none { it.page == emptyIdx } }
+            .toSet()
+
+        val newCount = resolveTotalPageCount(finalPlacements, updatedEmptyPages)
+        return PageManagementResult(
+            updatedPlacements = finalPlacements,
+            updatedDefaultHomePage = updatedDefault.coerceIn(0, newCount - 1),
+            updatedExplicitEmptyPages = updatedEmptyPages,
+            updatedPageCount = newCount,
+        )
+    }
+
+    /**
+     * Appends one new empty desktop page at the end of the carousel.
+     */
+    fun addEmptyHomePage(
+        placements: List<HomeItemPlacement>,
+        defaultHomePage: Int,
+        explicitEmptyPages: Set<Int>,
+    ): PageManagementResult {
+        val currentTotal = resolveTotalPageCount(placements, explicitEmptyPages)
+        val updatedEmpty = explicitEmptyPages + currentTotal
+        val newTotal = currentTotal + 1
+        return PageManagementResult(
+            updatedPlacements = placements,
+            updatedDefaultHomePage = defaultHomePage.coerceIn(0, newTotal - 1),
+            updatedExplicitEmptyPages = updatedEmpty,
+            updatedPageCount = newTotal,
+        )
+    }
+
+    /**
+     * Deletes an empty page (when more than one page exists) and shifts subsequent pages down by 1.
+     */
+    fun deleteEmptyHomePage(
+        placements: List<HomeItemPlacement>,
+        targetPage: Int,
+        defaultHomePage: Int,
+        explicitEmptyPages: Set<Int>,
+    ): PageManagementResult {
+        val currentTotal = resolveTotalPageCount(placements, explicitEmptyPages)
+        if (currentTotal <= 1 || targetPage !in 0 until currentTotal) {
+            return PageManagementResult(
+                updatedPlacements = placements,
+                updatedDefaultHomePage = defaultHomePage.coerceIn(0, currentTotal - 1),
+                updatedExplicitEmptyPages = explicitEmptyPages,
+                updatedPageCount = currentTotal,
+            )
+        }
+        val isPageEmpty = placements.none { it.page == targetPage }
+        if (!isPageEmpty) {
+            return PageManagementResult(
+                updatedPlacements = placements,
+                updatedDefaultHomePage = defaultHomePage.coerceIn(0, currentTotal - 1),
+                updatedExplicitEmptyPages = explicitEmptyPages,
+                updatedPageCount = currentTotal,
+            )
+        }
+
+        val shiftedPlacements = placements.map { item ->
+            if (item.page > targetPage) item.copy(page = item.page - 1) else item
+        }
+        val shiftedEmpty = explicitEmptyPages
+            .filter { it != targetPage }
+            .map { if (it > targetPage) it - 1 else it }
+            .filter { idx -> shiftedPlacements.none { it.page == idx } }
+            .toSet()
+        val newTotal = maxOf(1, currentTotal - 1)
+        val shiftedDefault = when {
+            defaultHomePage == targetPage -> (targetPage - 1).coerceAtLeast(0)
+            defaultHomePage > targetPage -> defaultHomePage - 1
+            else -> defaultHomePage
+        }.coerceIn(0, newTotal - 1)
+
+        return PageManagementResult(
+            updatedPlacements = shiftedPlacements,
+            updatedDefaultHomePage = shiftedDefault,
+            updatedExplicitEmptyPages = shiftedEmpty,
+            updatedPageCount = resolveTotalPageCount(shiftedPlacements, shiftedEmpty),
+        )
+    }
+
+    /**
+     * Deletes [targetPage] (when more than one page exists), removes any Home shortcuts on that
+     * page, shifts subsequent pages down by 1, and updates [defaultHomePage] safely.
+     */
+    fun deleteHomePage(
+        placements: List<HomeItemPlacement>,
+        targetPage: Int,
+        defaultHomePage: Int,
+        explicitEmptyPages: Set<Int>,
+    ): PageManagementResult {
+        val currentTotal = resolveTotalPageCount(placements, explicitEmptyPages)
+        if (currentTotal <= 1 || targetPage !in 0 until currentTotal) {
+            return PageManagementResult(
+                updatedPlacements = placements,
+                updatedDefaultHomePage = defaultHomePage.coerceIn(0, currentTotal - 1),
+                updatedExplicitEmptyPages = explicitEmptyPages,
+                updatedPageCount = currentTotal,
+            )
+        }
+
+        val shiftedPlacements = placements
+            .filterNot { it.page == targetPage }
+            .map { item ->
+                if (item.page > targetPage) item.copy(page = item.page - 1) else item
+            }
+        val shiftedEmpty = explicitEmptyPages
+            .filter { it != targetPage }
+            .map { if (it > targetPage) it - 1 else it }
+            .filter { idx -> shiftedPlacements.none { it.page == idx } }
+            .toSet()
+        val newTotal = maxOf(1, resolveTotalPageCount(shiftedPlacements, shiftedEmpty))
+        val shiftedDefault = when {
+            defaultHomePage == targetPage -> (targetPage - 1).coerceAtLeast(0)
+            defaultHomePage > targetPage -> defaultHomePage - 1
+            else -> defaultHomePage
+        }.coerceIn(0, newTotal - 1)
+
+        return PageManagementResult(
+            updatedPlacements = shiftedPlacements,
+            updatedDefaultHomePage = shiftedDefault,
+            updatedExplicitEmptyPages = shiftedEmpty,
+            updatedPageCount = newTotal,
+        )
     }
 
     fun compactHomeOnlyPlacements(

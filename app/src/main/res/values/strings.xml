@@ -122,5 +122,64 @@
     <string name="about_version_label">Version %1$s</string>
     <string name="about_description">A clean, fast Material 3 launcher with subtle Pixel-inspired motion and dynamic color.</string>
 
-    <string name="settings_gesture_tip">Tip: long-press any empty space on the home screen to open Settings.</string>
+    <string name="settings_gesture_tip">Tip: long-press empty space on Home to edit pages and access RepixelUI overview.</string>
+
+    <!-- EditGrid & Page Overview Carousel -->
+    <string name="cd_repixel_edit_pill">Open RepixelUI page overview</string>
+    <string name="edit_mode_done">Done</string>
+    <string name="overview_title">Home pages</string>
+    <string name="overview_main_page_badge">Main</string>
+    <string name="overview_empty_page_label">Empty page</string>
+    <string name="overview_add_page_label">New page</string>
+    <string name="overview_add_page_button">Add page</string>
+    <string name="overview_reorder_hint">Hold and drag a page to reorder</string>
+    <string name="cd_set_default_home_page">Set page %1$d as main home screen</string>
+    <string name="cd_is_default_home_page">Page %1$d is your main home screen</string>
+    <string name="cd_delete_empty_page">Delete empty page %1$d</string>
+    <string name="cd_delete_home_page">Delete page %1$d</string>
+    <string name="overview_delete_confirm_title">Delete page %1$d?</string>
+    <string name="overview_delete_confirm_message_populated">Shortcuts on this page will be removed from Home. Your apps stay installed.</string>
+    <string name="overview_delete_confirm_message_empty">This page will be removed from your home screen.</string>
+    <string name="overview_delete_confirm_action">Delete</string>
+    <string name="overview_delete_cancel_action">Cancel</string>
+    <string name="cd_add_home_page">Add new home page</string>
+    <string name="cd_move_page_left">Move page left</string>
+    <string name="cd_move_page_right">Move page right</string>
+    <string name="cd_overview_page_preview">Preview of home page %1$d</string>
+    <string name="cd_overview_settings">Open RepixelUI settings</string>
+
+    <!-- Experimental: Search Invocation Halo -->
+    <string name="settings_section_experimental">Experimental</string>
+    <string name="experimental_badge">Experimental</string>
+    <string name="settings_invocation_halo_title">Search invocation halo</string>
+    <string name="settings_invocation_halo_desc">Emit a subtle light halo wrapping around the search bar pill when invoked.</string>
+    <string name="settings_invocation_halo_style_title">Halo palette</string>
+    <string name="halo_style_monet">Monet tones</string>
+    <string name="halo_style_vibrant">Vibrant gradient</string>
+
+    <!-- Freeform Launch -->
+    <string name="settings_category_freeform_title">Freeform launch</string>
+    <string name="settings_category_freeform_desc">Launch selected apps in floating windows</string>
+    <string name="settings_section_freeform">Freeform windowing</string>
+    <string name="freeform_enable_title">Launch selected apps in freeform</string>
+    <string name="freeform_enable_desc">Off by default. Uses standard launcher intents when disabled.</string>
+    <string name="freeform_select_apps_title">Selected apps</string>
+    <string name="freeform_select_apps_count_zero">No apps selected</string>
+    <string name="freeform_select_apps_count_one">1 app selected</string>
+    <string name="freeform_select_apps_count_many">%1$d apps selected</string>
+    <string name="freeform_fallback_title">Fall back to normal launch</string>
+    <string name="freeform_fallback_desc">Automatically open the app normally if freeform launch is denied or fails.</string>
+    <string name="freeform_compatibility_note">Uses Android native freeform launch options without injecting custom title bars over other apps.</string>
+    <string name="freeform_selector_title">Freeform apps</string>
+    <string name="freeform_selector_search_placeholder">Filter installed apps</string>
+    <string name="freeform_selector_clear_all">Clear all</string>
+    <string name="freeform_selector_empty">No matching apps found.</string>
+    <string name="freeform_fallback_notice">Freeform unavailable; opened %1$s normally.</string>
+    <string name="freeform_pill_focus">Focus</string>
+    <string name="freeform_pill_normal">Normal</string>
+    <string name="freeform_pill_dismiss">Hide</string>
+    <string name="cd_freeform_pill_drag">Drag freeform controller pill</string>
+    <string name="cd_freeform_pill_focus">Focus %1$s freeform window</string>
+    <string name="cd_freeform_pill_normal">Open %1$s in fullscreen</string>
+    <string name="cd_freeform_pill_dismiss">Hide freeform controller pill</string>
 </resources>

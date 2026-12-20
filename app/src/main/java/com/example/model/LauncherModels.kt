@@ -11,6 +11,12 @@ enum class LauncherMode {
     HOME_ONLY,
 }
 
+enum class HomeNavigationState {
+    Home,
+    EditGrid,
+    PageOverviewCarousel,
+}
+
 enum class SearchSpherePosition {
     LEFT,
     RIGHT,
@@ -20,6 +26,11 @@ enum class ThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
+}
+
+enum class InvocationHaloStyle {
+    MONET,
+    VIBRANT_GRADIENT,
 }
 
 enum class HomeGridSize(
@@ -131,4 +142,13 @@ data class LauncherUiState(
     val isDefaultLauncher: Boolean = false,
     val selectedAppForMenu: AppInfo? = null,
     val pagerResetTrigger: Int = 0,
+    val homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
+    val defaultHomePage: Int = 0,
+    val explicitEmptyPages: Set<Int> = emptySet(),
+    val invocationHaloEnabled: Boolean = false,
+    val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
+    val freeformLaunchEnabled: Boolean = false,
+    val freeformFallbackToNormal: Boolean = true,
+    val freeformSelectedPackages: Set<String> = emptySet(),
+    val activeFreeformApp: AppInfo? = null,
 )

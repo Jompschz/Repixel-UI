@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +23,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
@@ -28,6 +36,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -50,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -61,9 +71,14 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
+import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.ui.theme.HaloVibrantAzure
+import com.example.ui.theme.HaloVibrantCyan
+import com.example.ui.theme.HaloVibrantLavender
+import com.example.ui.theme.HaloVibrantPeriwinkle
 import kotlin.math.roundToInt
 
 @Composable
@@ -155,9 +170,13 @@ internal fun IconsAppearanceSettingsContent(
 internal fun DockSearchSettingsContent(
     showDockBackground: Boolean,
     currentSearchSpherePosition: SearchSpherePosition,
+    invocationHaloEnabled: Boolean,
+    invocationHaloStyle: InvocationHaloStyle,
     dockCount: Int,
     onToggleShowDockBackground: (Boolean) -> Unit,
     onSelectSearchSpherePosition: (SearchSpherePosition) -> Unit,
+    onToggleInvocationHalo: (Boolean) -> Unit,
+    onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit,
     onResetDock: () -> Unit,
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_dock))
@@ -177,6 +196,17 @@ internal fun DockSearchSettingsContent(
         onSelectPosition = onSelectSearchSpherePosition,
     )
 
+    Spacer(modifier = Modifier.height(4.dp))
+    SettingsSectionLabel(stringResource(R.string.settings_section_experimental))
+
+    InvocationHaloExperimentalCard(
+        enabled = invocationHaloEnabled,
+        currentStyle = invocationHaloStyle,
+        onToggleEnabled = onToggleInvocationHalo,
+        onSelectStyle = onSelectInvocationHaloStyle,
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -224,10 +254,13 @@ internal fun PixelEdgeSettingsContent(
         title = stringResource(R.string.pixel_edge_enable_title),
         description = stringResource(R.string.pixel_edge_enable_desc),
         icon = Icons.AutoMirrored.Rounded.ViewSidebar,
-        checked = pixelEdgeEnabled,
-        onCheckedChange = onTogglePixelEdge,
+        checked = false,
+        onCheckedChange = {},
         cardTestTag = "pixel_edge_enable_card",
         switchTestTag = "pixel_edge_enable_switch",
+        enabled = false,
+        badgeText = stringResource(R.string.pixel_edge_preview_badge),
+        badgeTestTag = "pixel_edge_enable_coming_soon_badge",
     )
 
     Surface(
@@ -287,6 +320,109 @@ internal fun PixelEdgeSettingsContent(
                 icon = Icons.Rounded.Security,
                 title = stringResource(R.string.pixel_edge_permissions_title),
                 description = stringResource(R.string.pixel_edge_permissions_desc),
+            )
+        }
+    }
+}
+
+@Composable
+internal fun FreeformSettingsContent(
+    freeformLaunchEnabled: Boolean,
+    freeformFallbackToNormal: Boolean,
+    selectedAppsCount: Int,
+    onToggleFreeformLaunch: (Boolean) -> Unit,
+    onToggleFreeformFallback: (Boolean) -> Unit,
+    onOpenAppSelector: () -> Unit,
+) {
+    SettingsSectionLabel(stringResource(R.string.settings_section_freeform))
+
+    SettingsToggleCard(
+        title = stringResource(R.string.freeform_enable_title),
+        description = stringResource(R.string.freeform_enable_desc),
+        icon = Icons.Rounded.PictureInPictureAlt,
+        checked = freeformLaunchEnabled,
+        onCheckedChange = onToggleFreeformLaunch,
+        cardTestTag = "freeform_launch_card",
+        switchTestTag = "freeform_launch_switch",
+    )
+
+    val countDescription = when (selectedAppsCount) {
+        0 -> stringResource(R.string.freeform_select_apps_count_zero)
+        1 -> stringResource(R.string.freeform_select_apps_count_one)
+        else -> stringResource(R.string.freeform_select_apps_count_many, selectedAppsCount)
+    }
+
+    Surface(
+        onClick = onOpenAppSelector,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("freeform_select_apps_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SettingsIconBadge(Icons.Rounded.Apps)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.freeform_select_apps_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = countDescription,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("freeform_selected_count_summary"),
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+
+    SettingsToggleCard(
+        title = stringResource(R.string.freeform_fallback_title),
+        description = stringResource(R.string.freeform_fallback_desc),
+        icon = Icons.Rounded.RestartAlt,
+        checked = freeformFallbackToNormal,
+        onCheckedChange = onToggleFreeformFallback,
+        cardTestTag = "freeform_fallback_card",
+        switchTestTag = "freeform_fallback_switch",
+    )
+
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Text(
+                text = stringResource(R.string.freeform_compatibility_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
@@ -394,9 +530,13 @@ private fun SettingsToggleCard(
     onCheckedChange: (Boolean) -> Unit,
     cardTestTag: String,
     switchTestTag: String,
+    enabled: Boolean = true,
+    badgeText: String? = null,
+    badgeTestTag: String? = null,
 ) {
     Surface(
-        onClick = { onCheckedChange(!checked) },
+        onClick = { if (enabled) onCheckedChange(!checked) },
+        enabled = enabled,
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
@@ -411,13 +551,42 @@ private fun SettingsToggleCard(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SettingsIconBadge(icon)
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(2.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (enabled) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        },
+                    )
+                    if (badgeText != null) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = if (badgeTestTag != null) {
+                                Modifier.testTag(badgeTestTag)
+                            } else {
+                                Modifier
+                            },
+                        ) {
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
@@ -426,7 +595,8 @@ private fun SettingsToggleCard(
             }
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = { if (enabled) onCheckedChange(it) },
+                enabled = enabled,
                 modifier = Modifier.testTag(switchTestTag),
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -434,6 +604,9 @@ private fun SettingsToggleCard(
                     uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                    disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 ),
             )
         }
@@ -775,6 +948,185 @@ private fun SearchSpherePositionSelectorCard(
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InvocationHaloExperimentalCard(
+    enabled: Boolean,
+    currentStyle: InvocationHaloStyle,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectStyle: (InvocationHaloStyle) -> Unit,
+) {
+    val toggleTitle = stringResource(R.string.settings_invocation_halo_title)
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("invocation_halo_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onToggleEnabled(!enabled) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SettingsIconBadge(Icons.Rounded.AutoAwesome)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = toggleTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.testTag("invocation_halo_experimental_badge"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.experimental_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_invocation_halo_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier
+                        .semantics { contentDescription = toggleTitle }
+                        .testTag("invocation_halo_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = enabled,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_invocation_halo_style_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        val options = listOf(
+                            Triple(
+                                InvocationHaloStyle.MONET,
+                                stringResource(R.string.halo_style_monet),
+                                "halo_style_monet_option",
+                            ),
+                            Triple(
+                                InvocationHaloStyle.VIBRANT_GRADIENT,
+                                stringResource(R.string.halo_style_vibrant),
+                                "halo_style_vibrant_option",
+                            ),
+                        )
+                        options.forEach { (style, label, tag) ->
+                            val selected = currentStyle == style
+                            Surface(
+                                onClick = { onSelectStyle(style) },
+                                shape = RoundedCornerShape(22.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag(tag),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(
+                                        space = 8.dp,
+                                        alignment = Alignment.CenterHorizontally,
+                                    ),
+                                ) {
+                                    val swatchBrush = if (style == InvocationHaloStyle.MONET) {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primaryContainer,
+                                                MaterialTheme.colorScheme.secondary,
+                                                MaterialTheme.colorScheme.tertiary,
+                                            )
+                                        )
+                                    } else {
+                                        Brush.linearGradient(
+                                            listOf(
+                                                HaloVibrantAzure,
+                                                HaloVibrantCyan,
+                                                HaloVibrantPeriwinkle,
+                                                HaloVibrantLavender,
+                                            )
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchBrush),
+                                    )
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
