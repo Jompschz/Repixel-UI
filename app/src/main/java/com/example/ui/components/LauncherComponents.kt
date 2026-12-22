@@ -82,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -89,8 +90,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -100,6 +103,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.util.lerp as floatLerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -256,13 +260,99 @@ val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
 val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
 val LocalRootLayoutSize = compositionLocalOf { IntSize.Zero }
 
+internal object FrostedGlassTokens {
+    const val HOME_SURFACE_TINT_ALPHA_LIGHT = 0.60f
+    const val HOME_SURFACE_TINT_ALPHA_DARK = 0.65f
+    const val HOME_SURFACE_FALLBACK_ALPHA_LIGHT = 0.72f
+    const val HOME_SURFACE_FALLBACK_ALPHA_DARK = 0.76f
+
+    const val DRAWER_SEARCH_TINT_ALPHA_LIGHT = 0.80f
+    const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.84f
+    const val DRAWER_SEARCH_FALLBACK_ALPHA = 0.92f
+
+    const val BORDER_TOP_LEFT_ALPHA_LIGHT = 0.28f
+    const val BORDER_BOTTOM_RIGHT_ALPHA_LIGHT = 0.08f
+    const val BORDER_TOP_LEFT_ALPHA_DARK = 0.16f
+    const val BORDER_BOTTOM_RIGHT_ALPHA_DARK = 0.04f
+
+    const val DRAWER_SCRIM_ALPHA_LIGHT = 0.72f
+    const val DRAWER_SCRIM_ALPHA_DARK = 0.78f
+    const val DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT = 0.90f
+    const val DRAWER_FALLBACK_SCRIM_ALPHA_DARK = 0.92f
+
+    fun homeSurfaceTintAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) HOME_SURFACE_TINT_ALPHA_DARK else HOME_SURFACE_TINT_ALPHA_LIGHT
+
+    fun homeSurfaceFallbackAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) HOME_SURFACE_FALLBACK_ALPHA_DARK else HOME_SURFACE_FALLBACK_ALPHA_LIGHT
+
+    fun drawerSearchTintAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) DRAWER_SEARCH_TINT_ALPHA_DARK else DRAWER_SEARCH_TINT_ALPHA_LIGHT
+
+    fun borderAlphas(isDarkTheme: Boolean): Pair<Float, Float> = if (isDarkTheme) {
+        BORDER_TOP_LEFT_ALPHA_DARK to BORDER_BOTTOM_RIGHT_ALPHA_DARK
+    } else {
+        BORDER_TOP_LEFT_ALPHA_LIGHT to BORDER_BOTTOM_RIGHT_ALPHA_LIGHT
+    }
+
+    fun drawerScrimAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) DRAWER_SCRIM_ALPHA_DARK else DRAWER_SCRIM_ALPHA_LIGHT
+
+    fun drawerFallbackScrimAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) DRAWER_FALLBACK_SCRIM_ALPHA_DARK else DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT
+}
+
+internal const val OVERVIEW_MUTED_CHROME_SCALE = 0.85f
+internal const val OVERVIEW_MUTED_CHROME_ALPHA = 0.45f
+
+/**
+ * Animates background launcher chrome (Home Screen Dock & Split Search Bar) into a shrunken,
+ * dimmed, muted/desaturated state while [PageOverviewCarousel] is active so it clearly reads
+ * as inactive background chrome beneath the page manager.
+ */
+@Composable
+fun Modifier.overviewMutedChrome(
+    overviewProgress: Float,
+    extraAlpha: () -> Float = { 1f },
+): Modifier {
+    val p = overviewProgress.coerceIn(0f, 1f)
+    val mutedTint = MaterialTheme.colorScheme.surfaceVariant
+    return this
+        .graphicsLayer {
+            val scale = floatLerp(1f, OVERVIEW_MUTED_CHROME_SCALE, p)
+            val baseAlpha = floatLerp(1f, OVERVIEW_MUTED_CHROME_ALPHA, p)
+            scaleX = scale
+            scaleY = scale
+            alpha = (baseAlpha * extraAlpha().coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            if (p > 0.001f) {
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+        }
+        .drawWithContent {
+            drawContent()
+            if (p > 0.001f) {
+                drawRect(
+                    color = Color.Gray.copy(alpha = 0.85f * p),
+                    blendMode = BlendMode.Saturation,
+                )
+                drawRect(
+                    color = mutedTint.copy(alpha = 0.28f * p),
+                    blendMode = BlendMode.SrcAtop,
+                )
+            }
+        }
+}
+
 @Composable
 fun DrawerProgressiveBlurBackdrop(
     blurredWallpaper: ImageBitmap?,
     drawerProgress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
+    val isDarkTheme = LocalIconBevelDarkTheme.current
     val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
+    val maxBlurScrimAlpha = FrostedGlassTokens.drawerScrimAlpha(isDarkTheme)
+    val maxFallbackScrimAlpha = FrostedGlassTokens.drawerFallbackScrimAlpha(isDarkTheme)
     Box(modifier = modifier.fillMaxSize()) {
         if (blurredWallpaper != null) {
             Image(
@@ -281,7 +371,7 @@ fun DrawerProgressiveBlurBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = (drawerProgress().coerceIn(0f, 1f) * 0.45f).coerceIn(0f, 1f)
+                        alpha = (drawerProgress().coerceIn(0f, 1f) * maxBlurScrimAlpha).coerceIn(0f, 1f)
                     }
                     .background(surfaceTint)
                     .testTag("drawer_blur_tint_overlay"),
@@ -292,7 +382,7 @@ fun DrawerProgressiveBlurBackdrop(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = (drawerProgress().coerceIn(0f, 1f) * 0.88f).coerceIn(0f, 1f)
+                        alpha = (drawerProgress().coerceIn(0f, 1f) * maxFallbackScrimAlpha).coerceIn(0f, 1f)
                     }
                     .background(surfaceTint)
                     .testTag("drawer_fallback_tint_overlay"),
@@ -882,6 +972,7 @@ fun DockBar(
     horizontalIconSpacing: Dp = 16.dp,
     showDockBackground: Boolean = true,
     isDragging: Boolean = false,
+    isInteractionEnabled: Boolean = true,
     draggedSlotIndex: Int? = null,
     highlightedSlotIndex: Int? = null,
     rootCoordinates: (() -> LayoutCoordinates?)? = null,
@@ -903,6 +994,7 @@ fun DockBar(
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val (dockTopLeftBorderAlpha, dockBottomRightBorderAlpha) = FrostedGlassTokens.borderAlphas(isDarkTheme)
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Surface(
@@ -922,10 +1014,10 @@ fun DockBar(
                 boundsInRoot = dockBoundsInRoot,
                 rootSize = rootLayoutSize,
                 tintColor = fallbackTintColor,
-                tintAlphaWhenBlurred = if (isDarkTheme) 0.32f else 0.25f,
-                tintAlphaFallback = 0.32f,
-                topLeftBorderAlpha = 0.16f,
-                bottomRightBorderAlpha = 0.04f,
+                tintAlphaWhenBlurred = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme),
+                tintAlphaFallback = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme),
+                topLeftBorderAlpha = dockTopLeftBorderAlpha,
+                bottomRightBorderAlpha = dockBottomRightBorderAlpha,
             )
             .testTag("dock_container"),
         shape = CircleShape,
@@ -980,7 +1072,9 @@ fun DockBar(
                         Modifier
                     }
 
-                    val slotInteraction = if (app != null && onStartSlotDrag != null) {
+                    val slotInteraction = if (!isInteractionEnabled) {
+                        Modifier
+                    } else if (app != null && onStartSlotDrag != null) {
                         Modifier
                             .pointerInput(app.componentKey, index) {
                                 detectDragGesturesAfterLongPress(
@@ -1080,6 +1174,7 @@ fun UnifiedSearchBar(
     requestSearchFocus: Boolean,
     searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     isDragging: Boolean = false,
+    isInteractionEnabled: Boolean = true,
     drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
     onWebSearchClick: () -> Unit,
@@ -1144,13 +1239,16 @@ fun UnifiedSearchBar(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val barBlurTintAlpha = if (isDrawerOpen) {
-        if (isDarkTheme) 0.62f else 0.58f
+        FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme)
     } else {
-        if (isDarkTheme) 0.32f else 0.25f
+        FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
     }
-    val barFallbackTintAlpha = if (isDrawerOpen) 0.88f else 0.32f
-    val barTopLeftBorderAlpha = if (isDrawerOpen) 0.22f else 0.16f
-    val barBottomRightBorderAlpha = if (isDrawerOpen) 0.07f else 0.04f
+    val barFallbackTintAlpha = if (isDrawerOpen) {
+        FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
+    } else {
+        FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+    }
+    val (barTopLeftBorderAlpha, barBottomRightBorderAlpha) = FrostedGlassTokens.borderAlphas(isDarkTheme)
 
     var sphereBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var pillBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -1185,7 +1283,7 @@ fun UnifiedSearchBar(
                     pressedColor = pressedContainerColor,
                 )
                 .clickable(
-                    enabled = !isDragging,
+                    enabled = !isDragging && isInteractionEnabled,
                     interactionSource = webInteraction,
                     indication = ripple(),
                     role = Role.Button,
@@ -1240,7 +1338,7 @@ fun UnifiedSearchBar(
                         pressedColor = pressedContainerColor,
                     )
                     .clickable(
-                        enabled = !isDragging,
+                        enabled = !isDragging && isInteractionEnabled,
                         interactionSource = pillInteraction,
                         indication = ripple(),
                         role = Role.Button,
@@ -1255,7 +1353,7 @@ fun UnifiedSearchBar(
             ) {
                 Text(
                     text = stringResource(R.string.search_bar_short_placeholder),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                     color = if (isPillPressed) {
                         MaterialTheme.colorScheme.onSecondaryContainer
                     } else {
@@ -1304,8 +1402,8 @@ fun UnifiedSearchBar(
                         if (searchQuery.isEmpty()) {
                             Text(
                                 text = stringResource(R.string.search_bar_short_placeholder),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
                             )
                         }
                         BasicTextField(
@@ -1691,7 +1789,7 @@ fun LandingDragOverlay(
     showLabel: Boolean,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
-    onImpactTouchdown: () -> Unit,
+    onImpactTouchdown: () -> Unit = {},
     onLandingComplete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1742,16 +1840,12 @@ fun LandingDragOverlay(
         }
         val scaleJob = launch {
             scale.animateTo(
-                targetValue = HomeGridDragPhysics.LANDING_SQUASH_SCALE,
-                animationSpec = tween(durationMillis = 80, easing = FastOutLinearInEasing),
-            )
-            currentOnImpactTouchdown()
-            scale.animateTo(
                 targetValue = 1f,
-                animationSpec = HomeGridDragPhysics.LandingSettleSpring,
+                animationSpec = HomeGridDragPhysics.LandingScaleSpring,
             )
         }
         joinAll(moveXJob, moveYJob, tiltJob, labelJob, scaleJob)
+        currentOnImpactTouchdown()
         currentOnLandingComplete()
     }
 
@@ -1809,6 +1903,210 @@ fun LandingDragOverlay(
                 modifier = Modifier
                     .widthIn(max = iconSize + 24.dp)
                     .graphicsLayer { alpha = labelAlpha.value },
+            )
+        }
+    }
+}
+
+/**
+ * Single persistent overlay shared seamlessly across both the active drag gesture (`landingState == null`)
+ * and the post-drop spring landing settle (`landingState != null`). Because this composable stays mounted
+ * under `key(activeDraggingItemId)` across release, its icon, scale, tilt, label alpha, shadow, and pixel
+ * coordinates transition continuously into the destination cell with zero reset or flicker.
+ */
+@Composable
+fun ActiveDragIconOverlay(
+    app: AppInfo,
+    fingerPosition: Offset,
+    horizontalVelocityPxPerSec: Float,
+    landingState: HomeLandingOverlayState?,
+    iconSize: Dp,
+    showLabel: Boolean,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    onImpactTouchdown: () -> Unit = {},
+    onLandingComplete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val iconSizePx = with(density) { iconSize.toPx() }
+    val liftOffsetPx = with(density) { 10.dp.toPx() }
+    val scrimColor = MaterialTheme.colorScheme.scrim
+
+    val liveDragTopLeftX = fingerPosition.x - iconSizePx / 2f
+    val liveDragTopLeftY = fingerPosition.y - iconSizePx / 2f - liftOffsetPx
+    val lastDragTopLeft = remember { mutableStateOf(Offset(liveDragTopLeftX, liveDragTopLeftY)) }
+    if (landingState == null) {
+        lastDragTopLeft.value = Offset(liveDragTopLeftX, liveDragTopLeftY)
+    }
+
+    val posX = remember { Animatable(liveDragTopLeftX) }
+    val posY = remember { Animatable(liveDragTopLeftY) }
+    val scale = remember { Animatable(1f) }
+    val tilt = remember { Animatable(0f) }
+    val labelAlpha = remember { Animatable(1f) }
+    val shadowDp = remember { Animatable(14f) }
+    var landingInitializedFor by remember { mutableStateOf<HomeLandingOverlayState?>(null) }
+
+    val currentOnImpactTouchdown by rememberUpdatedState(onImpactTouchdown)
+    val currentOnLandingComplete by rememberUpdatedState(onLandingComplete)
+
+    // Initial lift-up on drag start
+    LaunchedEffect(Unit) {
+        launch {
+            scale.animateTo(
+                targetValue = HomeGridDragPhysics.DRAG_LIFT_SCALE,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
+        launch {
+            labelAlpha.animateTo(
+                targetValue = HomeGridDragPhysics.DRAG_LABEL_ALPHA,
+                animationSpec = tween(durationMillis = 140),
+            )
+        }
+    }
+
+    // Live velocity-based tilt while dragging
+    val isActivelyDragging = landingState == null
+    LaunchedEffect(horizontalVelocityPxPerSec, isActivelyDragging) {
+        if (isActivelyDragging) {
+            tilt.animateTo(
+                targetValue = HomeGridDragPhysics.computeDragTiltDegrees(horizontalVelocityPxPerSec),
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioNoBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+        }
+    }
+
+    // Seamless transition into spring landing settle when released
+    LaunchedEffect(landingState) {
+        val active = landingState ?: return@LaunchedEffect
+        val startTopLeft = lastDragTopLeft.value
+        val targetX = active.targetPosition.x - iconSizePx / 2f
+        val targetY = active.targetPosition.y - iconSizePx / 2f
+
+        posX.snapTo(startTopLeft.x)
+        posY.snapTo(startTopLeft.y)
+        landingInitializedFor = active
+
+        val moveXJob = launch {
+            posX.animateTo(
+                targetValue = targetX,
+                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
+            )
+        }
+        val moveYJob = launch {
+            posY.animateTo(
+                targetValue = targetY,
+                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
+            )
+        }
+        val tiltJob = launch {
+            tilt.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 100),
+            )
+        }
+        val labelJob = launch {
+            labelAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 120),
+            )
+        }
+        val shadowJob = launch {
+            shadowDp.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 140),
+            )
+        }
+        val scaleJob = launch {
+            scale.animateTo(
+                targetValue = 1f,
+                animationSpec = HomeGridDragPhysics.LandingScaleSpring,
+            )
+        }
+        joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob)
+        currentOnImpactTouchdown()
+        currentOnLandingComplete()
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .zIndex(10f)
+            .offset {
+                val drawX = when {
+                    landingState == null -> liveDragTopLeftX
+                    landingInitializedFor === landingState -> posX.value
+                    else -> lastDragTopLeft.value.x
+                }
+                val drawY = when {
+                    landingState == null -> liveDragTopLeftY
+                    landingInitializedFor === landingState -> posY.value
+                    else -> lastDragTopLeft.value.y
+                }
+                IntOffset(
+                    x = drawX.roundToInt(),
+                    y = drawY.roundToInt(),
+                )
+            }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = tilt.value
+            }
+            .testTag(if (landingState != null) "landing_drag_overlay" else "floating_drag_ghost"),
+    ) {
+        Box(
+            modifier = Modifier
+                .shadow(
+                    elevation = shadowDp.value.dp,
+                    shape = CircleShape,
+                    ambientColor = scrimColor.copy(alpha = 0.22f),
+                    spotColor = scrimColor.copy(alpha = 0.26f),
+                ),
+        ) {
+            AppIconGraphic(
+                app = app,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                size = iconSize,
+            )
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.48f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 3f,
+                    ),
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = iconSize + 24.dp)
+                    .graphicsLayer { alpha = labelAlpha.value }
+                    .testTag(
+                        if (landingState != null) {
+                            "landing_drag_overlay_label"
+                        } else {
+                            "floating_drag_ghost_label"
+                        },
+                    ),
             )
         }
     }

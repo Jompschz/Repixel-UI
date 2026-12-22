@@ -53,9 +53,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
@@ -80,6 +79,9 @@ import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.homeGridItemMotion
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.util.lerp
+import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.resolveDockIconSize
 import com.example.ui.components.resolveDockIconSpacing
 import com.example.ui.components.resolveGridIconSize
@@ -101,6 +103,8 @@ fun HomeOnlyScreen(
     activeDraggingItemId: String? = null,
     dropImpactEvent: HomeDropImpactEvent? = null,
     homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
+    overviewProgress: Float = 0f,
+    isOverviewActive: Boolean = false,
     defaultHomePage: Int = 0,
     explicitEmptyPages: Set<Int> = emptySet(),
     requestedPageJump: Pair<Int, Int>? = null,
@@ -119,6 +123,7 @@ fun HomeOnlyScreen(
     onEnterEditGrid: () -> Unit = {},
     onExitEditGrid: () -> Unit = {},
     onOpenPageOverview: () -> Unit = {},
+    onRegisterResolvedGridIconSize: (Dp) -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -272,6 +277,9 @@ fun HomeOnlyScreen(
                     cellWidth = cellWidth,
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
                 )
+                LaunchedEffect(adaptedIconSize) {
+                    onRegisterResolvedGridIconSize(adaptedIconSize)
+                }
 
                 val itemsByCell = remember(homeOnlyItems) {
                     homeOnlyItems.associateBy {
@@ -280,6 +288,7 @@ fun HomeOnlyScreen(
                 }
                 val highlightedCell = activeDropTarget as? DropTarget.HomeCell
 
+                val clampedOverview = overviewProgress.coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -287,7 +296,15 @@ fun HomeOnlyScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                if (clampedOverview > 0.001f) {
+                                    val gridScale = lerp(1f, 0.90f, clampedOverview)
+                                    scaleX = gridScale
+                                    scaleY = gridScale
+                                    alpha = (1f - clampedOverview * 1.4f).coerceIn(0f, 1f)
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         when {
@@ -528,13 +545,6 @@ fun HomeOnlyScreen(
                                                                 },
                                                                 onDismissContextMenu = onDismissHomeContextMenu,
                                                                 modifier = Modifier
-                                                                    .offset {
-                                                                        IntOffset(
-                                                                            x = targetOffsetXPx.roundToInt(),
-                                                                            y = targetOffsetYPx.roundToInt(),
-                                                                        )
-                                                                    }
-                                                                    .size(width = actualCellWidth, height = actualRowHeight)
                                                                     .homeGridItemMotion(
                                                                         itemId = item.id,
                                                                         page = pageIndex,
@@ -545,6 +555,7 @@ fun HomeOnlyScreen(
                                                                         isHiddenForActiveDrag = isHiddenForActiveDrag,
                                                                         dropImpactEvent = dropImpactEvent,
                                                                     )
+                                                                    .size(width = actualCellWidth, height = actualRowHeight)
                                                                     .testTag("home_cell_${pageIndex}_${col}_$row"),
                                                             )
                                                         }
@@ -590,6 +601,7 @@ fun HomeOnlyScreen(
                         horizontalIconSpacing = dockIconSpacing,
                         showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
+                        isInteractionEnabled = !isOverviewActive,
                         draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
                         highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
                         rootCoordinates = rootCoordinates,
@@ -602,7 +614,8 @@ fun HomeOnlyScreen(
                         modifier = Modifier
                             .padding(horizontal = screenOuterHorizontalPadding)
                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .overviewMutedChrome(overviewProgress = clampedOverview),
                     )
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root

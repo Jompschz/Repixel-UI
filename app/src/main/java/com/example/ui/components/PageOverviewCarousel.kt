@@ -13,7 +13,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,12 +25,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -61,7 +62,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -70,23 +70,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import com.example.R
+import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
@@ -180,10 +186,12 @@ fun RepixelEditPill(
 }
 
 /**
- * Animated Material 3 Expressive home screen carousel manager.
- * Reuses frozen per-page bitmaps via [snapshotCache], supports drag & drop page reordering,
- * default home page selection, deleting pages when more than one exists (with a compact
- * thumb-reachable confirmation dialog), and discrete access to RepixelUI Settings.
+ * Animated Material 3 Expressive home screen carousel manager constrained strictly to the
+ * Home Screen grid zone above the Dock and Split Search Bar.
+ *
+ * Each page card renders a crisp, native scaled Compose grid matching the exact aspect ratio
+ * of the live Home Screen grid (zero bitmap stretching or pixelation), pulling directly from
+ * the existing high-resolution icon cache.
  */
 @Composable
 fun PageOverviewCarousel(
@@ -193,7 +201,7 @@ fun PageOverviewCarousel(
     defaultHomePage: Int,
     gridSize: HomeGridSize,
     showHomeAppLabels: Boolean,
-    snapshotCache: HomePageSnapshotCache,
+    snapshotCache: HomePageSnapshotCache? = null,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     onSelectPage: (Int) -> Unit,
@@ -205,6 +213,9 @@ fun PageOverviewCarousel(
     onDismissToHome: () -> Unit,
     modifier: Modifier = Modifier,
     allowDeletePopulatedPages: Boolean = true,
+    iconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
+    homeGridSizePx: Size? = null,
+    bottomChromeClearanceDp: Dp = 0.dp,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -222,19 +233,12 @@ fun PageOverviewCarousel(
 
     BackHandler(onBack = onDismissToHome)
 
-    // Ensure icons on visible pages are loaded once into the existing icon cache so frozen bitmaps stay sharp
-    var iconWarmupVersion by remember { mutableIntStateOf(0) }
+    // Pre-warm icons into the shared LRU icon cache so every native scaled preview is instant
     LaunchedEffect(items) {
-        var loadedAny = false
         for (item in items) {
             if (getCachedIcon(item.app) == null) {
-                if (loadIcon(item.app) != null) {
-                    loadedAny = true
-                }
+                loadIcon(item.app)
             }
-        }
-        if (loadedAny) {
-            iconWarmupVersion++
         }
     }
 
@@ -260,449 +264,459 @@ fun PageOverviewCarousel(
     val activePageIsEmpty = itemsByPage[activeRealPage].isNullOrEmpty()
     val canDeleteActivePage = safePageCount > 1 && (allowDeletePopulatedPages || activePageIsEmpty)
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.34f))
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.24f))
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .testTag("page_overview_carousel"),
-    ) {
-        Column(
+    // Preserve the exact real Home Screen grid dimensions and aspect ratio so previews never stretch
+    val referenceGridWidthDp: Dp
+    val referenceGridHeightDp: Dp
+    if (homeGridSizePx != null && homeGridSizePx.width > 10f && homeGridSizePx.height > 10f) {
+        referenceGridWidthDp = with(density) { homeGridSizePx.width.toDp() }
+        referenceGridHeightDp = with(density) { homeGridSizePx.height.toDp() }
+    } else {
+        referenceGridWidthDp = 340.dp
+        referenceGridHeightDp = (340f * gridSize.rows.toFloat() / gridSize.columns.toFloat()).dp
+    }
+    val gridAspectRatio = (referenceGridWidthDp.value / referenceGridHeightDp.value)
+        .coerceIn(0.42f, 1.25f)
+
+    val scrimColor = MaterialTheme.colorScheme.scrim
+    val surfaceVeil = MaterialTheme.colorScheme.surfaceContainerLowest
+    val gridZoneScrim = remember(scrimColor, surfaceVeil) {
+        Brush.verticalGradient(
+            0.0f to scrimColor.copy(alpha = 0.28f),
+            0.78f to scrimColor.copy(alpha = 0.18f),
+            1.0f to Color.Transparent,
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        // Strictly constrained to the Home Screen grid zone above the Dock & Split Search Bar
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Top bar with title, page count, and Done pill
-            Row(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.overview_title),
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(R.string.cd_page_indicator, activeRealPage + 1, safePageCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = {
-                        HapticsHelper.playSubtleTick(view, haptic)
-                        onDismissToHome()
+                .then(
+                    if (bottomChromeClearanceDp > 0.dp) {
+                        Modifier.padding(bottom = bottomChromeClearanceDp)
+                    } else {
+                        Modifier.navigationBarsPadding()
                     },
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    modifier = Modifier.testTag("overview_done_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.edit_mode_done),
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Horizontal carousel of rounded frozen-snapshot desktop pages
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val horizontalPeek = (maxWidth * 0.14f).coerceIn(32.dp, 84.dp)
-                val cardWidthPx = with(density) { (maxWidth - horizontalPeek * 2).toPx() }.coerceAtLeast(180f)
-                val reorderThresholdPx = cardWidthPx * 0.42f
-
-                val currentSafePageCount by rememberUpdatedState(safePageCount)
-                val currentOnReorderPages by rememberUpdatedState(onReorderPages)
-
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(horizontal = horizontalPeek),
-                    pageSpacing = 16.dp,
-                    userScrollEnabled = draggingPageIndex == null && pendingDeletePage == null,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("overview_carousel_pager"),
-                ) { slotIndex ->
-                    val pageOffset = ((pagerState.currentPage - slotIndex) + pagerState.currentPageOffsetFraction)
-                        .coerceIn(-1f, 1f)
-                    val absOffset = abs(pageOffset)
-                    val isBeingDragged = draggingPageIndex == slotIndex
-                    val dragScale by animateFloatAsState(
-                        targetValue = if (isBeingDragged) 1.04f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                        label = "overview_card_drag_scale",
-                    )
-                    val carouselScale = lerp(1f, 0.90f, absOffset) * dragScale
-                    val carouselAlpha = lerp(1f, 0.78f, absOffset)
-
-                    val pageItems = itemsByPage[slotIndex].orEmpty()
-                    val isDefault = slotIndex == defaultHomePage
-                    val isEmpty = pageItems.isEmpty()
-                    val canDelete = safePageCount > 1 && (allowDeletePopulatedPages || isEmpty)
-
-                    val surfaceTint = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
-                    val accentColor = MaterialTheme.colorScheme.primary
-                    val labelColor = MaterialTheme.colorScheme.onSurface
-                    val placeholderFill = MaterialTheme.colorScheme.surfaceContainerHighest
-
-                    val iconReadyCount = remember(pageItems, iconWarmupVersion) {
-                        pageItems.count { getCachedIcon(it.app) != null }
-                    }
-                    val cacheKey = remember(
-                        slotIndex,
-                        pageItems,
-                        gridSize,
-                        showHomeAppLabels,
-                        isDefault,
-                        surfaceTint,
-                        accentColor,
-                        labelColor,
-                        iconReadyCount,
-                    ) {
-                        snapshotCache.buildCacheKey(
-                            pageIndex = slotIndex,
-                            items = pageItems,
-                            gridSize = gridSize,
-                            showLabels = showHomeAppLabels,
-                            isDefaultHomePage = isDefault,
-                            surfaceTint = surfaceTint,
-                            accentColor = accentColor,
-                            labelColor = labelColor,
-                            iconReadyCount = iconReadyCount,
-                        )
-                    }
-                    val frozenBitmap = remember(cacheKey) {
-                        snapshotCache.getOrRender(
-                            cacheKey = cacheKey,
-                            items = pageItems,
-                            gridSize = gridSize,
-                            showLabels = showHomeAppLabels,
-                            isDefaultHomePage = isDefault,
-                            surfaceTint = surfaceTint,
-                            accentColor = accentColor,
-                            labelColor = labelColor,
-                            placeholderFill = placeholderFill,
-                            getCachedIcon = getCachedIcon,
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = carouselScale
-                                scaleY = carouselScale
-                                alpha = carouselAlpha
-                                translationX = if (isBeingDragged) dragOffsetXPx else 0f
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        // Card top action strip: Default Home toggle + page badge + Delete page
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            val homeToggleCd = if (isDefault) {
-                                stringResource(R.string.cd_is_default_home_page, slotIndex + 1)
-                            } else {
-                                stringResource(R.string.cd_set_default_home_page, slotIndex + 1)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        HapticsHelper.playClick(view, haptic)
-                                        onSetDefaultHomePage(slotIndex)
-                                    },
-                                    modifier = Modifier.testTag("overview_home_toggle_$slotIndex"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (isDefault) Icons.Rounded.Home else Icons.Outlined.Home,
-                                        contentDescription = homeToggleCd,
-                                        tint = if (isDefault) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-
-                                if (isDefault) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.overview_main_page_badge),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (canDelete) {
-                                IconButton(
-                                    onClick = {
-                                        HapticsHelper.playSubtleTick(view, haptic)
-                                        pendingDeletePage = slotIndex
-                                    },
-                                    modifier = Modifier.testTag("overview_delete_page_$slotIndex"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = stringResource(
-                                            R.string.cd_delete_home_page,
-                                            slotIndex + 1,
-                                        ),
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.width(48.dp))
-                            }
-                        }
-
-                        // Rounded frozen-snapshot page card with tap-to-open & long-press drag reorder
-                        val cardShape = RoundedCornerShape(32.dp)
-                        val borderColor = when {
-                            isBeingDragged -> MaterialTheme.colorScheme.primary
-                            isDefault -> MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)
-                            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
-                        }
-                        val borderWidth = if (isBeingDragged || isDefault) 2.dp else 1.dp
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .clip(cardShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f))
-                                .border(borderWidth, borderColor, cardShape)
-                                .clickable {
-                                    HapticsHelper.playSubtleTick(view, haptic)
-                                    onSelectPage(slotIndex)
-                                }
-                                .pointerInput(slotIndex, safePageCount) {
-                                    if (safePageCount <= 1) return@pointerInput
-                                    var activeDraggedPage = slotIndex
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            activeDraggedPage = slotIndex
-                                            draggingPageIndex = slotIndex
-                                            dragOffsetXPx = 0f
-                                            HapticsHelper.playLongPress(view, haptic)
-                                        },
-                                        onDragEnd = {
-                                            draggingPageIndex = null
-                                            dragOffsetXPx = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggingPageIndex = null
-                                            dragOffsetXPx = 0f
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            dragOffsetXPx += dragAmount.x
-                                            val total = currentSafePageCount
-                                            if (dragOffsetXPx > reorderThresholdPx && activeDraggedPage < total - 1) {
-                                                val nextIdx = activeDraggedPage + 1
-                                                currentOnReorderPages(activeDraggedPage, nextIdx)
-                                                activeDraggedPage = nextIdx
-                                                draggingPageIndex = nextIdx
-                                                dragOffsetXPx = 0f
-                                                HapticsHelper.playSubtleTick(view, haptic)
-                                                scope.launch {
-                                                    pagerState.animateScrollToPage(nextIdx)
-                                                }
-                                            } else if (dragOffsetXPx < -reorderThresholdPx && activeDraggedPage > 0) {
-                                                val prevIdx = activeDraggedPage - 1
-                                                currentOnReorderPages(activeDraggedPage, prevIdx)
-                                                activeDraggedPage = prevIdx
-                                                draggingPageIndex = prevIdx
-                                                dragOffsetXPx = 0f
-                                                HapticsHelper.playSubtleTick(view, haptic)
-                                                scope.launch {
-                                                    pagerState.animateScrollToPage(prevIdx)
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
-                                .testTag("overview_page_card_$slotIndex"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                bitmap = frozenBitmap,
-                                contentDescription = stringResource(
-                                    R.string.cd_overview_page_preview,
-                                    slotIndex + 1,
-                                ),
-                                contentScale = ContentScale.FillBounds,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-
-                            if (isEmpty) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.overview_empty_page_label),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // RepixelUI Settings pill (left-aligned) + page indicator dots (centered) inside the carousel space
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                RepixelEditPill(
-                    visible = true,
-                    onClick = onOpenSettings,
-                    modifier = Modifier.align(Alignment.CenterStart),
                 )
-
-                if (safePageCount > 1) {
-                    ExpressivePageIndicator(
-                        pagerState = pagerState,
-                        pageCount = safePageCount,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .testTag("overview_page_indicator"),
-                    )
-                }
-            }
-
-            // Bottom thumb-reachable action bar (only shown when > 1 page exists: reorder + delete)
-            if (safePageCount > 1) {
+                .background(gridZoneScrim)
+                .statusBarsPadding()
+                .testTag("page_overview_carousel"),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 8.dp, bottom = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // Top bar with title, page count, and Done pill
                 Row(
                     modifier = Modifier
                         .widthIn(max = 600.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    FilledTonalIconButton(
-                        onClick = {
-                            if (activeRealPage > 0) {
-                                val target = activeRealPage - 1
-                                HapticsHelper.playSubtleTick(view, haptic)
-                                onReorderPages(activeRealPage, target)
-                                scope.launch { pagerState.animateScrollToPage(target) }
-                            }
-                        },
-                        enabled = activeRealPage > 0,
-                        modifier = Modifier.testTag("overview_move_left_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_move_page_left),
-                            modifier = Modifier.size(20.dp),
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.overview_title),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.cd_page_indicator, activeRealPage + 1, safePageCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
 
-                    if (canDeleteActivePage) {
-                        Spacer(modifier = Modifier.width(10.dp))
-                        FilledTonalButton(
-                            onClick = {
-                                HapticsHelper.playSubtleTick(view, haptic)
-                                pendingDeletePage = activeRealPage
-                            },
-                            shape = CircleShape,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("overview_delete_active_page_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = stringResource(R.string.overview_delete_confirm_action),
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(10.dp))
-                    FilledTonalIconButton(
+                    FilledTonalButton(
                         onClick = {
-                            if (activeRealPage < safePageCount - 1) {
-                                val target = activeRealPage + 1
-                                HapticsHelper.playSubtleTick(view, haptic)
-                                onReorderPages(activeRealPage, target)
-                                scope.launch { pagerState.animateScrollToPage(target) }
-                            }
+                            HapticsHelper.playSubtleTick(view, haptic)
+                            onDismissToHome()
                         },
-                        enabled = activeRealPage < safePageCount - 1,
-                        modifier = Modifier.testTag("overview_move_right_button"),
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.testTag("overview_done_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = stringResource(R.string.cd_move_page_right),
-                            modifier = Modifier.size(20.dp),
+                        Text(
+                            text = stringResource(R.string.edit_mode_done),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }
                 }
 
-                Text(
-                    text = stringResource(R.string.overview_reorder_hint),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Horizontal carousel of native scaled Compose grid page previews
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val actionStripHeight = 48.dp
+                    val availableCardHeight = (maxHeight - actionStripHeight).coerceAtLeast(64.dp)
+                    val availableCardWidth = (maxWidth - 72.dp).coerceAtLeast(96.dp)
+
+                    val fittedCardWidth: Dp
+                    val fittedCardHeight: Dp
+                    if (availableCardWidth.value / availableCardHeight.value > gridAspectRatio) {
+                        fittedCardHeight = availableCardHeight
+                        fittedCardWidth = (availableCardHeight.value * gridAspectRatio).dp.coerceAtLeast(64.dp)
+                    } else {
+                        fittedCardWidth = availableCardWidth
+                        fittedCardHeight = (availableCardWidth.value / gridAspectRatio).dp.coerceAtLeast(64.dp)
+                    }
+
+                    val pagerSlotWidth = maxOf(fittedCardWidth, 168.dp).coerceAtMost(availableCardWidth)
+                    val horizontalPeek = ((maxWidth - pagerSlotWidth) / 2f)
+                        .coerceIn(24.dp, maxWidth * 0.34f)
+                    val cardWidthPx = with(density) { pagerSlotWidth.toPx() }.coerceAtLeast(160f)
+                    val reorderThresholdPx = cardWidthPx * 0.42f
+                    val previewScale = (fittedCardWidth.value / referenceGridWidthDp.value)
+                        .coerceIn(0.18f, 1.0f)
+
+                    val currentSafePageCount by rememberUpdatedState(safePageCount)
+                    val currentOnReorderPages by rememberUpdatedState(onReorderPages)
+
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = horizontalPeek),
+                        pageSpacing = 14.dp,
+                        userScrollEnabled = draggingPageIndex == null && pendingDeletePage == null,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("overview_carousel_pager"),
+                    ) { slotIndex ->
+                        val pageOffset = ((pagerState.currentPage - slotIndex) + pagerState.currentPageOffsetFraction)
+                            .coerceIn(-1f, 1f)
+                        val absOffset = abs(pageOffset)
+                        val isBeingDragged = draggingPageIndex == slotIndex
+                        val dragScale by animateFloatAsState(
+                            targetValue = if (isBeingDragged) 1.04f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.82f,
+                                stiffness = Spring.StiffnessMedium,
+                            ),
+                            label = "overview_card_drag_scale",
+                        )
+                        val carouselScale = lerp(1f, 0.90f, absOffset) * dragScale
+                        val carouselAlpha = lerp(1f, 0.78f, absOffset)
+
+                        val pageItems = itemsByPage[slotIndex].orEmpty()
+                        val isDefault = slotIndex == defaultHomePage
+                        val isEmpty = pageItems.isEmpty()
+                        val canDelete = safePageCount > 1 && (allowDeletePopulatedPages || isEmpty)
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = carouselScale
+                                    scaleY = carouselScale
+                                    alpha = carouselAlpha
+                                    translationX = if (isBeingDragged) dragOffsetXPx else 0f
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            // Card top action strip: Default Home toggle + page badge + Delete page
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(actionStripHeight),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                val homeToggleCd = if (isDefault) {
+                                    stringResource(R.string.cd_is_default_home_page, slotIndex + 1)
+                                } else {
+                                    stringResource(R.string.cd_set_default_home_page, slotIndex + 1)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            HapticsHelper.playClick(view, haptic)
+                                            onSetDefaultHomePage(slotIndex)
+                                        },
+                                        modifier = Modifier.testTag("overview_home_toggle_$slotIndex"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isDefault) Icons.Rounded.Home else Icons.Outlined.Home,
+                                            contentDescription = homeToggleCd,
+                                            tint = if (isDefault) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+
+                                    if (isDefault) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.overview_main_page_badge),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (canDelete) {
+                                    IconButton(
+                                        onClick = {
+                                            HapticsHelper.playSubtleTick(view, haptic)
+                                            pendingDeletePage = slotIndex
+                                        },
+                                        modifier = Modifier.testTag("overview_delete_page_$slotIndex"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = stringResource(
+                                                R.string.cd_delete_home_page,
+                                                slotIndex + 1,
+                                            ),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                } else {
+                                    Spacer(modifier = Modifier.width(48.dp))
+                                }
+                            }
+
+                            // Rounded exact-aspect-ratio page preview card with native scaled Compose grid
+                            val cardShape = RoundedCornerShape(28.dp)
+                            val borderColor = when {
+                                isBeingDragged -> MaterialTheme.colorScheme.primary
+                                isDefault -> MaterialTheme.colorScheme.primary.copy(alpha = 0.80f)
+                                else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
+                            }
+                            val borderWidth = if (isBeingDragged || isDefault) 2.dp else 1.dp
+                            val previewCardCd = stringResource(
+                                R.string.cd_overview_page_preview,
+                                slotIndex + 1,
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .size(width = fittedCardWidth, height = fittedCardHeight)
+                                    .clip(cardShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.86f))
+                                    .border(borderWidth, borderColor, cardShape)
+                                    .semantics { contentDescription = previewCardCd }
+                                    .clickable {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onSelectPage(slotIndex)
+                                    }
+                                    .pointerInput(slotIndex, safePageCount) {
+                                        if (safePageCount <= 1) return@pointerInput
+                                        var activeDraggedPage = slotIndex
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                activeDraggedPage = slotIndex
+                                                draggingPageIndex = slotIndex
+                                                dragOffsetXPx = 0f
+                                                HapticsHelper.playLongPress(view, haptic)
+                                            },
+                                            onDragEnd = {
+                                                draggingPageIndex = null
+                                                dragOffsetXPx = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingPageIndex = null
+                                                dragOffsetXPx = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffsetXPx += dragAmount.x
+                                                val total = currentSafePageCount
+                                                if (dragOffsetXPx > reorderThresholdPx && activeDraggedPage < total - 1) {
+                                                    val nextIdx = activeDraggedPage + 1
+                                                    currentOnReorderPages(activeDraggedPage, nextIdx)
+                                                    activeDraggedPage = nextIdx
+                                                    draggingPageIndex = nextIdx
+                                                    dragOffsetXPx = 0f
+                                                    HapticsHelper.playSubtleTick(view, haptic)
+                                                    scope.launch {
+                                                        pagerState.animateScrollToPage(nextIdx)
+                                                    }
+                                                } else if (dragOffsetXPx < -reorderThresholdPx && activeDraggedPage > 0) {
+                                                    val prevIdx = activeDraggedPage - 1
+                                                    currentOnReorderPages(activeDraggedPage, prevIdx)
+                                                    activeDraggedPage = prevIdx
+                                                    draggingPageIndex = prevIdx
+                                                    dragOffsetXPx = 0f
+                                                    HapticsHelper.playSubtleTick(view, haptic)
+                                                    scope.launch {
+                                                        pagerState.animateScrollToPage(prevIdx)
+                                                    }
+                                                }
+                                            },
+                                        )
+                                    }
+                                    .testTag("overview_page_card_$slotIndex"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                NativeScaledPagePreviewGrid(
+                                    pageItems = pageItems,
+                                    gridSize = gridSize,
+                                    iconSizeOption = iconSizeOption,
+                                    showHomeAppLabels = showHomeAppLabels,
+                                    referenceWidth = referenceGridWidthDp,
+                                    referenceHeight = referenceGridHeightDp,
+                                    scale = previewScale,
+                                    loadIcon = loadIcon,
+                                    getCachedIcon = getCachedIcon,
+                                    modifier = Modifier.testTag("overview_native_grid_preview_$slotIndex"),
+                                )
+
+                                if (isEmpty) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f),
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.overview_empty_page_label),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // RepixelUI Settings pill (left-aligned) + page indicator dots (centered) inside the grid zone
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RepixelEditPill(
+                        visible = true,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    )
+
+                    if (safePageCount > 1) {
+                        ExpressivePageIndicator(
+                            pagerState = pagerState,
+                            pageCount = safePageCount,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .testTag("overview_page_indicator"),
+                        )
+                    }
+                }
+
+                // Bottom action bar inside the grid zone (only shown when > 1 page exists: reorder + delete)
+                if (safePageCount > 1) {
+                    Row(
+                        modifier = Modifier
+                            .widthIn(max = 600.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (activeRealPage > 0) {
+                                    val target = activeRealPage - 1
+                                    HapticsHelper.playSubtleTick(view, haptic)
+                                    onReorderPages(activeRealPage, target)
+                                    scope.launch { pagerState.animateScrollToPage(target) }
+                                }
+                            },
+                            enabled = activeRealPage > 0,
+                            modifier = Modifier.testTag("overview_move_left_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_move_page_left),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        if (canDeleteActivePage) {
+                            Spacer(modifier = Modifier.width(10.dp))
+                            FilledTonalButton(
+                                onClick = {
+                                    HapticsHelper.playSubtleTick(view, haptic)
+                                    pendingDeletePage = activeRealPage
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.testTag("overview_delete_active_page_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.overview_delete_confirm_action),
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+                        FilledTonalIconButton(
+                            onClick = {
+                                if (activeRealPage < safePageCount - 1) {
+                                    val target = activeRealPage + 1
+                                    HapticsHelper.playSubtleTick(view, haptic)
+                                    onReorderPages(activeRealPage, target)
+                                    scope.launch { pagerState.animateScrollToPage(target) }
+                                }
+                            },
+                            enabled = activeRealPage < safePageCount - 1,
+                            modifier = Modifier.testTag("overview_move_right_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = stringResource(R.string.cd_move_page_right),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = stringResource(R.string.overview_reorder_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
         }
 
@@ -744,6 +758,7 @@ fun PageOverviewCarousel(
             ),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .widthIn(max = 420.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -860,6 +875,124 @@ fun PageOverviewCarousel(
                                     fontWeight = FontWeight.SemiBold,
                                 ),
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight, non-interactive native Compose grid rendered at the exact full-size Home Screen
+ * grid dimensions ([referenceWidth] x [referenceHeight]) and uniformly scaled via GPU
+ * [graphicsLayer] ([scale]) so app icons and labels stay razor-sharp with zero stretching.
+ */
+@Composable
+private fun NativeScaledPagePreviewGrid(
+    pageItems: List<ResolvedHomeItem>,
+    gridSize: HomeGridSize,
+    iconSizeOption: AppIconSizeOption,
+    showHomeAppLabels: Boolean,
+    referenceWidth: Dp,
+    referenceHeight: Dp,
+    scale: Float,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    modifier: Modifier = Modifier,
+) {
+    val rows = gridSize.rows
+    val columns = gridSize.columns
+    val itemsByCell = remember(pageItems) {
+        pageItems.associateBy { it.placement.column to it.placement.row }
+    }
+
+    val columnSpacing = if (columns >= 5) 4.dp else 6.dp
+    val innerHorizontalPadding = 8.dp
+    val innerVerticalPadding = 10.dp
+    val usableWidth = (referenceWidth - innerHorizontalPadding * 2).coerceAtLeast(160.dp)
+    val usableHeight = (referenceHeight - innerVerticalPadding * 2).coerceAtLeast(180.dp)
+    val cellWidth = ((usableWidth - columnSpacing * (columns - 1)) / columns).coerceAtLeast(44.dp)
+    val rowSlotHeight = (usableHeight / rows).coerceAtLeast(48.dp)
+
+    val adaptedVerticalPadding = when {
+        !showHomeAppLabels -> if (rowSlotHeight < 82.dp) 2.dp else 4.dp
+        rows >= 7 -> 0.dp
+        rowSlotHeight < 92.dp -> 1.dp
+        else -> 2.dp
+    }
+    val adaptedLabelSpacing = 2.dp
+    val reservedVerticalSpace = if (showHomeAppLabels) {
+        15.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
+    } else {
+        adaptedVerticalPadding * 2 + 2.dp
+    }
+    val iconSize = resolveGridIconSize(
+        gridSize = gridSize,
+        iconSizeOption = iconSizeOption,
+        cellWidth = cellWidth,
+        maxCellHeight = rowSlotHeight - reservedVerticalSpace,
+    )
+
+    Box(
+        modifier = modifier
+            .requiredSize(width = referenceWidth, height = referenceHeight)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .padding(horizontal = innerHorizontalPadding, vertical = innerVerticalPadding)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            for (row in 0 until rows) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(columnSpacing),
+                ) {
+                    for (col in 0 until columns) {
+                        val item = itemsByCell[col to row]
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (item != null) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = adaptedVerticalPadding),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    AppIconGraphic(
+                                        app = item.app,
+                                        loadIcon = loadIcon,
+                                        getCachedIcon = getCachedIcon,
+                                        size = iconSize,
+                                    )
+                                    if (showHomeAppLabels) {
+                                        Spacer(modifier = Modifier.height(adaptedLabelSpacing))
+                                        Text(
+                                            text = item.app.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 11.sp,
+                                                lineHeight = 13.sp,
+                                                fontWeight = FontWeight.Medium,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

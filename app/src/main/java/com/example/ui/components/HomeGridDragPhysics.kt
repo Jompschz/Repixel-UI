@@ -5,10 +5,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,9 +16,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.data.LauncherLayoutEngine
+import kotlin.math.roundToInt
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.DragState
@@ -60,8 +62,15 @@ object HomeGridDragPhysics {
     )
 
     val LandingPositionSpring = spring<Float>(
-        dampingRatio = 0.78f,
+        dampingRatio = 0.84f,
         stiffness = Spring.StiffnessMedium,
+        visibilityThreshold = 1f,
+    )
+
+    val LandingScaleSpring = spring<Float>(
+        dampingRatio = 0.84f,
+        stiffness = Spring.StiffnessMedium,
+        visibilityThreshold = 0.005f,
     )
 
     val LandingSettleSpring = spring<Float>(
@@ -212,16 +221,19 @@ object HomeGridDragPhysics {
 
         if (existingDragged != null) {
             val occupantTarget: Triple<Int, Int, Int>? = if (occupant != null) {
-                if (existingDragged.placement.page == safePage) {
-                    // Same page: displaced occupant glides directly into the dragged item's vacated cell
+                val isAdjacentSamePage = existingDragged.placement.page == safePage &&
+                    (abs(existingDragged.placement.column - safeCol) +
+                        abs(existingDragged.placement.row - safeRow)) == 1
+                if (isAdjacentSamePage) {
+                    // Adjacent same-page hover: displaced occupant glides directly into the vacated cell
                     Triple(
                         existingDragged.placement.page,
                         existingDragged.placement.column,
                         existingDragged.placement.row,
                     )
                 } else {
-                    // Cross-page hover onto occupied cell: dragged item claims target cell,
-                    // occupant shifts to nearest free cell on target page
+                    // Non-adjacent or cross-page hover onto occupied cell: dragged item claims target cell,
+                    // occupant shifts smoothly to the nearest free cell (with vacated slot available)
                     val occupiedAfterDragClaim = workingItems
                         .asSequence()
                         .filter { it.id != activeDraggingItemId && it.id != occupant.id }
@@ -407,9 +419,9 @@ private class CellPositionTracker(
 )
 
 /**
- * Applies GPU-only (`graphicsLayer`) FLIP spring displacement whenever an item's authoritative
- * grid coordinates change during drag reordering, strict `alpha = 0f` hiding while this item
- * owns the active drag/landing overlay, and radial neighbor drop-impact bounce ripples.
+ * Drives each Home grid icon's position via a direct spring-animated placement offset (zero 1-frame
+ * FLIP snap/flicker), strict `alpha = 0f` hiding while this item owns the active drag/landing
+ * overlay, and radial neighbor drop-impact bounce ripples.
  */
 @Composable
 fun Modifier.homeGridItemMotion(
@@ -424,8 +436,8 @@ fun Modifier.homeGridItemMotion(
 ): Modifier {
     val density = LocalDensity.current
 
-    val flipOffsetX = remember(itemId) { Animatable(0f) }
-    val flipOffsetY = remember(itemId) { Animatable(0f) }
+    val animatedX = remember(itemId) { Animatable(targetOffsetXPx) }
+    val animatedY = remember(itemId) { Animatable(targetOffsetYPx) }
     val tracker = remember(itemId) {
         CellPositionTracker(
             page = page,
@@ -436,15 +448,21 @@ fun Modifier.homeGridItemMotion(
         )
     }
 
-    // Track whether a FLIP spring is actively gliding so moving icons float above static siblings
+    // Track whether a displacement spring is actively gliding so moving icons float above static siblings
     val isGlidingState = remember(itemId) { mutableStateOf(false) }
 
-    LaunchedEffect(itemId, page, column, row) {
+    LaunchedEffect(
+        itemId,
+        page,
+        column,
+        row,
+        targetOffsetXPx,
+        targetOffsetYPx,
+        isHiddenForActiveDrag,
+    ) {
         val prevPage = tracker.page
         val prevCol = tracker.column
         val prevRow = tracker.row
-        val prevX = tracker.offsetXPx
-        val prevY = tracker.offsetYPx
 
         tracker.page = page
         tracker.column = column
@@ -452,41 +470,34 @@ fun Modifier.homeGridItemMotion(
         tracker.offsetXPx = targetOffsetXPx
         tracker.offsetYPx = targetOffsetYPx
 
-        if (!isHiddenForActiveDrag && prevPage == page && (prevCol != column || prevRow != row)) {
-            val deltaX = prevX - targetOffsetXPx
-            val deltaY = prevY - targetOffsetYPx
-            if (abs(deltaX) > 0.5f || abs(deltaY) > 0.5f) {
-                isGlidingState.value = true
-                flipOffsetX.snapTo(flipOffsetX.value + deltaX)
-                flipOffsetY.snapTo(flipOffsetY.value + deltaY)
-                val jobX = launch {
-                    flipOffsetX.animateTo(
-                        targetValue = 0f,
-                        animationSpec = HomeGridDragPhysics.DisplacementSpring,
-                    )
-                }
-                val jobY = launch {
-                    flipOffsetY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = HomeGridDragPhysics.DisplacementSpring,
-                    )
-                }
-                jobX.join()
-                jobY.join()
-                isGlidingState.value = false
-            }
-        } else {
-            flipOffsetX.snapTo(0f)
-            flipOffsetY.snapTo(0f)
-            isGlidingState.value = false
-        }
-    }
+        val cellChangedOnSamePage = prevPage == page && (prevCol != column || prevRow != row)
+        val shouldAnimate = !isHiddenForActiveDrag &&
+            (cellChangedOnSamePage || isGlidingState.value)
 
-    // Keep pixel coordinates fresh on layout resize without triggering a false FLIP slide
-    SideEffect {
-        if (tracker.page == page && tracker.column == column && tracker.row == row) {
-            tracker.offsetXPx = targetOffsetXPx
-            tracker.offsetYPx = targetOffsetYPx
+        if (shouldAnimate &&
+            (abs(animatedX.value - targetOffsetXPx) > 0.5f ||
+                abs(animatedY.value - targetOffsetYPx) > 0.5f)
+        ) {
+            isGlidingState.value = true
+            val jobX = launch {
+                animatedX.animateTo(
+                    targetValue = targetOffsetXPx,
+                    animationSpec = HomeGridDragPhysics.DisplacementSpring,
+                )
+            }
+            val jobY = launch {
+                animatedY.animateTo(
+                    targetValue = targetOffsetYPx,
+                    animationSpec = HomeGridDragPhysics.DisplacementSpring,
+                )
+            }
+            jobX.join()
+            jobY.join()
+            isGlidingState.value = false
+        } else {
+            animatedX.snapTo(targetOffsetXPx)
+            animatedY.snapTo(targetOffsetYPx)
+            isGlidingState.value = false
         }
     }
 
@@ -498,11 +509,22 @@ fun Modifier.homeGridItemMotion(
         val event = dropImpactEvent ?: return@LaunchedEffect
         if (event.page != page) return@LaunchedEffect
 
-        // The dropped icon itself already performs the 1.12f -> 0.94f -> 1.0f landing squash
-        // inside LandingDragOverlay before the atomic handoff, so skip double-scaling it here.
+        // At the exact moment of post-landing atomic handoff, perform the brief touchdown squish
+        // (1.0f -> 0.94f -> 1.0f) on the dropped icon itself so the outward neighbor ripple
+        // visually originates from its impact.
         val isDroppedCell = (column == event.targetColumn && row == event.targetRow) ||
             (event.droppedItemId != null && event.droppedItemId == itemId)
-        if (isDroppedCell) return@LaunchedEffect
+        if (isDroppedCell) {
+            impactScale.animateTo(
+                targetValue = HomeGridDragPhysics.LANDING_SQUASH_SCALE,
+                animationSpec = tween(durationMillis = 65, easing = FastOutSlowInEasing),
+            )
+            impactScale.animateTo(
+                targetValue = 1f,
+                animationSpec = HomeGridDragPhysics.LandingSettleSpring,
+            )
+            return@LaunchedEffect
+        }
 
         val impulse = HomeGridDragPhysics.computeNeighborImpactImpulse(
             cellCol = column,
@@ -552,10 +574,16 @@ fun Modifier.homeGridItemMotion(
 
     return this
         .zIndex(if (isGlidingState.value) 2f else 0f)
+        .offset {
+            IntOffset(
+                x = animatedX.value.roundToInt(),
+                y = animatedY.value.roundToInt(),
+            )
+        }
         .graphicsLayer {
             alpha = if (isHiddenForActiveDrag) 0f else 1f
-            translationX = flipOffsetX.value + rippleX.value
-            translationY = flipOffsetY.value + rippleY.value
+            translationX = rippleX.value
+            translationY = rippleY.value
             scaleX = impactScale.value
             scaleY = impactScale.value
         }

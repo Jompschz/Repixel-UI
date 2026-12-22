@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
@@ -58,6 +59,7 @@ import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
 import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
+import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
@@ -4121,5 +4123,375 @@ class RepixelLauncherTest {
         assertEquals(Triple(0, 0, 0), Triple(item1Final.page, item1Final.column, item1Final.row))
         assertEquals(Triple(0, 2, 0), Triple(item2Final.page, item2Final.column, item2Final.row))
     }
+
+    @Test
+    fun frostedGlassTokens_matchMilkyPixelSurfaceSpecInLightAndDarkModes() {
+        // Home Screen Dock & Split Search Bar surface tint over blurred wallpaper
+        assertEquals(0.60f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = false), 0.0001f)
+        assertEquals(0.65f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = true), 0.0001f)
+
+        // Softened 1.dp diagonal hairline border (top-left -> bottom-right)
+        assertEquals(0.28f to 0.08f, FrostedGlassTokens.borderAlphas(isDarkTheme = false))
+        assertEquals(0.16f to 0.04f, FrostedGlassTokens.borderAlphas(isDarkTheme = true))
+
+        // App Drawer full-screen scrim alpha (scaled by drawerProgress)
+        assertEquals(0.72f, FrostedGlassTokens.drawerScrimAlpha(isDarkTheme = false), 0.0001f)
+        assertEquals(0.78f, FrostedGlassTokens.drawerScrimAlpha(isDarkTheme = true), 0.0001f)
+    }
+
+    @Test
+    fun homeGridHoverPreview_revertsDisplacedIconWhenLeavingCellWithoutDropping() {
+        var homeItems by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[0],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[0].packageName,
+                        componentKey = sampleApps[0].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                        id = "revert-item-0",
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[1],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[1].packageName,
+                        componentKey = sampleApps[1].componentKey,
+                        page = 0,
+                        column = 1,
+                        row = 0,
+                        id = "revert-item-1",
+                    ),
+                ),
+            )
+        )
+        var commitCount = 0
+        var lastCommittedPlacements: List<HomeItemPlacement> = emptyList()
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                        isDrawerOpen = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onCommitHomePlacements = { committedPlacements, _, _ ->
+                        commitCount += 1
+                        lastCommittedPlacements = committedPlacements
+                        homeItems = LauncherLayoutEngine.resolveHomeItems(
+                            placements = committedPlacements,
+                            allApps = sampleApps,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                    },
+                )
+            }
+        }
+
+        val cell0Bounds = composeRule.onNodeWithTag("home_cell_0_0_0").getBoundsInRoot()
+        val cell1Bounds = composeRule.onNodeWithTag("home_cell_0_1_0").getBoundsInRoot()
+        val stepXPx = with(composeRule.density) { (cell1Bounds.left - cell0Bounds.left).toPx() }
+
+        // 1. Long-press revert-item-0 at (0,0) and hover over occupied cell (1,0) where revert-item-1 sits
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            down(center)
+            advanceEventTime(420L)
+            moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
+            moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
+        }
+        composeRule.waitForIdle()
+
+        // While hovering (1,0): revert-item-1 temporarily moves aside to (0,0), nothing saved yet
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+        composeRule.onNode(
+            hasText(sampleApps[1].label) and hasAnyAncestor(hasTestTag("home_cell_0_0_0")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        assertEquals(0, commitCount)
+
+        // 2. Continue dragging WITHOUT releasing onto empty cell (2,0)
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
+            moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
+        }
+        composeRule.waitForIdle()
+
+        // Crucial: leaving (1,0) recalculates preview from originalItems -> revert-item-1 auto-reverts to (1,0)!
+        composeRule.onNode(
+            hasText(sampleApps[1].label) and hasAnyAncestor(hasTestTag("home_cell_0_1_0")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_empty_cell_0_0_0").assertExists()
+        assertEquals(0, commitCount)
+
+        // 3. Release on (2,0) -> final drop commits once with revert-item-0 at (2,0) and revert-item-1 at original (1,0)
+        composeRule.onNodeWithTag("home_cell_0_1_0").performTouchInput {
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(900L)
+        composeRule.waitForIdle()
+
+        assertEquals(1, commitCount)
+        val item0Final = lastCommittedPlacements.first { it.id == "revert-item-0" }
+        val item1Final = lastCommittedPlacements.first { it.id == "revert-item-1" }
+        assertEquals(Triple(0, 2, 0), Triple(item0Final.page, item0Final.column, item0Final.row))
+        assertEquals(Triple(0, 1, 0), Triple(item1Final.page, item1Final.column, item1Final.row))
+    }
+
+    @Test
+    fun pageOverviewCarousel_keepsDockAndSearchBarVisibleMutedAndRendersSharpNativeGridMatchingAspectRatio() {
+        var drawerOpened = false
+        var webSearchOpened = false
+        val homeItems = listOf(
+            ResolvedHomeItem(
+                app = sampleApps[0],
+                placement = HomeItemPlacement(
+                    id = "ov-item-0",
+                    packageName = sampleApps[0].packageName,
+                    componentKey = sampleApps[0].componentKey,
+                    page = 0,
+                    column = 0,
+                    row = 0,
+                ),
+            ),
+            ResolvedHomeItem(
+                app = sampleApps[1],
+                placement = HomeItemPlacement(
+                    id = "ov-item-1",
+                    packageName = sampleApps[1].packageName,
+                    componentKey = sampleApps[1].componentKey,
+                    page = 1,
+                    column = 1,
+                    row = 1,
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                        isDrawerOpen = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { drawerOpened = true },
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSystemWebSearch = {
+                        webSearchOpened = true
+                        true
+                    },
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val liveGridBounds = composeRule.onNodeWithTag("home_drawer_grid_area").getBoundsInRoot()
+        val liveGridAspect = (liveGridBounds.right - liveGridBounds.left).value /
+            (liveGridBounds.bottom - liveGridBounds.top).value
+
+        // Enter PageOverviewCarousel via long-press on empty space
+        val rootNode = composeRule.onNodeWithTag("home_drawer_mode_screen")
+        val rootBounds = rootNode.getBoundsInRoot()
+        val emptyX = with(composeRule.density) { (liveGridBounds.right - rootBounds.left - 16.dp).toPx() }
+        val emptyY = with(composeRule.density) { (liveGridBounds.bottom - rootBounds.top - 16.dp).toPx() }
+        rootNode.performTouchInput {
+            down(Offset(emptyX, emptyY))
+            advanceEventTime(700)
+            up()
+        }
+        composeRule.waitForIdle()
+
+        // Carousel is constrained strictly above Dock & Split Search Bar, which stay visible
+        val carouselBounds = composeRule.onNodeWithTag("page_overview_carousel")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        val dockBounds = composeRule.onNodeWithTag("dock_container")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+        assertTrue(
+            "Expected carousel bottom (${carouselBounds.bottom}) <= dock top (${dockBounds.top})",
+            carouselBounds.bottom.value <= dockBounds.top.value + 1f,
+        )
+
+        // Muted bottom chrome ignores taps while overview is active
+        composeRule.onNodeWithTag("web_search_circle_button").performClick()
+        composeRule.waitForIdle()
+        assertFalse(webSearchOpened)
+        assertFalse(drawerOpened)
+
+        // Native scaled Compose grid preview renders inside card with exact live grid aspect ratio
+        composeRule.onNodeWithTag("overview_native_grid_preview_0", useUnmergedTree = true).assertExists()
+        val cardBounds = composeRule.onNodeWithTag("overview_page_card_0")
+            .assertIsDisplayed()
+            .getBoundsInRoot()
+        val cardAspect = (cardBounds.right - cardBounds.left).value /
+            (cardBounds.bottom - cardBounds.top).value
+        assertTrue(
+            "Expected overview card aspect ($cardAspect) to match live grid aspect ($liveGridAspect)",
+            kotlin.math.abs(cardAspect - liveGridAspect) <= 0.08f,
+        )
+    }
+
+    @Test
+    fun homeGridDropImpact_defersRippleAndCommitUntilLandingOverlayCompletes() {
+        var homeItems by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[0],
+                    placement = HomeItemPlacement(
+                        id = "timing-item-0",
+                        packageName = sampleApps[0].packageName,
+                        componentKey = sampleApps[0].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[1],
+                    placement = HomeItemPlacement(
+                        id = "timing-item-1",
+                        packageName = sampleApps[1].packageName,
+                        componentKey = sampleApps[1].componentKey,
+                        page = 0,
+                        column = 2,
+                        row = 0,
+                    ),
+                ),
+            ),
+        )
+        var commitCount = 0
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                        isDrawerOpen = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onCommitHomePlacements = { committedPlacements, _, _ ->
+                        commitCount += 1
+                        homeItems = LauncherLayoutEngine.resolveHomeItems(
+                            placements = committedPlacements,
+                            allApps = sampleApps,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val cell0Bounds = composeRule.onNodeWithTag("home_cell_0_0_0").getBoundsInRoot()
+        val cell1Bounds = composeRule.onNodeWithTag("home_empty_cell_0_1_0").getBoundsInRoot()
+        val stepXPx = with(composeRule.density) { (cell1Bounds.left - cell0Bounds.left).toPx() }
+
+        // Start drag from (0,0) and move partway toward (1,0) so landing spring has real travel distance
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            down(center)
+            advanceEventTime(420L)
+            moveBy(Offset(stepXPx * 0.72f, 24f), delayMillis = 32L)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+
+        // Pause auto-advance before release so we can inspect mid-flight state
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag("home_drawer_mode_screen").performTouchInput {
+                up()
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+            // Mid-flight (~48ms): overlay is still landing, atomic handoff & impact ripple have NOT fired yet
+            composeRule.mainClock.advanceTimeBy(48L)
+            composeRule.onNodeWithTag("landing_drag_overlay").assertIsDisplayed()
+            assertEquals(0, commitCount)
+
+            // Finish landing spring + touchdown squish + neighbor ripple
+            composeRule.mainClock.advanceTimeBy(900L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("landing_drag_overlay").assertDoesNotExist()
+        assertEquals(1, commitCount)
+    }
 }
+
 

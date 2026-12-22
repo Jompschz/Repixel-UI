@@ -50,9 +50,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.roundToInt
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
@@ -77,6 +76,8 @@ import com.example.ui.components.homeGridItemMotion
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveDockIconSize
+import androidx.compose.ui.util.lerp
+import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.resolveDockIconSpacing
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
@@ -97,6 +98,8 @@ fun HomeWithDrawerScreen(
     activeDraggingItemId: String? = null,
     dropImpactEvent: HomeDropImpactEvent? = null,
     homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
+    overviewProgress: Float = 0f,
+    isOverviewActive: Boolean = false,
     defaultHomePage: Int = 0,
     explicitEmptyPages: Set<Int> = emptySet(),
     requestedPageJump: Pair<Int, Int>? = null,
@@ -118,6 +121,7 @@ fun HomeWithDrawerScreen(
     onEnterEditGrid: () -> Unit = {},
     onExitEditGrid: () -> Unit = {},
     onOpenPageOverview: () -> Unit = {},
+    onRegisterResolvedGridIconSize: (Dp) -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -285,10 +289,23 @@ fun HomeWithDrawerScreen(
                     columnSpacing = columnSpacing,
                 )
 
-                val basePageCount = remember(homeItems, explicitEmptyPages) {
+                val computedBasePageCount = remember(homeItems, explicitEmptyPages) {
                     val maxOccupied = homeItems.maxOfOrNull { it.placement.page } ?: 0
                     val maxExplicit = explicitEmptyPages.maxOfOrNull { it } ?: -1
                     maxOf(1, maxOccupied + 1, maxExplicit + 1)
+                }
+                var minPageCountDuringDrag by remember { mutableIntStateOf(computedBasePageCount) }
+                LaunchedEffect(dragState.isDragging, computedBasePageCount) {
+                    if (!dragState.isDragging) {
+                        minPageCountDuringDrag = computedBasePageCount
+                    } else if (computedBasePageCount > minPageCountDuringDrag) {
+                        minPageCountDuringDrag = computedBasePageCount
+                    }
+                }
+                val basePageCount = if (dragState.isDragging) {
+                    maxOf(computedBasePageCount, minPageCountDuringDrag)
+                } else {
+                    computedBasePageCount
                 }
                 val pageCount = basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
                 val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
@@ -322,6 +339,9 @@ fun HomeWithDrawerScreen(
                     cellWidth = cellWidth,
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
                 )
+                LaunchedEffect(resolvedIconSize) {
+                    onRegisterResolvedGridIconSize(resolvedIconSize)
+                }
 
                 val pagerState = rememberPagerState(
                     initialPage = defaultHomePage.coerceIn(0, (pageCount - 1).coerceAtLeast(0)),
@@ -366,6 +386,7 @@ fun HomeWithDrawerScreen(
                 }
                 val highlightedCell = activeDropTarget as? DropTarget.HomeCell
 
+                val clampedOverview = overviewProgress.coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -373,7 +394,15 @@ fun HomeWithDrawerScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth(),
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                if (clampedOverview > 0.001f) {
+                                    val gridScale = lerp(1f, 0.90f, clampedOverview)
+                                    scaleX = gridScale
+                                    scaleY = gridScale
+                                    alpha = (1f - clampedOverview * 1.4f).coerceIn(0f, 1f)
+                                }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         // Non-clipping bounds anchor aligned with Dock & Search bar for drag-and-drop hit testing
@@ -536,13 +565,6 @@ fun HomeWithDrawerScreen(
                                                     },
                                                     onDismissContextMenu = onDismissHomeContextMenu,
                                                     modifier = Modifier
-                                                        .offset {
-                                                            IntOffset(
-                                                                x = targetOffsetXPx.roundToInt(),
-                                                                y = targetOffsetYPx.roundToInt(),
-                                                            )
-                                                        }
-                                                        .size(width = actualCellWidth, height = actualRowHeight)
                                                         .homeGridItemMotion(
                                                             itemId = item.id,
                                                             page = pageIndex,
@@ -553,6 +575,7 @@ fun HomeWithDrawerScreen(
                                                             isHiddenForActiveDrag = isHiddenForActiveDrag,
                                                             dropImpactEvent = dropImpactEvent,
                                                         )
+                                                        .size(width = actualCellWidth, height = actualRowHeight)
                                                         .testTag("home_cell_${pageIndex}_${col}_$row"),
                                                 )
                                             }
@@ -579,6 +602,9 @@ fun HomeWithDrawerScreen(
                             pageCount = pageCount,
                             modifier = Modifier
                                 .padding(top = 6.dp, bottom = 10.dp)
+                                .graphicsLayer {
+                                    alpha = (1f - clampedOverview * 1.6f).coerceIn(0f, 1f)
+                                }
                                 .testTag("page_indicator"),
                         )
                     } else {
@@ -595,6 +621,7 @@ fun HomeWithDrawerScreen(
                         horizontalIconSpacing = dockIconSpacing,
                         showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
+                        isInteractionEnabled = !isOverviewActive,
                         draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
                         highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
                         rootCoordinates = rootCoordinates,
@@ -608,10 +635,13 @@ fun HomeWithDrawerScreen(
                             .padding(horizontal = screenOuterHorizontalPadding)
                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                             .fillMaxWidth()
-                            .graphicsLayer {
-                                val p = drawerProgress().coerceIn(0f, 1f)
-                                alpha = (1f - p * 2.4f).coerceIn(0f, 1f)
-                            },
+                            .overviewMutedChrome(
+                                overviewProgress = clampedOverview,
+                                extraAlpha = {
+                                    val p = drawerProgress().coerceIn(0f, 1f)
+                                    (1f - p * 2.4f).coerceIn(0f, 1f)
+                                },
+                            ),
                     )
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root
