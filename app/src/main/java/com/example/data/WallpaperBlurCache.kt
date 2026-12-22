@@ -57,6 +57,8 @@ data class WallpaperBlurSnapshot(
     val accessState: WallpaperAccessState = WallpaperAccessState.UNAVAILABLE,
     val hasCustomImage: Boolean = false,
     val customOverrideEnabled: Boolean = false,
+    val hasBlurWallpaper: Boolean = false,
+    val realBlurEnabled: Boolean = false,
 )
 
 /**
@@ -75,6 +77,8 @@ class WallpaperBlurCache(
         val wallpaperId: Int,
         val isLiveWallpaper: Boolean,
         val hasPermission: Boolean,
+        val realBlurEnabled: Boolean,
+        val blurFileModifiedMs: Long,
         val useCustomOverride: Boolean,
         val customFileModifiedMs: Long,
         val targetLongSidePx: Int,
@@ -99,9 +103,15 @@ class WallpaperBlurCache(
             },
             hasCustomImage = customWallpaperFile().exists(),
             customOverrideEnabled = false,
+            hasBlurWallpaper = blurWallpaperFile().let { it.exists() && it.length() > 0L },
+            realBlurEnabled = false,
         )
     )
     val snapshot: StateFlow<WallpaperBlurSnapshot> = _snapshot.asStateFlow()
+
+    fun blurWallpaperFile(): File = File(context.filesDir, BLUR_WALLPAPER_FILENAME)
+
+    fun hasSavedBlurWallpaper(): Boolean = blurWallpaperFile().let { it.exists() && it.length() > 0L }
 
     private fun customWallpaperFile(): File = File(context.filesDir, CUSTOM_WALLPAPER_FILENAME)
 
@@ -114,6 +124,7 @@ class WallpaperBlurCache(
         screenWidthPx: Int = 0,
         screenHeightPx: Int = 0,
         force: Boolean = false,
+        realBlurEnabled: Boolean = _snapshot.value.realBlurEnabled,
     ) = withContext(Dispatchers.Default) {
         mutex.withLock {
             val metrics = context.resources.displayMetrics
@@ -122,6 +133,10 @@ class WallpaperBlurCache(
             val targetLongSide = (max(refW, refH) * DOWNSCALE_FRACTION)
                 .roundToInt()
                 .coerceIn(MIN_BLUR_LONG_SIDE_PX, MAX_BLUR_LONG_SIDE_PX)
+
+            val blurFile = blurWallpaperFile()
+            val hasBlurFile = blurFile.exists() && blurFile.length() > 0L
+            val blurFileModified = if (hasBlurFile) blurFile.lastModified() else 0L
 
             val customFile = customWallpaperFile()
             val hasCustom = customFile.exists() && customFile.length() > 0L
@@ -138,6 +153,8 @@ class WallpaperBlurCache(
                 wallpaperId = wallpaperId,
                 isLiveWallpaper = isLive,
                 hasPermission = hasPermission,
+                realBlurEnabled = realBlurEnabled,
+                blurFileModifiedMs = blurFileModified,
                 useCustomOverride = useCustomOverride,
                 customFileModifiedMs = customModified,
                 targetLongSidePx = targetLongSide,
@@ -148,6 +165,35 @@ class WallpaperBlurCache(
             }
 
             val nextSnapshot = when {
+                realBlurEnabled && hasBlurFile -> {
+                    val decoded = decodeDownscaledFile(blurFile, targetLongSide)
+                    if (decoded != null) {
+                        val blurred = stackBlur(decoded, BLUR_RADIUS)
+                        if (blurred !== decoded) decoded.recycle()
+                        WallpaperBlurSnapshot(
+                            bitmap = blurred.asImageBitmap(),
+                            accessState = WallpaperAccessState.SYSTEM_WALLPAPER,
+                            hasCustomImage = hasCustom,
+                            customOverrideEnabled = useCustomOverride,
+                            hasBlurWallpaper = true,
+                            realBlurEnabled = true,
+                        )
+                    } else {
+                        loadSystemWallpaperSnapshot(
+                            wm = wm,
+                            isLive = isLive,
+                            hasPermission = hasPermission,
+                            refW = refW,
+                            refH = refH,
+                            targetLongSide = targetLongSide,
+                            hasCustom = hasCustom,
+                            customOverrideEnabled = useCustomOverride,
+                            hasBlurWallpaper = false,
+                            realBlurEnabled = true,
+                        )
+                    }
+                }
+
                 useCustomOverride && hasCustom -> {
                     val decoded = decodeDownscaledFile(customFile, targetLongSide)
                     if (decoded != null) {
@@ -158,6 +204,8 @@ class WallpaperBlurCache(
                             accessState = WallpaperAccessState.CUSTOM_OVERRIDE,
                             hasCustomImage = true,
                             customOverrideEnabled = true,
+                            hasBlurWallpaper = hasBlurFile,
+                            realBlurEnabled = realBlurEnabled,
                         )
                     } else {
                         loadSystemWallpaperSnapshot(
@@ -169,6 +217,8 @@ class WallpaperBlurCache(
                             targetLongSide = targetLongSide,
                             hasCustom = false,
                             customOverrideEnabled = useCustomOverride,
+                            hasBlurWallpaper = hasBlurFile,
+                            realBlurEnabled = realBlurEnabled,
                         )
                     }
                 }
@@ -183,6 +233,8 @@ class WallpaperBlurCache(
                         targetLongSide = targetLongSide,
                         hasCustom = hasCustom,
                         customOverrideEnabled = useCustomOverride,
+                        hasBlurWallpaper = hasBlurFile,
+                        realBlurEnabled = realBlurEnabled,
                     )
                 }
             }
@@ -201,6 +253,8 @@ class WallpaperBlurCache(
         targetLongSide: Int,
         hasCustom: Boolean,
         customOverrideEnabled: Boolean,
+        hasBlurWallpaper: Boolean = false,
+        realBlurEnabled: Boolean = false,
     ): WallpaperBlurSnapshot {
         if (isLive) {
             return WallpaperBlurSnapshot(
@@ -208,6 +262,8 @@ class WallpaperBlurCache(
                 accessState = WallpaperAccessState.LIVE_WALLPAPER,
                 hasCustomImage = hasCustom,
                 customOverrideEnabled = customOverrideEnabled,
+                hasBlurWallpaper = hasBlurWallpaper,
+                realBlurEnabled = realBlurEnabled,
             )
         }
 
@@ -228,6 +284,8 @@ class WallpaperBlurCache(
                     accessState = WallpaperAccessState.SYSTEM_WALLPAPER,
                     hasCustomImage = hasCustom,
                     customOverrideEnabled = customOverrideEnabled,
+                    hasBlurWallpaper = hasBlurWallpaper,
+                    realBlurEnabled = realBlurEnabled,
                 )
             }
 
@@ -237,6 +295,8 @@ class WallpaperBlurCache(
                     accessState = WallpaperAccessState.PERMISSION_REQUIRED,
                     hasCustomImage = hasCustom,
                     customOverrideEnabled = customOverrideEnabled,
+                    hasBlurWallpaper = hasBlurWallpaper,
+                    realBlurEnabled = realBlurEnabled,
                 )
             }
 
@@ -246,6 +306,8 @@ class WallpaperBlurCache(
                     accessState = WallpaperAccessState.UNAVAILABLE,
                     hasCustomImage = hasCustom,
                     customOverrideEnabled = customOverrideEnabled,
+                    hasBlurWallpaper = hasBlurWallpaper,
+                    realBlurEnabled = realBlurEnabled,
                 )
             }
         }
@@ -357,45 +419,72 @@ class WallpaperBlurCache(
     }
 
     /**
+     * Copies a clean wallpaper screenshot [uri] into `filesDir/blur_wallpaper.jpg` and immediately
+     * generates/updates the cached blurred bitmap.
+     */
+    suspend fun saveCapturedBlurWallpaperUri(
+        uri: Uri,
+        enableRealBlur: Boolean = true,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val saved = saveUriToInternalFile(
+            uri = uri,
+            targetFile = blurWallpaperFile(),
+            maxLongSidePx = CAPTURED_WALLPAPER_MAX_SIDE_PX,
+        )
+        if (saved) {
+            refreshIfNeeded(realBlurEnabled = enableRealBlur, force = true)
+        }
+        saved
+    }
+
+    /**
      * Copies a downscaled version of a user-selected Photo Picker [uri] into app-internal storage
      * and refreshes the cache (using custom override when [enableOverride] is true).
      */
     suspend fun setCustomWallpaperUri(uri: Uri, enableOverride: Boolean = true): Boolean = withContext(Dispatchers.IO) {
-        val saved = runCatching {
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, boundsOpts)
-            }
-            val srcW = boundsOpts.outWidth
-            val srcH = boundsOpts.outHeight
-            if (srcW <= 0 || srcH <= 0) return@runCatching false
-
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = computeInSampleSize(srcW, srcH, CUSTOM_SAVED_MAX_SIDE_PX)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val rawBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return@runCatching false
-
-            val scaled = downscaleBitmap(rawBitmap, CUSTOM_SAVED_MAX_SIDE_PX)
-            if (scaled !== rawBitmap) rawBitmap.recycle()
-
-            val targetFile = customWallpaperFile()
-            val tempFile = File(context.filesDir, "$CUSTOM_WALLPAPER_FILENAME.tmp")
-            FileOutputStream(tempFile).use { out ->
-                scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
-            }
-            scaled.recycle()
-            if (targetFile.exists()) targetFile.delete()
-            tempFile.renameTo(targetFile)
-        }.getOrDefault(false)
-
+        val saved = saveUriToInternalFile(
+            uri = uri,
+            targetFile = customWallpaperFile(),
+            maxLongSidePx = CUSTOM_SAVED_MAX_SIDE_PX,
+        )
         if (saved) {
             refreshIfNeeded(useCustomOverride = enableOverride, force = true)
         }
         saved
     }
+
+    private fun saveUriToInternalFile(
+        uri: Uri,
+        targetFile: File,
+        maxLongSidePx: Int,
+    ): Boolean = runCatching {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        val srcW = boundsOpts.outWidth
+        val srcH = boundsOpts.outHeight
+        if (srcW <= 0 || srcH <= 0) return@runCatching false
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = computeInSampleSize(srcW, srcH, maxLongSidePx)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val rawBitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return@runCatching false
+
+        val scaled = downscaleBitmap(rawBitmap, maxLongSidePx)
+        if (scaled !== rawBitmap) rawBitmap.recycle()
+
+        val tempFile = File(targetFile.parentFile ?: context.filesDir, "${targetFile.name}.tmp")
+        FileOutputStream(tempFile).use { out ->
+            scaled.compress(Bitmap.CompressFormat.JPEG, 92, out)
+        }
+        scaled.recycle()
+        if (targetFile.exists()) targetFile.delete()
+        tempFile.renameTo(targetFile)
+    }.getOrDefault(false)
 
     /**
      * Removes any user-picked custom fallback wallpaper image and restores system wallpaper reading.
@@ -472,11 +561,13 @@ class WallpaperBlurCache(
 
     companion object {
         private const val TAG = "WallpaperBlurCache"
+        const val BLUR_WALLPAPER_FILENAME = "blur_wallpaper.jpg"
         private const val CUSTOM_WALLPAPER_FILENAME = "custom_blur_wallpaper.jpg"
         private const val DOWNSCALE_FRACTION = 0.15f
         private const val MIN_BLUR_LONG_SIDE_PX = 144
         private const val MAX_BLUR_LONG_SIDE_PX = 320
         private const val CUSTOM_SAVED_MAX_SIDE_PX = 512
+        private const val CAPTURED_WALLPAPER_MAX_SIDE_PX = 1080
         private const val BLUR_RADIUS = 14
 
         fun requiredWallpaperPermission(): String {

@@ -192,4 +192,6 @@ data class LauncherUiState(
     val invocationHaloEnabled: Boolean = false,
     val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
     val nativeDrawerBlurEnabled: Boolean = false,
+    val realBlurEnabled: Boolean = false,
+    val isCapturingBlurWallpaper: Boolean = false,
 )

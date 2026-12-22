@@ -105,6 +105,11 @@
     <string name="settings_native_drawer_blur_desc_active">Uses Android\'s live WindowManager background blur behind the app drawer.</string>
     <string name="settings_native_drawer_blur_desc_disabled_system">Cross-window blur is turned off by the system (e.g. Battery Saver). Using dense Monet tint fallback.</string>
     <string name="settings_native_drawer_blur_desc_unsupported">Requires Android 12 or newer for native cross-window blur.</string>
+    <string name="settings_real_blur_title">Blur</string>
+    <string name="settings_real_blur_desc">Use a clean screenshot of your system wallpaper as the blur source for the dock, search bar, and app drawer.</string>
+    <string name="settings_real_blur_refresh_button">Refresh wallpaper</string>
+    <string name="capture_wallpaper_title">Capture wallpaper</string>
+    <string name="capture_wallpaper_hint">Take a screenshot</string>
 
     <!-- Settings: Dock & Search -->
     <string name="settings_section_dock">Bottom dock</string>

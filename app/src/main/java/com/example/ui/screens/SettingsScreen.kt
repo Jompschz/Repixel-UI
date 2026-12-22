@@ -128,9 +128,21 @@ fun SettingsScreen(
     nativeDrawerBlurEnabled: Boolean = false,
     isCrossWindowBlurSupportedBySystem: Boolean = false,
     onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
+    realBlurEnabled: Boolean = false,
+    hasBlurWallpaperFile: Boolean = false,
+    onToggleRealBlur: (Boolean) -> Unit = {},
+    onStartCaptureBlurWallpaper: () -> Unit = {},
+    onBlurPermissionDenied: () -> Unit = {},
+    currentRouteOverride: SettingsRoute? = null,
+    onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
+    var internalRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
+    val currentRoute = currentRouteOverride ?: internalRoute
+    val setRoute: (SettingsRoute) -> Unit = { next ->
+        internalRoute = next
+        onRouteChange?.invoke(next)
+    }
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
 
@@ -139,7 +151,7 @@ fun SettingsScreen(
         if (currentRoute == SettingsRoute.MAIN) {
             onBack()
         } else {
-            currentRoute = SettingsRoute.MAIN
+            setRoute(SettingsRoute.MAIN)
         }
     }
 
@@ -219,7 +231,7 @@ fun SettingsScreen(
                                 },
                                 onNavigate = { target ->
                                     RepixelHaptics.performSubtleTick(view, haptic)
-                                    currentRoute = target
+                                    setRoute(target)
                                 },
                             )
                         }
@@ -258,6 +270,8 @@ fun SettingsScreen(
                                 customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
                                 nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
                                 isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
+                                realBlurEnabled = realBlurEnabled,
+                                hasBlurWallpaperFile = hasBlurWallpaperFile,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -330,6 +344,17 @@ fun SettingsScreen(
                                         onToggleNativeDrawerBlur(enabled)
                                     }
                                 },
+                                onToggleRealBlur = { enabled ->
+                                    if (realBlurEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleRealBlur(enabled)
+                                    }
+                                },
+                                onStartCaptureBlurWallpaper = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onStartCaptureBlurWallpaper()
+                                },
+                                onBlurPermissionDenied = onBlurPermissionDenied,
                             )
                         }
 

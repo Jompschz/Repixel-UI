@@ -40,6 +40,7 @@ class LauncherViewModel(
     private val wallpaperBlurCache = WallpaperBlurCache(application)
 
     private val customWallpaperOverrideFlow = MutableStateFlow(false)
+    private val realBlurEnabledFlow = MutableStateFlow(false)
 
     val wallpaperBlurState: StateFlow<WallpaperBlurSnapshot> = wallpaperBlurCache.snapshot
 
@@ -49,6 +50,7 @@ class LauncherViewModel(
     private val searchQueryFlow = MutableStateFlow("")
     private val isDrawerOpenFlow = MutableStateFlow(false)
     private val isSettingsOpenFlow = MutableStateFlow(false)
+    private val isCapturingBlurWallpaperFlow = MutableStateFlow(false)
     private val isDefaultLauncherFlow = MutableStateFlow(false)
     private val selectedAppForMenuFlow = MutableStateFlow<AppInfo?>(null)
     private val pagerResetTriggerFlow = MutableStateFlow(0)
@@ -60,6 +62,7 @@ class LauncherViewModel(
     private data class NavigationFlags(
         val isDrawerOpen: Boolean,
         val isSettingsOpen: Boolean,
+        val isCapturingBlurWallpaper: Boolean,
         val isDefaultLauncher: Boolean,
         val selectedAppForMenu: AppInfo?,
         val pagerResetTrigger: Int,
@@ -89,29 +92,33 @@ class LauncherViewModel(
         val invocationHaloEnabled: Boolean,
         val invocationHaloStyle: InvocationHaloStyle,
         val nativeDrawerBlurEnabled: Boolean,
+        val realBlurEnabled: Boolean,
     )
 
     private val navigationFlagsFlow = combine(
         isDrawerOpenFlow,
         isSettingsOpenFlow,
+        isCapturingBlurWallpaperFlow,
         isDefaultLauncherFlow,
-        selectedAppForMenuFlow,
         combine(
+            selectedAppForMenuFlow,
             pagerResetTriggerFlow,
             homeNavigationStateFlow,
             explicitEmptyPagesFlow,
-        ) { pagerReset, navState, emptyPages ->
-            Triple(pagerReset, navState, emptyPages)
+        ) { selectedApp, pagerReset, navState, emptyPages ->
+            listOf(selectedApp, pagerReset, navState, emptyPages)
         },
-    ) { drawerOpen, settingsOpen, defaultLauncher, selectedApp, homeNav ->
+    ) { drawerOpen, settingsOpen, capturingBlur, defaultLauncher, extras ->
+        @Suppress("UNCHECKED_CAST")
         NavigationFlags(
             isDrawerOpen = drawerOpen,
             isSettingsOpen = settingsOpen,
+            isCapturingBlurWallpaper = capturingBlur,
             isDefaultLauncher = defaultLauncher,
-            selectedAppForMenu = selectedApp,
-            pagerResetTrigger = homeNav.first,
-            homeNavigationState = homeNav.second,
-            explicitEmptyPages = homeNav.third,
+            selectedAppForMenu = extras[0] as AppInfo?,
+            pagerResetTrigger = extras[1] as Int,
+            homeNavigationState = extras[2] as HomeNavigationState,
+            explicitEmptyPages = extras[3] as Set<Int>,
         )
     }
 
@@ -123,8 +130,9 @@ class LauncherViewModel(
         combine(
             preferencesRepository.invocationHaloStyle,
             preferencesRepository.nativeDrawerBlurEnabled,
-        ) { haloStyle, nativeDrawerBlur ->
-            haloStyle to nativeDrawerBlur
+            preferencesRepository.realBlurEnabled,
+        ) { haloStyle, nativeDrawerBlur, realBlurEnabled ->
+            Triple(haloStyle, nativeDrawerBlur, realBlurEnabled)
         },
     ) { pixelEdgeEnabled, themeMode, dynamicColorEnabled, haloEnabled, haloAndBlur ->
         listOf(
@@ -134,6 +142,7 @@ class LauncherViewModel(
             haloEnabled,
             haloAndBlur.first,
             haloAndBlur.second,
+            haloAndBlur.third,
         )
     }
 
@@ -221,6 +230,7 @@ class LauncherViewModel(
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
             nativeDrawerBlurEnabled = extra[5] as Boolean,
+            realBlurEnabled = extra[6] as Boolean,
         )
     }
 
@@ -314,6 +324,7 @@ class LauncherViewModel(
             dynamicColorEnabled = prefs.dynamicColorEnabled,
             isDrawerOpen = nav.isDrawerOpen,
             isSettingsOpen = nav.isSettingsOpen,
+            isCapturingBlurWallpaper = nav.isCapturingBlurWallpaper,
             isDefaultLauncher = nav.isDefaultLauncher,
             selectedAppForMenu = nav.selectedAppForMenu,
             pagerResetTrigger = nav.pagerResetTrigger,
@@ -323,6 +334,7 @@ class LauncherViewModel(
             invocationHaloEnabled = prefs.invocationHaloEnabled,
             invocationHaloStyle = prefs.invocationHaloStyle,
             nativeDrawerBlurEnabled = prefs.nativeDrawerBlurEnabled,
+            realBlurEnabled = prefs.realBlurEnabled,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -338,6 +350,17 @@ class LauncherViewModel(
                 customWallpaperOverrideFlow.value = overrideEnabled
                 wallpaperBlurCache.refreshIfNeeded(
                     useCustomOverride = overrideEnabled,
+                    realBlurEnabled = realBlurEnabledFlow.value,
+                    force = true,
+                )
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.realBlurEnabled.collect { enabled ->
+                realBlurEnabledFlow.value = enabled
+                wallpaperBlurCache.refreshIfNeeded(
+                    useCustomOverride = customWallpaperOverrideFlow.value,
+                    realBlurEnabled = enabled,
                     force = true,
                 )
             }
@@ -352,6 +375,7 @@ class LauncherViewModel(
             wallpaperBlurCache.observeWallpaperChanges().collect {
                 wallpaperBlurCache.refreshIfNeeded(
                     useCustomOverride = customWallpaperOverrideFlow.value,
+                    realBlurEnabled = realBlurEnabledFlow.value,
                     force = true,
                 )
             }
@@ -411,6 +435,7 @@ class LauncherViewModel(
                 screenWidthPx = screenWidthPx,
                 screenHeightPx = screenHeightPx,
                 force = force,
+                realBlurEnabled = realBlurEnabledFlow.value,
             )
         }
     }
@@ -419,11 +444,60 @@ class LauncherViewModel(
         refreshWallpaperBlur(force = true)
     }
 
+    fun setRealBlurEnabled(enabled: Boolean) {
+        realBlurEnabledFlow.value = enabled
+        viewModelScope.launch {
+            preferencesRepository.setRealBlurEnabled(enabled)
+            wallpaperBlurCache.refreshIfNeeded(
+                useCustomOverride = customWallpaperOverrideFlow.value,
+                force = true,
+                realBlurEnabled = enabled,
+            )
+        }
+    }
+
+    fun startBlurWallpaperCapture() {
+        selectedAppForMenuFlow.value = null
+        isDrawerOpenFlow.value = false
+        isCapturingBlurWallpaperFlow.value = true
+    }
+
+    fun cancelBlurWallpaperCapture() {
+        isCapturingBlurWallpaperFlow.value = false
+        if (!wallpaperBlurCache.hasSavedBlurWallpaper()) {
+            setRealBlurEnabled(false)
+        }
+    }
+
+    fun onBlurPermissionDenied() {
+        isCapturingBlurWallpaperFlow.value = false
+        if (!wallpaperBlurCache.hasSavedBlurWallpaper()) {
+            setRealBlurEnabled(false)
+        }
+    }
+
+    suspend fun completeBlurWallpaperCapture(screenshotUri: Uri): Boolean {
+        val saved = wallpaperBlurCache.saveCapturedBlurWallpaperUri(
+            uri = screenshotUri,
+            enableRealBlur = true,
+        )
+        if (saved) {
+            realBlurEnabledFlow.value = true
+            preferencesRepository.setRealBlurEnabled(true)
+            isCapturingBlurWallpaperFlow.value = false
+        }
+        return saved
+    }
+
     fun setCustomWallpaperBlurOverride(enabled: Boolean) {
         customWallpaperOverrideFlow.value = enabled
         viewModelScope.launch {
             preferencesRepository.setCustomWallpaperBlurOverride(enabled)
-            wallpaperBlurCache.refreshIfNeeded(useCustomOverride = enabled, force = true)
+            wallpaperBlurCache.refreshIfNeeded(
+                useCustomOverride = enabled,
+                force = true,
+                realBlurEnabled = realBlurEnabledFlow.value,
+            )
         }
     }
 
@@ -900,6 +974,9 @@ class LauncherViewModel(
     }
 
     fun onHomePressed() {
+        if (isCapturingBlurWallpaperFlow.value) {
+            cancelBlurWallpaperCapture()
+        }
         selectedAppForMenuFlow.value = null
         isSettingsOpenFlow.value = false
         isDrawerOpenFlow.value = false

@@ -74,6 +74,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
@@ -150,9 +151,11 @@ import com.example.ui.components.rememberInvocationHaloController
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.screens.AppDrawerOverlay
+import com.example.ui.screens.CaptureWallpaperScreen
 import com.example.ui.screens.DrawerSpringSpec
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
+import com.example.ui.screens.SettingsRoute
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.HapticsHelper
@@ -233,11 +236,17 @@ class MainActivity : ComponentActivity() {
                     wallpaperAccessState = wallpaperBlurState.accessState,
                     hasCustomBlurWallpaper = wallpaperBlurState.hasCustomImage,
                     customWallpaperOverrideEnabled = wallpaperBlurState.customOverrideEnabled,
+                    hasBlurWallpaperFile = wallpaperBlurState.hasBlurWallpaper,
                     onWallpaperPermissionGranted = viewModel::onWallpaperPermissionGranted,
                     onToggleCustomWallpaperOverride = viewModel::setCustomWallpaperBlurOverride,
                     onPickCustomBlurWallpaper = viewModel::setCustomBlurWallpaper,
                     onClearCustomBlurWallpaper = viewModel::clearCustomBlurWallpaper,
                     onToggleNativeDrawerBlur = viewModel::setNativeDrawerBlurEnabled,
+                    onToggleRealBlur = viewModel::setRealBlurEnabled,
+                    onStartCaptureBlurWallpaper = viewModel::startBlurWallpaperCapture,
+                    onBlurPermissionDenied = viewModel::onBlurPermissionDenied,
+                    onCompleteCaptureBlurWallpaper = viewModel::completeBlurWallpaperCapture,
+                    onCancelCaptureBlurWallpaper = viewModel::cancelBlurWallpaperCapture,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -402,11 +411,17 @@ fun RepixelLauncherRoot(
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasCustomBlurWallpaper: Boolean = false,
     customWallpaperOverrideEnabled: Boolean = false,
+    hasBlurWallpaperFile: Boolean = false,
     onWallpaperPermissionGranted: () -> Unit = {},
     onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
     onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
+    onToggleRealBlur: (Boolean) -> Unit = {},
+    onStartCaptureBlurWallpaper: () -> Unit = {},
+    onBlurPermissionDenied: () -> Unit = {},
+    onCompleteCaptureBlurWallpaper: suspend (Uri) -> Boolean = { false },
+    onCancelCaptureBlurWallpaper: () -> Unit = {},
     isCrossWindowBlurEnabledOverride: Boolean? = null,
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
@@ -551,9 +566,11 @@ fun RepixelLauncherRoot(
         uiState.nativeDrawerBlurEnabled,
         systemCrossWindowBlurEnabled,
         uiState.isSettingsOpen,
+        uiState.isCapturingBlurWallpaper,
         uiState.launcherMode,
     ) {
         val isDrawerContextActive = !uiState.isSettingsOpen &&
+            !uiState.isCapturingBlurWallpaper &&
             uiState.launcherMode == LauncherMode.APP_DRAWER
         var lastAppliedRadius = -1
         snapshotFlow {
@@ -683,6 +700,7 @@ fun RepixelLauncherRoot(
     }
 
     val isOverviewVisible = !uiState.isSettingsOpen &&
+        !uiState.isCapturingBlurWallpaper &&
         !uiState.isDrawerOpen &&
         localNavState == HomeNavigationState.PageOverviewCarousel
     val overviewProgress by animateFloatAsState(
@@ -1158,67 +1176,103 @@ fun RepixelLauncherRoot(
     ) {
         val rootHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
 
+        var activeSettingsRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
+        LaunchedEffect(uiState.isSettingsOpen, uiState.isCapturingBlurWallpaper) {
+            if (!uiState.isSettingsOpen && !uiState.isCapturingBlurWallpaper) {
+                activeSettingsRoute = SettingsRoute.MAIN
+            }
+        }
+
+        val activeRootLayer = when {
+            uiState.isCapturingBlurWallpaper -> 2
+            uiState.isSettingsOpen -> 1
+            else -> 0
+        }
         AnimatedContent(
-            targetState = uiState.isSettingsOpen to uiState.launcherMode,
+            targetState = activeRootLayer,
             transitionSpec = {
-                (fadeIn(animationSpec = tween(220)) + scaleIn(
-                    initialScale = 0.96f,
-                    animationSpec = tween(220),
-                )) togetherWith fadeOut(animationSpec = tween(160))
+                if (targetState == 2 || initialState == 2) {
+                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(150))
+                } else {
+                    (fadeIn(animationSpec = tween(220)) + scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = tween(220),
+                    )) togetherWith fadeOut(animationSpec = tween(160))
+                }
             },
             label = "launcher_root_transition",
-        ) { (settingsOpen, mode) ->
-            if (settingsOpen) {
-                SettingsScreen(
-                    currentMode = mode,
-                    currentGridSize = uiState.homeGridSize,
-                    currentIconSizeOption = uiState.appIconSizeOption,
-                    showHomeAppLabels = uiState.showHomeAppLabels,
-                    showDrawerAppLabels = uiState.showDrawerAppLabels,
-                    showDockBackground = uiState.showDockBackground,
-                    currentSearchSpherePosition = uiState.searchSpherePosition,
-                    hapticsEnabled = uiState.hapticsEnabled,
-                    pixelEdgeEnabled = uiState.pixelEdgeEnabled,
-                    currentThemeMode = uiState.themeMode,
-                    dynamicColorEnabled = uiState.dynamicColorEnabled,
-                    isDefaultLauncher = uiState.isDefaultLauncher,
-                    dockCount = effectiveDockSlots.count { it != null },
-                    onSelectMode = onSelectMode,
-                    onSelectGridSize = onSelectGridSize,
-                    onSelectIconSize = onSelectIconSize,
-                    onToggleShowHomeLabels = onToggleShowHomeLabels,
-                    onToggleShowDrawerLabels = onToggleShowDrawerLabels,
-                    onToggleShowDockBackground = onToggleShowDockBackground,
-                    onSelectSearchSpherePosition = onSelectSearchSpherePosition,
-                    onToggleHaptics = onToggleHaptics,
-                    onTogglePixelEdge = onTogglePixelEdge,
-                    onSelectThemeMode = onSelectThemeMode,
-                    onToggleDynamicColor = onToggleDynamicColor,
-                    onOpenDefaultLauncherSettings = { onOpenDefaultLauncherSettings() },
-                    onResetDock = onResetDock,
-                    onBack = onCloseSettings,
-                    invocationHaloEnabled = uiState.invocationHaloEnabled,
-                    invocationHaloStyle = uiState.invocationHaloStyle,
-                    onToggleInvocationHalo = onToggleInvocationHalo,
-                    onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
-                    enhancedIconsEnabled = uiState.enhancedIconsEnabled,
-                    onToggleEnhancedIcons = onToggleEnhancedIcons,
-                    iconBevelStrength = uiState.iconBevelStrength,
-                    onSelectBevelStrength = onSelectBevelStrength,
-                    iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
-                    onToggleBevelSoftGlow = onToggleBevelSoftGlow,
-                    wallpaperAccessState = wallpaperAccessState,
-                    hasCustomBlurWallpaper = hasCustomBlurWallpaper,
-                    customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
-                    nativeDrawerBlurEnabled = uiState.nativeDrawerBlurEnabled,
-                    isCrossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
-                    onWallpaperPermissionGranted = onWallpaperPermissionGranted,
-                    onToggleCustomWallpaperOverride = onToggleCustomWallpaperOverride,
-                    onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
-                    onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
-                    onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
-                )
-            } else {
+        ) { rootLayer ->
+            when (rootLayer) {
+                2 -> {
+                    CaptureWallpaperScreen(
+                        onScreenshotCaptured = onCompleteCaptureBlurWallpaper,
+                        onCancel = onCancelCaptureBlurWallpaper,
+                    )
+                }
+
+                1 -> {
+                    SettingsScreen(
+                        currentMode = uiState.launcherMode,
+                        currentGridSize = uiState.homeGridSize,
+                        currentIconSizeOption = uiState.appIconSizeOption,
+                        showHomeAppLabels = uiState.showHomeAppLabels,
+                        showDrawerAppLabels = uiState.showDrawerAppLabels,
+                        showDockBackground = uiState.showDockBackground,
+                        currentSearchSpherePosition = uiState.searchSpherePosition,
+                        hapticsEnabled = uiState.hapticsEnabled,
+                        pixelEdgeEnabled = uiState.pixelEdgeEnabled,
+                        currentThemeMode = uiState.themeMode,
+                        dynamicColorEnabled = uiState.dynamicColorEnabled,
+                        isDefaultLauncher = uiState.isDefaultLauncher,
+                        dockCount = effectiveDockSlots.count { it != null },
+                        onSelectMode = onSelectMode,
+                        onSelectGridSize = onSelectGridSize,
+                        onSelectIconSize = onSelectIconSize,
+                        onToggleShowHomeLabels = onToggleShowHomeLabels,
+                        onToggleShowDrawerLabels = onToggleShowDrawerLabels,
+                        onToggleShowDockBackground = onToggleShowDockBackground,
+                        onSelectSearchSpherePosition = onSelectSearchSpherePosition,
+                        onToggleHaptics = onToggleHaptics,
+                        onTogglePixelEdge = onTogglePixelEdge,
+                        onSelectThemeMode = onSelectThemeMode,
+                        onToggleDynamicColor = onToggleDynamicColor,
+                        onOpenDefaultLauncherSettings = { onOpenDefaultLauncherSettings() },
+                        onResetDock = onResetDock,
+                        onBack = {
+                            activeSettingsRoute = SettingsRoute.MAIN
+                            onCloseSettings()
+                        },
+                        invocationHaloEnabled = uiState.invocationHaloEnabled,
+                        invocationHaloStyle = uiState.invocationHaloStyle,
+                        onToggleInvocationHalo = onToggleInvocationHalo,
+                        onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
+                        enhancedIconsEnabled = uiState.enhancedIconsEnabled,
+                        onToggleEnhancedIcons = onToggleEnhancedIcons,
+                        iconBevelStrength = uiState.iconBevelStrength,
+                        onSelectBevelStrength = onSelectBevelStrength,
+                        iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
+                        onToggleBevelSoftGlow = onToggleBevelSoftGlow,
+                        wallpaperAccessState = wallpaperAccessState,
+                        hasCustomBlurWallpaper = hasCustomBlurWallpaper,
+                        customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
+                        nativeDrawerBlurEnabled = uiState.nativeDrawerBlurEnabled,
+                        isCrossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
+                        onWallpaperPermissionGranted = onWallpaperPermissionGranted,
+                        onToggleCustomWallpaperOverride = onToggleCustomWallpaperOverride,
+                        onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
+                        onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
+                        onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
+                        realBlurEnabled = uiState.realBlurEnabled,
+                        hasBlurWallpaperFile = hasBlurWallpaperFile,
+                        onToggleRealBlur = onToggleRealBlur,
+                        onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
+                        onBlurPermissionDenied = onBlurPermissionDenied,
+                        currentRouteOverride = activeSettingsRoute,
+                        onRouteChange = { activeSettingsRoute = it },
+                    )
+                }
+
+                else -> {
                 val clampedOverview = overviewProgress.coerceIn(0f, 1f)
 
                 val activeOverride = previewItems ?: committedOverrideItems
@@ -1233,7 +1287,7 @@ fun RepixelLauncherRoot(
                     effectiveHomeOnlyItems
                 }
 
-                when (mode) {
+                when (uiState.launcherMode) {
                     LauncherMode.APP_DRAWER -> {
                         HomeWithDrawerScreen(
                             homeItems = displayedHomeItems,
@@ -1484,12 +1538,14 @@ fun RepixelLauncherRoot(
                     }
                 }
             }
+            }
         }
 
         val isDrawerProgressVisible by remember {
             derivedStateOf { drawerProgress.value > 0.001f }
         }
         val showDrawerOverlay = !uiState.isSettingsOpen &&
+            !uiState.isCapturingBlurWallpaper &&
             uiState.launcherMode == LauncherMode.APP_DRAWER &&
             (uiState.isDrawerOpen || isDrawerProgressVisible)
 
@@ -1549,7 +1605,7 @@ fun RepixelLauncherRoot(
             )
         }
 
-        val showUnifiedSearchBar = !uiState.isSettingsOpen
+        val showUnifiedSearchBar = !uiState.isSettingsOpen && !uiState.isCapturingBlurWallpaper
         val horizontalBarPad = resolveLauncherOuterHorizontalPadding(uiState.homeGridSize)
 
         if (showUnifiedSearchBar &&
@@ -1904,7 +1960,7 @@ fun RepixelLauncherRoot(
         }
 
         val selectedApp = uiState.selectedAppForMenu
-        if (selectedApp != null) {
+        if (selectedApp != null && !uiState.isCapturingBlurWallpaper) {
             val isPinned = effectiveDockSlots.any { it?.componentKey == selectedApp.componentKey }
             AppActionsSheet(
                 app = selectedApp,
@@ -1927,7 +1983,7 @@ fun RepixelLauncherRoot(
             )
         }
 
-        if (uiState.invocationHaloEnabled && invocationHaloController.isVisible) {
+        if (uiState.invocationHaloEnabled && invocationHaloController.isVisible && !uiState.isCapturingBlurWallpaper) {
             InvocationHaloOverlay(
                 controller = invocationHaloController,
                 style = uiState.invocationHaloStyle,

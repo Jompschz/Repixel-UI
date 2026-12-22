@@ -53,6 +53,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val INVOCATION_HALO_STYLE = stringPreferencesKey("invocation_halo_style")
         val CUSTOM_WALLPAPER_BLUR_OVERRIDE = booleanPreferencesKey("custom_wallpaper_blur_override")
         val NATIVE_DRAWER_BLUR_ENABLED = booleanPreferencesKey("native_drawer_blur_enabled")
+        val REAL_BLUR_ENABLED = booleanPreferencesKey("real_blur_enabled")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -166,6 +167,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val nativeDrawerBlurEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] ?: false
+    }
+
+    val realBlurEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.REAL_BLUR_ENABLED] ?: false
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -310,6 +315,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setNativeDrawerBlurEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setRealBlurEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.REAL_BLUR_ENABLED] = enabled
         }
     }
 

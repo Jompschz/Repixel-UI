@@ -5,19 +5,25 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +46,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -71,6 +78,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
@@ -98,23 +106,40 @@ internal fun LayoutSettingsContent(
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_home_mode))
 
-    LauncherModeCard(
-        title = stringResource(R.string.mode_app_drawer_title),
-        description = stringResource(R.string.mode_app_drawer_desc),
-        icon = Icons.Rounded.Apps,
-        selected = currentMode == LauncherMode.APP_DRAWER,
-        onClick = { onSelectMode(LauncherMode.APP_DRAWER) },
-        testTag = "mode_app_drawer_card",
-    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LauncherModeCard(
+                title = stringResource(R.string.mode_app_drawer_title),
+                icon = Icons.Rounded.Apps,
+                selected = currentMode == LauncherMode.APP_DRAWER,
+                onClick = { onSelectMode(LauncherMode.APP_DRAWER) },
+                testTag = "mode_app_drawer_card",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            )
 
-    LauncherModeCard(
-        title = stringResource(R.string.mode_home_only_title),
-        description = stringResource(R.string.mode_home_only_desc),
-        icon = Icons.Rounded.ViewCarousel,
-        selected = currentMode == LauncherMode.HOME_ONLY,
-        onClick = { onSelectMode(LauncherMode.HOME_ONLY) },
-        testTag = "mode_home_only_card",
-    )
+            LauncherModeCard(
+                title = stringResource(R.string.mode_home_only_title),
+                icon = Icons.Rounded.ViewCarousel,
+                selected = currentMode == LauncherMode.HOME_ONLY,
+                onClick = { onSelectMode(LauncherMode.HOME_ONLY) },
+                testTag = "mode_home_only_card",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        LauncherModeDescriptionCard(currentMode = currentMode)
+    }
 
     Spacer(modifier = Modifier.height(4.dp))
     SettingsSectionLabel(stringResource(R.string.settings_section_grid))
@@ -140,6 +165,8 @@ internal fun IconsAppearanceSettingsContent(
     customWallpaperOverrideEnabled: Boolean = false,
     nativeDrawerBlurEnabled: Boolean = false,
     isCrossWindowBlurSupportedBySystem: Boolean = false,
+    realBlurEnabled: Boolean = false,
+    hasBlurWallpaperFile: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
@@ -153,6 +180,9 @@ internal fun IconsAppearanceSettingsContent(
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
     onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
+    onToggleRealBlur: (Boolean) -> Unit = {},
+    onStartCaptureBlurWallpaper: () -> Unit = {},
+    onBlurPermissionDenied: () -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -216,11 +246,16 @@ internal fun IconsAppearanceSettingsContent(
         customOverrideEnabled = customWallpaperOverrideEnabled,
         nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
         isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
+        realBlurEnabled = realBlurEnabled,
+        hasBlurWallpaperFile = hasBlurWallpaperFile,
         onPermissionGranted = onWallpaperPermissionGranted,
         onToggleCustomOverride = onToggleCustomWallpaperOverride,
         onPickImage = onPickCustomBlurWallpaper,
         onClearCustomImage = onClearCustomBlurWallpaper,
         onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
+        onToggleRealBlur = onToggleRealBlur,
+        onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
+        onBlurPermissionDenied = onBlurPermissionDenied,
     )
 }
 
@@ -231,13 +266,29 @@ private fun WallpaperBlurFallbackCard(
     customOverrideEnabled: Boolean,
     nativeDrawerBlurEnabled: Boolean,
     isCrossWindowBlurSupportedBySystem: Boolean,
+    realBlurEnabled: Boolean = false,
+    hasBlurWallpaperFile: Boolean = false,
     onPermissionGranted: () -> Unit,
     onToggleCustomOverride: (Boolean) -> Unit,
     onPickImage: (Uri) -> Unit,
     onClearCustomImage: () -> Unit,
     onToggleNativeDrawerBlur: (Boolean) -> Unit,
+    onToggleRealBlur: (Boolean) -> Unit = {},
+    onStartCaptureBlurWallpaper: () -> Unit = {},
+    onBlurPermissionDenied: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val capturePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                onPermissionGranted()
+                onStartCaptureBlurWallpaper()
+            } else {
+                onBlurPermissionDenied()
+            }
+        },
+    )
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
         onResult = { granted ->
@@ -300,6 +351,89 @@ private fun WallpaperBlurFallbackCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            val launchCaptureFlow = {
+                if (WallpaperBlurCache.hasWallpaperReadPermission(context)) {
+                    onStartCaptureBlurWallpaper()
+                } else {
+                    capturePermissionLauncher.launch(WallpaperBlurCache.requiredWallpaperPermission())
+                }
+            }
+            val handleRealBlurToggle: (Boolean) -> Unit = { enabled ->
+                if (enabled) {
+                    onToggleRealBlur(true)
+                    val fileReady = hasBlurWallpaperFile ||
+                        WallpaperBlurCache(context).hasSavedBlurWallpaper()
+                    if (!fileReady) {
+                        launchCaptureFlow()
+                    }
+                } else {
+                    onToggleRealBlur(false)
+                }
+            }
+
+            val realBlurTitle = stringResource(R.string.settings_real_blur_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { handleRealBlurToggle(!realBlurEnabled) }
+                    .padding(vertical = 2.dp)
+                    .testTag("real_blur_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = realBlurTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_real_blur_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = realBlurEnabled,
+                    onCheckedChange = handleRealBlurToggle,
+                    modifier = Modifier
+                        .semantics { contentDescription = realBlurTitle }
+                        .testTag("real_blur_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+
+            OutlinedButton(
+                onClick = launchCaptureFlow,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("real_blur_refresh_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_real_blur_refresh_button),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
 
             if (needsPermission) {
@@ -1688,86 +1822,123 @@ private fun DefaultLauncherCard(
 @Composable
 private fun LauncherModeCard(
     title: String,
-    description: String,
     icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
     testTag: String,
+    modifier: Modifier = Modifier,
 ) {
     val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primary
+        MaterialTheme.colorScheme.primaryContainer
     } else {
         MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimary
+        MaterialTheme.colorScheme.onPrimaryContainer
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val secondaryColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+    val iconBadgeColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
     } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
 
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         color = containerColor,
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
+            .heightIn(min = 120.dp)
             .testTag(testTag),
     ) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 16.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (selected) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.14f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                modifier = Modifier.size(48.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = contentColor,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = stringResource(R.string.mode_active_badge),
+                    tint = contentColor,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(20.dp)
+                        .testTag("${testTag}_check"),
+                )
             }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = iconBadgeColor,
+                    modifier = Modifier.size(44.dp),
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = contentColor,
-                    )
-                    if (selected) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = stringResource(R.string.mode_active_badge),
+                            imageVector = icon,
+                            contentDescription = null,
                             tint = contentColor,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
+
                 Text(
-                    text = description,
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = contentColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherModeDescriptionCard(
+    currentMode: LauncherMode,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("mode_description_card"),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+        ) {
+            AnimatedContent(
+                targetState = currentMode,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(200)) togetherWith
+                        fadeOut(animationSpec = tween(150)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "launcher_mode_description_fade",
+            ) { mode ->
+                val descriptionRes = if (mode == LauncherMode.APP_DRAWER) {
+                    R.string.mode_app_drawer_desc
+                } else {
+                    R.string.mode_home_only_desc
+                }
+                Text(
+                    text = stringResource(descriptionRes),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = secondaryColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

@@ -42,6 +42,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
+import android.app.Application
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -49,6 +56,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.ScreenshotCaptureObserver
 import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
@@ -71,6 +79,7 @@ import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.theme.RepixelTheme
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,7 +90,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-420dpi")
@@ -5296,5 +5308,351 @@ class RepixelLauncherTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun layoutSettings_modeSelectorDisplaysSideBySideCardsAndDynamicDescription() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val drawerDesc = context.getString(R.string.mode_app_drawer_desc)
+        val homeOnlyDesc = context.getString(R.string.mode_home_only_desc)
+        var currentMode by mutableStateOf(LauncherMode.APP_DRAWER)
+        var settingsClosed = false
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = currentMode,
+                        homeGridSize = HomeGridSize.GRID_5X6,
+                        isSettingsOpen = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = { settingsClosed = true },
+                    onSelectMode = { currentMode = it },
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        // Navigate to Layout ("Diseño") sub-screen
+        composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        val drawerCardBounds = composeRule.onNodeWithTag("mode_app_drawer_card").getBoundsInRoot()
+        val homeOnlyCardBounds = composeRule.onNodeWithTag("mode_home_only_card").getBoundsInRoot()
+        val descCardBounds = composeRule.onNodeWithTag("mode_description_card").getBoundsInRoot()
+
+        // Side-by-side equal height/width cards above the description card
+        assertEquals(drawerCardBounds.top.value, homeOnlyCardBounds.top.value, 0.5f)
+        assertEquals(drawerCardBounds.bottom.value, homeOnlyCardBounds.bottom.value, 0.5f)
+        assertEquals(
+            drawerCardBounds.right.value - drawerCardBounds.left.value,
+            homeOnlyCardBounds.right.value - homeOnlyCardBounds.left.value,
+            0.5f,
+        )
+        assertTrue(homeOnlyCardBounds.left.value > drawerCardBounds.right.value)
+        assertTrue((drawerCardBounds.bottom.value - drawerCardBounds.top.value) >= 119.5f)
+        assertTrue(descCardBounds.top.value > drawerCardBounds.bottom.value)
+
+        // Initially APP_DRAWER is selected: only its checkmark and description are shown
+        composeRule.onNodeWithTag("mode_app_drawer_card_check", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_home_only_card_check", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText(drawerDesc).assertIsDisplayed()
+        composeRule.onNodeWithText(homeOnlyDesc).assertDoesNotExist()
+
+        // Switching to HOME_ONLY swaps checkmark & description while staying on Layout screen
+        composeRule.onNodeWithTag("mode_home_only_card").performClick()
+        composeRule.waitForIdle()
+
+        assertFalse(settingsClosed)
+        assertEquals(LauncherMode.HOME_ONLY, currentMode)
+        composeRule.onNodeWithTag("mode_home_only_card_check", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_app_drawer_card_check", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithText(homeOnlyDesc).assertIsDisplayed()
+        composeRule.onNodeWithText(drawerDesc).assertDoesNotExist()
+        composeRule.onNodeWithTag("grid_5x6_option").assertIsDisplayed()
+    }
+
+    @Test
+    fun screenshotCaptureObserver_filtersRecentFinalizedScreenshotsAndSavesBlurWallpaperFile() = runTest {
+        val nowMs = 1_700_000_100_000L
+        val nowSec = nowMs / 1_000L
+
+        assertTrue(
+            ScreenshotCaptureObserver.matchesScreenshotMetadata(
+                displayName = "Screenshot_20261221-213000.png",
+                relativePath = "Pictures/Screenshots/",
+                dataPath = null,
+                dateAddedSec = nowSec + 1L,
+                dateModifiedSec = nowSec + 1L,
+                isPending = 0,
+                sessionStartTimeMs = nowMs,
+            )
+        )
+        assertTrue(
+            ScreenshotCaptureObserver.matchesScreenshotMetadata(
+                displayName = "image_01.png",
+                relativePath = "DCIM/Screenshots/",
+                dataPath = null,
+                dateAddedSec = nowSec,
+                dateModifiedSec = nowSec,
+                isPending = 0,
+                sessionStartTimeMs = nowMs,
+            )
+        )
+        // Reject pending screenshots (IS_PENDING == 1)
+        assertFalse(
+            ScreenshotCaptureObserver.matchesScreenshotMetadata(
+                displayName = "Screenshot_20261221-213000.png",
+                relativePath = "Pictures/Screenshots/",
+                dataPath = null,
+                dateAddedSec = nowSec + 1L,
+                dateModifiedSec = nowSec + 1L,
+                isPending = 1,
+                sessionStartTimeMs = nowMs,
+            )
+        )
+        // Reject stale screenshots older than tolerance
+        assertFalse(
+            ScreenshotCaptureObserver.matchesScreenshotMetadata(
+                displayName = "Screenshot_old.png",
+                relativePath = "Pictures/Screenshots/",
+                dataPath = null,
+                dateAddedSec = nowSec - 60L,
+                dateModifiedSec = nowSec - 60L,
+                isPending = 0,
+                sessionStartTimeMs = nowMs,
+            )
+        )
+        // Reject camera/non-screenshot images
+        assertFalse(
+            ScreenshotCaptureObserver.matchesScreenshotMetadata(
+                displayName = "IMG_20261221_213000.jpg",
+                relativePath = "DCIM/Camera/",
+                dataPath = null,
+                dateAddedSec = nowSec + 1L,
+                dateModifiedSec = nowSec + 1L,
+                isPending = 0,
+                sessionStartTimeMs = nowMs,
+            )
+        )
+
+        // Verify saving screenshot URI writes filesDir/blur_wallpaper.jpg and updates cached blur
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sourceFile = File(context.cacheDir, "temp_screenshot_src.png")
+        val sampleBmp = Bitmap.createBitmap(120, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(42, 130, 210))
+        }
+        FileOutputStream(sourceFile).use { out ->
+            sampleBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        val cache = WallpaperBlurCache(context)
+        cache.blurWallpaperFile().delete()
+        assertFalse(cache.hasSavedBlurWallpaper())
+
+        val saved = cache.saveCapturedBlurWallpaperUri(Uri.fromFile(sourceFile), enableRealBlur = true)
+        assertTrue(saved)
+        assertTrue(cache.hasSavedBlurWallpaper())
+        assertEquals("blur_wallpaper.jpg", cache.blurWallpaperFile().name)
+        assertNotNull(cache.snapshot.value.bitmap)
+        assertTrue(cache.snapshot.value.hasBlurWallpaper)
+        assertTrue(cache.snapshot.value.realBlurEnabled)
+
+        cache.blurWallpaperFile().delete()
+        sourceFile.delete()
+    }
+
+    @Test
+    fun realBlurFlow_togglePermissionCaptureFadeCancelAndApplyToSurfaces() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Shadows.shadowOf(context as Application).grantPermissions(
+            WallpaperBlurCache.requiredWallpaperPermission()
+        )
+        val shadowResolver = Shadows.shadowOf(context.contentResolver)
+
+        val cache = WallpaperBlurCache(context)
+        cache.blurWallpaperFile().delete()
+
+        val tempSourceFile = File(context.cacheDir, "captured_wallpaper_test.png")
+        val sampleBmp = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(75, 145, 220))
+        }
+        FileOutputStream(tempSourceFile).use { out ->
+            sampleBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        var realBlurEnabled by mutableStateOf(false)
+        var isCapturingBlur by mutableStateOf(false)
+        var isSettingsOpen by mutableStateOf(true)
+        var hasBlurFile by mutableStateOf(false)
+        var activeBlurBitmap by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+        var backDispatcher: OnBackPressedDispatcher? = null
+
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isSettingsOpen = isSettingsOpen,
+                        realBlurEnabled = realBlurEnabled,
+                        isCapturingBlurWallpaper = isCapturingBlur,
+                    ),
+                    blurredWallpaper = activeBlurBitmap,
+                    hasBlurWallpaperFile = hasBlurFile,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { isSettingsOpen = true },
+                    onCloseSettings = { isSettingsOpen = false },
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onToggleRealBlur = { enabled ->
+                        realBlurEnabled = enabled
+                        if (!enabled) activeBlurBitmap = null
+                    },
+                    onStartCaptureBlurWallpaper = {
+                        isCapturingBlur = true
+                    },
+                    onCancelCaptureBlurWallpaper = {
+                        isCapturingBlur = false
+                        if (!cache.hasSavedBlurWallpaper()) {
+                            realBlurEnabled = false
+                        }
+                    },
+                    onCompleteCaptureBlurWallpaper = { uri ->
+                        val ok = cache.saveCapturedBlurWallpaperUri(uri, enableRealBlur = true)
+                        if (ok) {
+                            hasBlurFile = true
+                            realBlurEnabled = true
+                            activeBlurBitmap = cache.snapshot.value.bitmap
+                            isCapturingBlur = false
+                        }
+                        ok
+                    },
+                )
+            }
+        }
+
+        // Navigate to Icons & appearance
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("real_blur_switch").performScrollTo().assertIsDisplayed().assertIsOff()
+        composeRule.onNodeWithTag("real_blur_refresh_button").performScrollTo().assertIsDisplayed()
+
+        // Toggling Desenfoque ON without saved blur_wallpaper.jpg enters CaptureWallpaperScreen
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("real_blur_switch").performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(350L)
+        composeRule.waitForIdle()
+        assertTrue(isCapturingBlur)
+        composeRule.onNodeWithTag("capture_wallpaper_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_wallpaper_hint_pill").assertIsDisplayed()
+        assertTrue(
+            shadowResolver.getContentObservers(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                .isNotEmpty()
+        )
+
+        // Tapping the transparent screen immediately fades out the discrete pill
+        composeRule.onNodeWithTag("capture_wallpaper_screen").performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_wallpaper_hint_pill").assertDoesNotExist()
+
+        // Canceling via Back without taking a screenshot returns to Icons & appearance and reverts Desenfoque to OFF
+        composeRule.runOnUiThread {
+            backDispatcher?.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(350L)
+        composeRule.waitForIdle()
+        assertFalse(isCapturingBlur)
+        assertTrue(
+            shadowResolver.getContentObservers(MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+                .isEmpty()
+        )
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("real_blur_switch").performScrollTo().assertIsDisplayed().assertIsOff()
+
+        // Trigger capture via secondary Refresh wallpaper button and complete screenshot capture
+        composeRule.onNodeWithTag("real_blur_refresh_button").performScrollTo()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.onNodeWithTag("real_blur_refresh_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(350L)
+        composeRule.waitForIdle()
+        assertTrue(isCapturingBlur)
+        composeRule.onNodeWithTag("capture_wallpaper_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_wallpaper_hint_pill").assertIsDisplayed()
+
+        // Auto-fade after 2.5 seconds
+        composeRule.mainClock.advanceTimeBy(2_700L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("capture_wallpaper_hint_pill").assertDoesNotExist()
+
+        // Simulate MediaStore screenshot capture completion
+        runBlocking {
+            val saved = cache.saveCapturedBlurWallpaperUri(Uri.fromFile(tempSourceFile), enableRealBlur = true)
+            assertTrue(saved)
+            hasBlurFile = true
+            realBlurEnabled = true
+            activeBlurBitmap = cache.snapshot.value.bitmap
+            isCapturingBlur = false
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+
+        // Returned directly to Icons & appearance with Desenfoque active and blurred bitmap cached
+        assertTrue(cache.hasSavedBlurWallpaper())
+        assertNotNull(activeBlurBitmap)
+        composeRule.onNodeWithTag("real_blur_switch").performScrollTo().assertIsOn()
+
+        // Return to Home and verify blurred wallpaper powers dock & split search bar
+        isSettingsOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+
+        cache.blurWallpaperFile().delete()
+        tempSourceFile.delete()
     }
 }
