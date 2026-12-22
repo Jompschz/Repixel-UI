@@ -14,7 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -4519,6 +4521,344 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("landing_drag_overlay").assertDoesNotExist()
         assertEquals(1, commitCount)
     }
-}
 
+    @Test
+    fun mainActivity_configuresTransparentWallpaperWindowAndThemeAttributes() {
+        val controller = org.robolectric.Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+
+        val flags = activity.window.attributes.flags
+        assertTrue(
+            "Expected FLAG_SHOW_WALLPAPER to be set on MainActivity window",
+            (flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0,
+        )
+        assertEquals(android.graphics.PixelFormat.TRANSLUCENT, activity.window.attributes.format)
+
+        val decorBg = activity.window.decorView.background as? ColorDrawable
+        assertNotNull("Expected ColorDrawable background on decorView", decorBg)
+        assertEquals(AndroidColor.TRANSPARENT, decorBg?.color)
+
+        val typedArray = activity.theme.obtainStyledAttributes(
+            intArrayOf(
+                android.R.attr.windowShowWallpaper,
+                android.R.attr.windowIsTranslucent,
+                android.R.attr.colorBackgroundCacheHint,
+            )
+        )
+        try {
+            assertTrue(typedArray.getBoolean(0, false))
+            assertFalse(typedArray.getBoolean(1, true))
+            val cacheHintType = typedArray.peekValue(2)?.type
+            assertTrue(
+                "Expected colorBackgroundCacheHint to be @null",
+                cacheHintType == null || cacheHintType == android.util.TypedValue.TYPE_NULL,
+            )
+        } finally {
+            typedArray.recycle()
+        }
+    }
+
+    @Test
+    fun repixelRoot_rendersTransparentSurfaceWithoutWallpaperPermission() {
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    blurredWallpaper = null,
+                    wallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("repixel_root_surface").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_drawer_mode_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertDoesNotExist()
+    }
+
+    @Test
+    fun settingsIconsSection_includesDrawerLabelsToggleAndInvokesCallback() {
+        var drawerLabelsSetting: Boolean? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        showHomeAppLabels = true,
+                        showDrawerAppLabels = true,
+                        isSettingsOpen = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleShowDrawerLabels = { drawerLabelsSetting = it },
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("show_home_labels_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("show_drawer_labels_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("show_drawer_labels_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(false, drawerLabelsSetting)
+    }
+
+    @Test
+    fun appDrawer_hidesAppLabelsWhenShowDrawerAppLabelsDisabled() {
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showDrawerAppLabels = false,
+                        isDrawerOpen = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("grid_icon_${sampleApps.first().packageName}", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Calculadora").assertDoesNotExist()
+        composeRule.onNodeWithText("Chrome").assertDoesNotExist()
+    }
+
+    @Test
+    fun appDrawer_scrollingClosesKeyboardAndClearsSearchFocus() {
+        val manyApps = (1..60).map { index ->
+            AppInfo("App $index", "com.example.scroll$index", "MainActivity")
+        }
+        var hideCount = 0
+        var showCount = 0
+        val fakeKeyboardController = object : androidx.compose.ui.platform.SoftwareKeyboardController {
+            override fun show() {
+                showCount += 1
+            }
+
+            override fun hide() {
+                hideCount += 1
+            }
+        }
+
+        composeRule.setContent {
+            var isDrawerOpen by remember { mutableStateOf(false) }
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalSoftwareKeyboardController provides fakeKeyboardController
+            ) {
+                RepixelTheme {
+                    RepixelLauncherRoot(
+                        uiState = LauncherUiState(
+                            isLoading = false,
+                            allApps = manyApps,
+                            filteredApps = manyApps,
+                            dockApps = manyApps.take(4),
+                            launcherMode = LauncherMode.APP_DRAWER,
+                            homeGridSize = HomeGridSize.GRID_4X6,
+                            isDrawerOpen = isDrawerOpen,
+                        ),
+                        loadIcon = { null },
+                        getCachedIcon = { null },
+                        onAppClick = { true },
+                        onAppLongClick = {},
+                        onOpenDrawer = { isDrawerOpen = true },
+                        onCloseDrawer = { isDrawerOpen = false },
+                        onSearchQueryChanged = {},
+                        onOpenSettings = {},
+                        onCloseSettings = {},
+                        onSelectMode = {},
+                        onSelectGridSize = {},
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onOpenDefaultLauncherSettings = { true },
+                        onToggleDockPin = { true },
+                        onOpenAppInfo = { true },
+                        onDismissAppActions = {},
+                        onResetDock = {},
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Tap search pill to open drawer with keyboard & search focus active
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_search_input").assertIsFocused()
+        assertTrue(showCount > 0)
+
+        val hidesBeforeScroll = hideCount
+        composeRule.onNodeWithTag("drawer_apps_grid").performTouchInput {
+            swipeUp(startY = 900f, endY = 200f, durationMillis = 250)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+        assertTrue("Expected keyboard hide() when scrolling drawer", hideCount > hidesBeforeScroll)
+    }
+
+    @Test
+    fun computeDrawerWallpaperDrawPlacement_compensatesSheetTranslationToStayScreenAligned() {
+        val rootSize = androidx.compose.ui.unit.IntSize(1080, 2400)
+        val containerBounds = Rect(0f, 96f, 1080f, 2400f)
+
+        val openPlacement = com.example.ui.components.computeDrawerWallpaperDrawPlacement(
+            bitmapWidth = 270,
+            bitmapHeight = 600,
+            rootSize = rootSize,
+            fallbackSize = androidx.compose.ui.geometry.Size(1080f, 2304f),
+            containerBoundsInRoot = containerBounds,
+            sheetTranslationY = 0f,
+        )
+        val slidingPlacement = com.example.ui.components.computeDrawerWallpaperDrawPlacement(
+            bitmapWidth = 270,
+            bitmapHeight = 600,
+            rootSize = rootSize,
+            fallbackSize = androidx.compose.ui.geometry.Size(1080f, 2304f),
+            containerBoundsInRoot = containerBounds,
+            sheetTranslationY = 600f,
+        )
+
+        assertNotNull(openPlacement)
+        assertNotNull(slidingPlacement)
+        assertEquals(androidx.compose.ui.unit.IntSize(1080, 2400), openPlacement?.dstSize)
+        assertEquals(androidx.compose.ui.unit.IntSize(1080, 2400), slidingPlacement?.dstSize)
+        assertEquals(-96, openPlacement?.dstOffset?.y)
+        assertEquals(-696, slidingPlacement?.dstOffset?.y)
+    }
+
+    @Test
+    fun appDrawer_backdropSlidesWithSheetAndKeepsRootAlignmentDuringDrag() {
+        val sampleBmp = Bitmap.createBitmap(108, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(66, 133, 244))
+        }.asImageBitmap()
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = false,
+                    ),
+                    blurredWallpaper = sampleBmp,
+                    wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val homeRoot = composeRule.onNodeWithTag("home_drawer_mode_screen")
+        val heightPx = with(composeRule.density) { homeRoot.getBoundsInRoot().bottom.toPx() }
+        homeRoot.performTouchInput {
+            down(Offset(centerX, heightPx * 0.78f))
+            advanceEventTime(60)
+            moveBy(Offset(0f, -heightPx * 0.25f))
+            advanceEventTime(80)
+        }
+        composeRule.waitForIdle()
+
+        val sheetBounds = composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot()
+        val scrimBounds = composeRule.onNodeWithTag("drawer_wallpaper_scrim").getBoundsInRoot()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        assertEquals(sheetBounds.top.value, scrimBounds.top.value, 0.5f)
+        assertTrue("Expected sliding sheet top (${sheetBounds.top}) to start partway down screen", sheetBounds.top > 100.dp)
+        // Dock stays visible behind the rising drawer sheet
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+    }
+}
 

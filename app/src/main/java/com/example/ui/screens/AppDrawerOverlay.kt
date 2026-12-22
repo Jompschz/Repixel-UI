@@ -48,11 +48,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,8 +66,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -79,11 +85,15 @@ import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.LocalBlurredWallpaper
+import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 internal val DrawerSpringSpec: SpringSpec<Float> = spring(
     dampingRatio = 0.90f,
@@ -109,6 +119,7 @@ fun AppDrawerOverlay(
     onStartAppDrag: (AppInfo, Offset) -> Unit,
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
+    showAppLabels: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -119,6 +130,8 @@ fun AppDrawerOverlay(
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val coroutineScope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
 
@@ -127,12 +140,31 @@ fun AppDrawerOverlay(
     val currentOnCloseDrawer by rememberUpdatedState(onCloseDrawer)
     var isDismissing by remember { mutableStateOf(false) }
     var hasFiredGestureStartHaptic by remember { mutableStateOf(false) }
+    var hasDismissedKeyboardThisDrag by remember { mutableStateOf(false) }
+
+    fun dismissKeyboardOnScroll() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     LaunchedEffect(isDrawerOpen) {
         if (isDrawerOpen) {
             isDismissing = false
             hasFiredGestureStartHaptic = false
+            hasDismissedKeyboardThisDrag = false
         }
+    }
+
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (scrolling) {
+                    dismissKeyboardOnScroll()
+                } else {
+                    hasDismissedKeyboardThisDrag = false
+                }
+            }
     }
 
     val dismissThresholdPx = with(density) { 60.dp.toPx() }
@@ -203,6 +235,10 @@ fun AppDrawerOverlay(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isDismissing) return Offset.Zero
+                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f && !hasDismissedKeyboardThisDrag) {
+                    hasDismissedKeyboardThisDrag = true
+                    dismissKeyboardOnScroll()
+                }
                 if (source == NestedScrollSource.UserInput && available.y < 0f && drawerProgress.value < 1f) {
                     releasedViaPreFling = false
                     val consumedY = snapProgressByDelta(available.y)
@@ -229,6 +265,7 @@ fun AppDrawerOverlay(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                hasDismissedKeyboardThisDrag = false
                 if (isDismissing) return available
                 if (drawerProgress.value < 1f) {
                     releasedViaPreFling = true
@@ -244,6 +281,7 @@ fun AppDrawerOverlay(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                hasDismissedKeyboardThisDrag = false
                 if (!isDismissing && !releasedViaPreFling && drawerProgress.value < 1f) {
                     handleGestureRelease(available.y)
                 }
@@ -260,28 +298,35 @@ fun AppDrawerOverlay(
     }
     val horizontalSpacing = if (gridSize.columns >= 5) 2.dp else 4.dp
 
-    val hasBlurredWallpaper = LocalBlurredWallpaper.current != null
-    val sheetOverlayColor = if (hasBlurredWallpaper) {
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.08f)
-    } else {
-        Color.Transparent
-    }
+    val blurredWallpaper = LocalBlurredWallpaper.current
+    val hasBlurredWallpaper = blurredWallpaper != null
+    val rootLayoutSize = LocalRootLayoutSize.current
+    var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInRoot()
+                if (containerBoundsInRoot != bounds) {
+                    containerBoundsInRoot = bounds
+                }
+            }
             .pointerInput(drawerProgress) {
                 val velocityTracker = VelocityTracker()
                 detectVerticalDragGestures(
                     onDragStart = {
                         velocityTracker.resetTracking()
+                        hasDismissedKeyboardThisDrag = false
                     },
                     onDragEnd = {
+                        hasDismissedKeyboardThisDrag = false
                         val velocity = velocityTracker.calculateVelocity()
                         handleGestureRelease(velocity.y)
                     },
                     onDragCancel = {
+                        hasDismissedKeyboardThisDrag = false
                         hasFiredGestureStartHaptic = false
                         if (drawerProgress.value < 1f) {
                             snapBackToOpen()
@@ -291,6 +336,10 @@ fun AppDrawerOverlay(
                     },
                     onVerticalDrag = { change, dragAmount ->
                         if (isDismissing) return@detectVerticalDragGestures
+                        if (!hasDismissedKeyboardThisDrag && abs(dragAmount) > 0.5f) {
+                            hasDismissedKeyboardThisDrag = true
+                            dismissKeyboardOnScroll()
+                        }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val consumedY = snapProgressByDelta(dragAmount)
                         if (consumedY != 0f) {
@@ -300,20 +349,32 @@ fun AppDrawerOverlay(
                 )
             },
     ) {
+        val currentSheetTranslationY: () -> Float = {
+            val progress = drawerProgress.value.coerceIn(0f, 1f)
+            (1f - progress) * currentContainerHeightPx
+        }
         Surface(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val progress = drawerProgress.value.coerceIn(0f, 1f)
-                    translationY = (1f - progress) * currentContainerHeightPx
-                    alpha = (progress * 2.5f).coerceIn(0f, 1f)
+                    translationY = currentSheetTranslationY()
                 }
                 .testTag("app_drawer_sheet"),
-            color = sheetOverlayColor,
+            color = Color.Transparent,
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                DrawerProgressiveBlurBackdrop(
+                    blurredWallpaper = blurredWallpaper,
+                    drawerProgress = { drawerProgress.value },
+                    containerBoundsInRoot = containerBoundsInRoot,
+                    rootSize = rootLayoutSize,
+                    sheetTranslationY = currentSheetTranslationY,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("drawer_wallpaper_scrim"),
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -475,7 +536,7 @@ fun AppDrawerOverlay(
                                         onClick = { onAppClick(app) },
                                         onLongClick = { onAppLongClick(app) },
                                         iconSize = drawerIconSize,
-                                        showLabel = true,
+                                        showLabel = showAppLabels,
                                         useWallpaperTextShadow = hasBlurredWallpaper,
                                         verticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp,
                                         requireDragMovement = true,

@@ -636,13 +636,7 @@ fun HomeWithDrawerScreen(
                             .padding(horizontal = screenOuterHorizontalPadding)
                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                             .fillMaxWidth()
-                            .overviewMutedChrome(
-                                overviewProgress = clampedOverview,
-                                extraAlpha = {
-                                    val p = drawerProgress().coerceIn(0f, 1f)
-                                    (1f - p * 2.4f).coerceIn(0f, 1f)
-                                },
-                            ),
+                            .overviewMutedChrome(overviewProgress = clampedOverview),
                     )
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root

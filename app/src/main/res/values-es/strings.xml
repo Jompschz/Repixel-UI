@@ -71,7 +71,9 @@
     <string name="icon_size_medium_label">Mediano</string>
     <string name="icon_size_large_label">Grande</string>
     <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
-    <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
+    <string name="settings_show_home_labels_desc">Muestra los nombres debajo de los íconos en la Home mientras el dock permanece limpio.</string>
+    <string name="settings_show_drawer_labels_title">Mostrar nombres de apps en el cajón</string>
+    <string name="settings_show_drawer_labels_desc">Muestra los nombres debajo de los íconos en el cajón de apps.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
     <string name="settings_bevel_strength_title">Fuerza del bisel</string>

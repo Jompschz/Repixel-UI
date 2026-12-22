@@ -129,6 +129,7 @@ internal fun LayoutSettingsContent(
 internal fun IconsAppearanceSettingsContent(
     currentIconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
+    showDrawerAppLabels: Boolean = true,
     enhancedIconsEnabled: Boolean,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
@@ -139,6 +140,7 @@ internal fun IconsAppearanceSettingsContent(
     customWallpaperOverrideEnabled: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
+    onToggleShowDrawerLabels: (Boolean) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit,
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
@@ -164,6 +166,16 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleShowHomeLabels,
         cardTestTag = "show_home_labels_card",
         switchTestTag = "show_home_labels_switch",
+    )
+
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_show_drawer_labels_title),
+        description = stringResource(R.string.settings_show_drawer_labels_desc),
+        icon = Icons.AutoMirrored.Rounded.Label,
+        checked = showDrawerAppLabels,
+        onCheckedChange = onToggleShowDrawerLabels,
+        cardTestTag = "show_drawer_labels_card",
+        switchTestTag = "show_drawer_labels_switch",
     )
 
     EnhancedIconsCard(

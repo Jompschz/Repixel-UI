@@ -72,6 +72,7 @@ class LauncherViewModel(
         val gridSize: HomeGridSize,
         val iconSizeOption: AppIconSizeOption,
         val showHomeAppLabels: Boolean,
+        val showDrawerAppLabels: Boolean,
         val enhancedIconsEnabled: Boolean,
         val iconBevelStrength: IconBevelStrength,
         val iconBevelSoftGlowEnabled: Boolean,
@@ -127,7 +128,12 @@ class LauncherViewModel(
         preferencesRepository.launcherMode,
         preferencesRepository.homeGridSize,
         preferencesRepository.appIconSizeOption,
-        preferencesRepository.showHomeAppLabels,
+        combine(
+            preferencesRepository.showHomeAppLabels,
+            preferencesRepository.showDrawerAppLabels,
+        ) { showHome, showDrawer ->
+            showHome to showDrawer
+        },
         combine(
             preferencesRepository.showDockBackground,
             preferencesRepository.searchSpherePosition,
@@ -149,18 +155,19 @@ class LauncherViewModel(
                 iconStyle.third,
             )
         },
-    ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
+    ) { mode, gridSize, iconSizeOption, labelPair, dockAndSearch ->
         listOf(
             mode,
             gridSize,
             iconSizeOption,
-            showHomeLabels,
+            labelPair.first,
             dockAndSearch[0],
             dockAndSearch[1],
             dockAndSearch[2],
             dockAndSearch[3],
             dockAndSearch[4],
             dockAndSearch[5],
+            labelPair.second,
         )
     }
 
@@ -184,6 +191,7 @@ class LauncherViewModel(
             gridSize = display[1] as HomeGridSize,
             iconSizeOption = display[2] as AppIconSizeOption,
             showHomeAppLabels = display[3] as Boolean,
+            showDrawerAppLabels = display[10] as Boolean,
             enhancedIconsEnabled = display[7] as Boolean,
             iconBevelStrength = display[8] as IconBevelStrength,
             iconBevelSoftGlowEnabled = display[9] as Boolean,
@@ -280,6 +288,7 @@ class LauncherViewModel(
             homeGridSize = prefs.gridSize,
             appIconSizeOption = prefs.iconSizeOption,
             showHomeAppLabels = prefs.showHomeAppLabels,
+            showDrawerAppLabels = prefs.showDrawerAppLabels,
             enhancedIconsEnabled = prefs.enhancedIconsEnabled,
             iconBevelStrength = prefs.iconBevelStrength,
             iconBevelSoftGlowEnabled = prefs.iconBevelSoftGlowEnabled,
@@ -571,6 +580,12 @@ class LauncherViewModel(
     fun setShowHomeAppLabels(show: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setShowHomeAppLabels(show)
+        }
+    }
+
+    fun setShowDrawerAppLabels(show: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setShowDrawerAppLabels(show)
         }
     }
 

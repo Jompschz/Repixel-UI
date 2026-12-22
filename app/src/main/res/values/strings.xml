@@ -71,7 +71,9 @@
     <string name="icon_size_medium_label">Medium</string>
     <string name="icon_size_large_label">Large</string>
     <string name="settings_show_home_labels_title">Show app labels on Home</string>
-    <string name="settings_show_home_labels_desc">The drawer keeps labels and the dock stays clean.</string>
+    <string name="settings_show_home_labels_desc">Show app names below icons on Home while keeping the dock clean.</string>
+    <string name="settings_show_drawer_labels_title">Show app labels in drawer</string>
+    <string name="settings_show_drawer_labels_desc">Show app names below icons in the app drawer.</string>
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
     <string name="settings_bevel_strength_title">Bevel strength</string>

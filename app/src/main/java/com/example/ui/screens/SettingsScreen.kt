@@ -123,6 +123,8 @@ fun SettingsScreen(
     onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
+    showDrawerAppLabels: Boolean = true,
+    onToggleShowDrawerLabels: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
@@ -242,6 +244,7 @@ fun SettingsScreen(
                             IconsAppearanceSettingsContent(
                                 currentIconSizeOption = currentIconSizeOption,
                                 showHomeAppLabels = showHomeAppLabels,
+                                showDrawerAppLabels = showDrawerAppLabels,
                                 enhancedIconsEnabled = enhancedIconsEnabled,
                                 currentBevelStrength = iconBevelStrength,
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
@@ -260,6 +263,12 @@ fun SettingsScreen(
                                     if (showHomeAppLabels != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleShowHomeLabels(enabled)
+                                    }
+                                },
+                                onToggleShowDrawerLabels = { enabled ->
+                                    if (showDrawerAppLabels != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleShowDrawerLabels(enabled)
                                     }
                                 },
                                 onToggleEnhancedIcons = { enabled ->

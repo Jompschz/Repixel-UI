@@ -81,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -360,37 +361,88 @@ private fun Modifier.mutedShapeWash(
         }
 }
 
+internal data class DrawerWallpaperDrawPlacement(
+    val dstOffset: IntOffset,
+    val dstSize: IntSize,
+)
+
+internal fun computeDrawerWallpaperDrawPlacement(
+    bitmapWidth: Int,
+    bitmapHeight: Int,
+    rootSize: IntSize,
+    fallbackSize: Size,
+    containerBoundsInRoot: Rect?,
+    sheetTranslationY: Float,
+): DrawerWallpaperDrawPlacement? {
+    val rootW = if (rootSize.width > 0) rootSize.width.toFloat() else fallbackSize.width
+    val rootH = if (rootSize.height > 0) rootSize.height.toFloat() else fallbackSize.height
+    val bmpW = bitmapWidth.toFloat()
+    val bmpH = bitmapHeight.toFloat()
+    if (rootW <= 0f || rootH <= 0f || bmpW <= 0f || bmpH <= 0f) return null
+
+    val scale = kotlin.math.max(rootW / bmpW, rootH / bmpH)
+    val drawnW = bmpW * scale
+    val drawnH = bmpH * scale
+    val rootOffsetX = (rootW - drawnW) / 2f
+    val rootOffsetY = (rootH - drawnH) / 2f
+    val sheetLeftInRoot = containerBoundsInRoot?.left ?: 0f
+    val sheetTopInRoot = (containerBoundsInRoot?.top ?: 0f) + sheetTranslationY
+    val dstLeft = (rootOffsetX - sheetLeftInRoot).roundToInt()
+    val dstTop = (rootOffsetY - sheetTopInRoot).roundToInt()
+    return DrawerWallpaperDrawPlacement(
+        dstOffset = IntOffset(dstLeft, dstTop),
+        dstSize = IntSize(
+            width = drawnW.roundToInt().coerceAtLeast(1),
+            height = drawnH.roundToInt().coerceAtLeast(1),
+        ),
+    )
+}
+
 @Composable
 fun DrawerProgressiveBlurBackdrop(
     blurredWallpaper: ImageBitmap?,
-    drawerProgress: () -> Float,
+    drawerProgress: () -> Float = { 1f },
+    containerBoundsInRoot: Rect? = null,
+    rootSize: IntSize = IntSize.Zero,
+    sheetTranslationY: () -> Float = { 0f },
     modifier: Modifier = Modifier,
 ) {
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
     val maxBlurScrimAlpha = FrostedGlassTokens.drawerScrimAlpha(isDarkTheme)
     val maxFallbackScrimAlpha = FrostedGlassTokens.drawerFallbackScrimAlpha(isDarkTheme)
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds(),
+    ) {
         if (blurredWallpaper != null) {
-            Image(
-                bitmap = blurredWallpaper,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                filterQuality = FilterQuality.Medium,
+            androidx.compose.foundation.Canvas(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = drawerProgress().coerceIn(0f, 1f)
-                    }
                     .testTag("drawer_blurred_wallpaper"),
-            )
+            ) {
+                val placement = computeDrawerWallpaperDrawPlacement(
+                    bitmapWidth = blurredWallpaper.width,
+                    bitmapHeight = blurredWallpaper.height,
+                    rootSize = rootSize,
+                    fallbackSize = size,
+                    containerBoundsInRoot = containerBoundsInRoot,
+                    sheetTranslationY = sheetTranslationY(),
+                )
+                if (placement != null) {
+                    drawImage(
+                        image = blurredWallpaper,
+                        dstOffset = placement.dstOffset,
+                        dstSize = placement.dstSize,
+                        filterQuality = FilterQuality.Medium,
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = (drawerProgress().coerceIn(0f, 1f) * maxBlurScrimAlpha).coerceIn(0f, 1f)
-                    }
-                    .background(surfaceTint)
+                    .background(surfaceTint.copy(alpha = maxBlurScrimAlpha))
                     .testTag("drawer_blur_tint_overlay"),
             )
         } else {
@@ -398,10 +450,7 @@ fun DrawerProgressiveBlurBackdrop(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = (drawerProgress().coerceIn(0f, 1f) * maxFallbackScrimAlpha).coerceIn(0f, 1f)
-                    }
-                    .background(surfaceTint)
+                    .background(surfaceTint.copy(alpha = maxFallbackScrimAlpha))
                     .testTag("drawer_fallback_tint_overlay"),
             )
         }

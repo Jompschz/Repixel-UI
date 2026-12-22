@@ -33,6 +33,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val HOME_GRID_SIZE = stringPreferencesKey("home_grid_size")
         val APP_ICON_SIZE = stringPreferencesKey("app_icon_size")
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
+        val SHOW_DRAWER_LABELS = booleanPreferencesKey("show_drawer_labels")
         val ENHANCED_ICONS_ENABLED = booleanPreferencesKey("enhanced_icons_enabled")
         val ICON_BEVEL_STRENGTH = stringPreferencesKey("icon_bevel_strength")
         val ICON_BEVEL_SOFT_GLOW = booleanPreferencesKey("icon_bevel_soft_glow")
@@ -70,6 +71,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val showHomeAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.SHOW_HOME_LABELS] ?: true
+    }
+
+    val showDrawerAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_DRAWER_LABELS] ?: true
     }
 
     val enhancedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -179,6 +184,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setShowHomeAppLabels(show: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.SHOW_HOME_LABELS] = show
+        }
+    }
+
+    suspend fun setShowDrawerAppLabels(show: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SHOW_DRAWER_LABELS] = show
         }
     }
 

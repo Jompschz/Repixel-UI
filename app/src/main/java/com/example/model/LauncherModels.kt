@@ -172,6 +172,7 @@ data class LauncherUiState(
     val homeGridSize: HomeGridSize = HomeGridSize.GRID_4X6,
     val appIconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     val showHomeAppLabels: Boolean = true,
+    val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = false,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.MEDIUM,
     val iconBevelSoftGlowEnabled: Boolean = false,

@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -116,7 +117,6 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
-import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
@@ -160,9 +160,7 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
-        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        window.setFormat(PixelFormat.TRANSLUCENT)
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        applyTransparentWallpaperWindow()
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -191,6 +189,7 @@ class MainActivity : ComponentActivity() {
                     onSelectGridSize = viewModel::setHomeGridSize,
                     onSelectIconSize = viewModel::setAppIconSizeOption,
                     onToggleShowHomeLabels = viewModel::setShowHomeAppLabels,
+                    onToggleShowDrawerLabels = viewModel::setShowDrawerAppLabels,
                     onToggleShowDockBackground = viewModel::setShowDockBackground,
                     onSelectSearchSpherePosition = viewModel::setSearchSpherePosition,
                     onToggleHaptics = viewModel::setHapticsEnabled,
@@ -230,6 +229,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        applyTransparentWallpaperWindow()
+    }
+
+    private fun applyTransparentWallpaperWindow() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setFormat(PixelFormat.TRANSLUCENT)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -242,6 +253,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyTransparentWallpaperWindow()
         viewModel.refreshDefaultLauncherStatus()
         viewModel.refreshWallpaperBlur()
     }
@@ -263,6 +275,7 @@ fun RepixelLauncherRoot(
     onSelectGridSize: (HomeGridSize) -> Unit,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
+    onToggleShowDrawerLabels: (Boolean) -> Unit = {},
     onToggleShowDockBackground: (Boolean) -> Unit = {},
     onSelectSearchSpherePosition: (SearchSpherePosition) -> Unit = {},
     onToggleHaptics: (Boolean) -> Unit = {},
@@ -804,9 +817,16 @@ fun RepixelLauncherRoot(
         LocalBlurredWallpaper provides blurredWallpaper,
         LocalRootLayoutSize provides rootLayoutSize,
     ) {
-    BoxWithConstraints(
+    Surface(
         modifier = modifier
             .fillMaxSize()
+            .testTag("repixel_root_surface"),
+        color = ComposeColor.Transparent,
+    ) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ComposeColor.Transparent)
             .onGloballyPositioned { coords ->
                 rootCoords = coords
                 if (rootLayoutSize != coords.size) {
@@ -875,6 +895,7 @@ fun RepixelLauncherRoot(
                     currentGridSize = uiState.homeGridSize,
                     currentIconSizeOption = uiState.appIconSizeOption,
                     showHomeAppLabels = uiState.showHomeAppLabels,
+                    showDrawerAppLabels = uiState.showDrawerAppLabels,
                     showDockBackground = uiState.showDockBackground,
                     currentSearchSpherePosition = uiState.searchSpherePosition,
                     hapticsEnabled = uiState.hapticsEnabled,
@@ -887,6 +908,7 @@ fun RepixelLauncherRoot(
                     onSelectGridSize = onSelectGridSize,
                     onSelectIconSize = onSelectIconSize,
                     onToggleShowHomeLabels = onToggleShowHomeLabels,
+                    onToggleShowDrawerLabels = onToggleShowDrawerLabels,
                     onToggleShowDockBackground = onToggleShowDockBackground,
                     onSelectSearchSpherePosition = onSelectSearchSpherePosition,
                     onToggleHaptics = onToggleHaptics,
@@ -1190,13 +1212,6 @@ fun RepixelLauncherRoot(
             (uiState.isDrawerOpen || isDrawerProgressVisible)
 
         if (showDrawerOverlay) {
-            DrawerProgressiveBlurBackdrop(
-                blurredWallpaper = blurredWallpaper,
-                drawerProgress = { drawerProgress.value },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("drawer_wallpaper_scrim"),
-            )
             AppDrawerOverlay(
                 apps = uiState.filteredApps,
                 gridSize = uiState.homeGridSize,
@@ -1204,6 +1219,7 @@ fun RepixelLauncherRoot(
                 isLoading = uiState.isLoading,
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
+                showAppLabels = uiState.showDrawerAppLabels,
                 drawerProgress = drawerProgress,
                 containerHeightPx = rootHeightPx,
                 loadIcon = loadIcon,
@@ -1640,6 +1656,7 @@ fun RepixelLauncherRoot(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             )
         }
+    }
     }
     }
 }
