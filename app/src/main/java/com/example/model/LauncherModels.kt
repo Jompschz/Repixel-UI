@@ -131,6 +131,7 @@ data class LauncherUiState(
     val homeGridSize: HomeGridSize = HomeGridSize.GRID_4X6,
     val appIconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     val showHomeAppLabels: Boolean = true,
+    val enhancedIconsEnabled: Boolean = false,
     val showDockBackground: Boolean = true,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     val hapticsEnabled: Boolean = true,
@@ -147,8 +148,4 @@ data class LauncherUiState(
     val explicitEmptyPages: Set<Int> = emptySet(),
     val invocationHaloEnabled: Boolean = false,
     val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
-    val freeformLaunchEnabled: Boolean = false,
-    val freeformFallbackToNormal: Boolean = true,
-    val freeformSelectedPackages: Set<String> = emptySet(),
-    val activeFreeformApp: AppInfo? = null,
 )

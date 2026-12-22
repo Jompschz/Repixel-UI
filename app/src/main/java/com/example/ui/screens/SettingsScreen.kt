@@ -32,7 +32,6 @@ import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Icon
@@ -60,11 +59,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppIconSizeOption
-import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
-import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.util.HapticsHelper
@@ -75,8 +72,6 @@ enum class SettingsRoute {
     LAYOUT,
     ICONS_APPEARANCE,
     DOCK_SEARCH,
-    FREEFORM,
-    FREEFORM_APP_SELECTOR,
     PIXEL_EDGE,
     SYSTEM,
 }
@@ -112,16 +107,8 @@ fun SettingsScreen(
     invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
-    allApps: List<AppInfo> = emptyList(),
-    freeformLaunchEnabled: Boolean = false,
-    freeformFallbackToNormal: Boolean = true,
-    freeformSelectedPackages: Set<String> = emptySet(),
-    loadIcon: suspend (AppInfo) -> ProcessedAppIcon? = { null },
-    getCachedIcon: (AppInfo) -> ProcessedAppIcon? = { null },
-    onToggleFreeformLaunch: (Boolean) -> Unit = {},
-    onToggleFreeformFallback: (Boolean) -> Unit = {},
-    onToggleFreeformPackage: (String) -> Unit = {},
-    onClearFreeformPackages: () -> Unit = {},
+    enhancedIconsEnabled: Boolean = false,
+    onToggleEnhancedIcons: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
@@ -130,10 +117,10 @@ fun SettingsScreen(
 
     val handleBack: () -> Unit = {
         RepixelHaptics.performSubtleTick(view, haptic)
-        when (currentRoute) {
-            SettingsRoute.MAIN -> onBack()
-            SettingsRoute.FREEFORM_APP_SELECTOR -> currentRoute = SettingsRoute.FREEFORM
-            else -> currentRoute = SettingsRoute.MAIN
+        if (currentRoute == SettingsRoute.MAIN) {
+            onBack()
+        } else {
+            currentRoute = SettingsRoute.MAIN
         }
     }
 
@@ -146,8 +133,6 @@ fun SettingsScreen(
         SettingsRoute.LAYOUT -> stringResource(R.string.settings_category_layout_title)
         SettingsRoute.ICONS_APPEARANCE -> stringResource(R.string.settings_category_icons_title)
         SettingsRoute.DOCK_SEARCH -> stringResource(R.string.settings_category_dock_search_title)
-        SettingsRoute.FREEFORM -> stringResource(R.string.settings_category_freeform_title)
-        SettingsRoute.FREEFORM_APP_SELECTOR -> stringResource(R.string.freeform_selector_title)
         SettingsRoute.PIXEL_EDGE -> stringResource(R.string.settings_category_pixel_edge_title)
         SettingsRoute.SYSTEM -> stringResource(R.string.settings_category_system_title)
     }
@@ -179,8 +164,7 @@ fun SettingsScreen(
                 .weight(1f)
                 .fillMaxWidth(),
             transitionSpec = {
-                val forward = targetState != SettingsRoute.MAIN &&
-                    !(initialState == SettingsRoute.FREEFORM_APP_SELECTOR && targetState == SettingsRoute.FREEFORM)
+                val forward = targetState != SettingsRoute.MAIN
                 if (forward) {
                     (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { it / 6 }) togetherWith
                         (fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { -it / 10 })
@@ -195,36 +179,16 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                if (route == SettingsRoute.FREEFORM_APP_SELECTOR) {
-                    FreeformAppSelectorContent(
-                        allApps = allApps,
-                        selectedPackages = freeformSelectedPackages,
-                        loadIcon = loadIcon,
-                        getCachedIcon = getCachedIcon,
-                        onTogglePackage = { pkg ->
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            onToggleFreeformPackage(pkg)
-                        },
-                        onClearAll = {
-                            RepixelHaptics.performModeSwitch(view, haptic)
-                            onClearFreeformPackages()
-                        },
-                        modifier = Modifier
-                            .widthIn(max = 600.dp)
-                            .fillMaxSize()
-                            .padding(top = 6.dp),
-                    )
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 600.dp)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 6.dp, bottom = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        when (route) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 600.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    when (route) {
                         SettingsRoute.MAIN -> {
                             SettingsMainMenu(
                                 pixelEdgeEnabled = pixelEdgeEnabled,
@@ -264,6 +228,7 @@ fun SettingsScreen(
                             IconsAppearanceSettingsContent(
                                 currentIconSizeOption = currentIconSizeOption,
                                 showHomeAppLabels = showHomeAppLabels,
+                                enhancedIconsEnabled = enhancedIconsEnabled,
                                 currentThemeMode = currentThemeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
                                 onSelectIconSize = { size ->
@@ -276,6 +241,12 @@ fun SettingsScreen(
                                     if (showHomeAppLabels != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleShowHomeLabels(enabled)
+                                    }
+                                },
+                                onToggleEnhancedIcons = { enabled ->
+                                    if (enhancedIconsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleEnhancedIcons(enabled)
                                     }
                                 },
                                 onSelectThemeMode = { themeMode ->
@@ -331,38 +302,6 @@ fun SettingsScreen(
                             )
                         }
 
-                        SettingsRoute.FREEFORM -> {
-                            val uniqueInstalledPackages = allApps.mapTo(mutableSetOf()) { it.packageName }
-                            val selectedInstalledCount = if (uniqueInstalledPackages.isEmpty()) {
-                                freeformSelectedPackages.size
-                            } else {
-                                freeformSelectedPackages.count { it in uniqueInstalledPackages }
-                            }
-                            FreeformSettingsContent(
-                                freeformLaunchEnabled = freeformLaunchEnabled,
-                                freeformFallbackToNormal = freeformFallbackToNormal,
-                                selectedAppsCount = selectedInstalledCount,
-                                onToggleFreeformLaunch = { enabled ->
-                                    if (freeformLaunchEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleFreeformLaunch(enabled)
-                                    }
-                                },
-                                onToggleFreeformFallback = { enabled ->
-                                    if (freeformFallbackToNormal != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleFreeformFallback(enabled)
-                                    }
-                                },
-                                onOpenAppSelector = {
-                                    RepixelHaptics.performSubtleTick(view, haptic)
-                                    currentRoute = SettingsRoute.FREEFORM_APP_SELECTOR
-                                },
-                            )
-                        }
-
-                        SettingsRoute.FREEFORM_APP_SELECTOR -> Unit
-
                         SettingsRoute.PIXEL_EDGE -> {
                             PixelEdgeSettingsContent(
                                 pixelEdgeEnabled = pixelEdgeEnabled,
@@ -392,7 +331,6 @@ fun SettingsScreen(
                                 },
                             )
                         }
-                    }
                     }
                 }
             }
@@ -473,14 +411,6 @@ private fun SettingsMainMenu(
         icon = Icons.Rounded.Layers,
         onClick = { onNavigate(SettingsRoute.DOCK_SEARCH) },
         testTag = "settings_category_dock_search",
-    )
-
-    SettingsCategoryCard(
-        title = stringResource(R.string.settings_category_freeform_title),
-        subtitle = stringResource(R.string.settings_category_freeform_desc),
-        icon = Icons.Rounded.PictureInPictureAlt,
-        onClick = { onNavigate(SettingsRoute.FREEFORM) },
-        testTag = "settings_category_freeform",
     )
 
     val pixelEdgeTitle = stringResource(R.string.settings_category_pixel_edge_title)

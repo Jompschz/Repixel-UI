@@ -127,30 +127,9 @@ private fun renderPageSnapshotBitmap(
         bgPaint,
     )
 
-    // Subtle miniature clock/date header silhouette matching the desktop layout
-    val headerTop = 28f
-    val headerPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (isDefaultHomePage) accentColor.copy(alpha = 0.24f).toArgb() else placeholderFill.toArgb()
-        style = Paint.Style.FILL
-    }
-    canvas.drawRoundRect(
-        RectF(28f, headerTop, 134f, headerTop + 20f),
-        10f,
-        10f,
-        headerPillPaint,
-    )
-    canvas.drawRoundRect(
-        RectF(28f, headerTop + 28f, 186f, headerTop + 40f),
-        6f,
-        6f,
-        Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = placeholderFill.copy(alpha = 0.65f).toArgb()
-        },
-    )
-
     val gridLeft = 22f
     val gridRight = widthPx - 22f
-    val gridTop = 94f
+    val gridTop = 28f
     val gridBottom = heightPx - 28f
     val cellWidth = (gridRight - gridLeft) / gridSize.columns
     val cellHeight = (gridBottom - gridTop) / gridSize.rows

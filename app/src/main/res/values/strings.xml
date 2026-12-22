@@ -72,6 +72,8 @@
     <string name="icon_size_large_label">Large</string>
     <string name="settings_show_home_labels_title">Show app labels on Home</string>
     <string name="settings_show_home_labels_desc">The drawer keeps labels and the dock stays clean.</string>
+    <string name="settings_enhanced_icons_title">Enhanced icons</string>
+    <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and depth filters to app icons.</string>
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_mode_title">Theme</string>
@@ -156,30 +158,4 @@
     <string name="settings_invocation_halo_style_title">Halo palette</string>
     <string name="halo_style_monet">Monet tones</string>
     <string name="halo_style_vibrant">Vibrant gradient</string>
-
-    <!-- Freeform Launch -->
-    <string name="settings_category_freeform_title">Freeform launch</string>
-    <string name="settings_category_freeform_desc">Launch selected apps in floating windows</string>
-    <string name="settings_section_freeform">Freeform windowing</string>
-    <string name="freeform_enable_title">Launch selected apps in freeform</string>
-    <string name="freeform_enable_desc">Off by default. Uses standard launcher intents when disabled.</string>
-    <string name="freeform_select_apps_title">Selected apps</string>
-    <string name="freeform_select_apps_count_zero">No apps selected</string>
-    <string name="freeform_select_apps_count_one">1 app selected</string>
-    <string name="freeform_select_apps_count_many">%1$d apps selected</string>
-    <string name="freeform_fallback_title">Fall back to normal launch</string>
-    <string name="freeform_fallback_desc">Automatically open the app normally if freeform launch is denied or fails.</string>
-    <string name="freeform_compatibility_note">Uses Android native freeform launch options without injecting custom title bars over other apps.</string>
-    <string name="freeform_selector_title">Freeform apps</string>
-    <string name="freeform_selector_search_placeholder">Filter installed apps</string>
-    <string name="freeform_selector_clear_all">Clear all</string>
-    <string name="freeform_selector_empty">No matching apps found.</string>
-    <string name="freeform_fallback_notice">Freeform unavailable; opened %1$s normally.</string>
-    <string name="freeform_pill_focus">Focus</string>
-    <string name="freeform_pill_normal">Normal</string>
-    <string name="freeform_pill_dismiss">Hide</string>
-    <string name="cd_freeform_pill_drag">Drag freeform controller pill</string>
-    <string name="cd_freeform_pill_focus">Focus %1$s freeform window</string>
-    <string name="cd_freeform_pill_normal">Open %1$s in fullscreen</string>
-    <string name="cd_freeform_pill_dismiss">Hide freeform controller pill</string>
 </resources>

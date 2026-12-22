@@ -72,6 +72,8 @@
     <string name="icon_size_large_label">Grande</string>
     <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
     <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
+    <string name="settings_enhanced_icons_title">Iconos mejorados</string>
+    <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y filtros de profundidad a los íconos.</string>
 
     <string name="settings_section_appearance">Apariencia</string>
     <string name="settings_theme_mode_title">Tema</string>
@@ -156,30 +158,4 @@
     <string name="settings_invocation_halo_style_title">Paleta del halo</string>
     <string name="halo_style_monet">Tonos Monet</string>
     <string name="halo_style_vibrant">Degradado vibrante</string>
-
-    <!-- Inicio en ventana flotante (Freeform) -->
-    <string name="settings_category_freeform_title">Inicio en ventana libre</string>
-    <string name="settings_category_freeform_desc">Abrir apps seleccionadas en ventanas flotantes</string>
-    <string name="settings_section_freeform">Ventanas de forma libre</string>
-    <string name="freeform_enable_title">Abrir apps seleccionadas en ventana libre</string>
-    <string name="freeform_enable_desc">Desactivado por defecto. Usa el lanzamiento estándar cuando está apagado.</string>
-    <string name="freeform_select_apps_title">Apps seleccionadas</string>
-    <string name="freeform_select_apps_count_zero">Ninguna app seleccionada</string>
-    <string name="freeform_select_apps_count_one">1 app seleccionada</string>
-    <string name="freeform_select_apps_count_many">%1$d apps seleccionadas</string>
-    <string name="freeform_fallback_title">Volver al inicio normal si falla</string>
-    <string name="freeform_fallback_desc">Abre la app en modo normal automáticamente si el sistema rechaza el modo libre.</string>
-    <string name="freeform_compatibility_note">Usa las opciones nativas de ventana libre de Android sin inyectar barras de título sobre otras apps.</string>
-    <string name="freeform_selector_title">Apps en ventana libre</string>
-    <string name="freeform_selector_search_placeholder">Filtrar apps instaladas</string>
-    <string name="freeform_selector_clear_all">Limpiar</string>
-    <string name="freeform_selector_empty">No se encontraron apps coincidentes.</string>
-    <string name="freeform_fallback_notice">Modo libre no disponible; se abrió %1$s en modo normal.</string>
-    <string name="freeform_pill_focus">Enfocar</string>
-    <string name="freeform_pill_normal">Normal</string>
-    <string name="freeform_pill_dismiss">Ocultar</string>
-    <string name="cd_freeform_pill_drag">Arrastrar píldora de control libre</string>
-    <string name="cd_freeform_pill_focus">Enfocar ventana libre de %1$s</string>
-    <string name="cd_freeform_pill_normal">Abrir %1$s en pantalla completa</string>
-    <string name="cd_freeform_pill_dismiss">Ocultar píldora de control libre</string>
 </resources>

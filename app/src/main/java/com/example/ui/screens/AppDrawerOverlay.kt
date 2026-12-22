@@ -301,7 +301,7 @@ fun AppDrawerOverlay(
                 }
                 .testTag("app_drawer_sheet"),
             color = drawerBgColor,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {

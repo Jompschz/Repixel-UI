@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Apps
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -121,10 +119,12 @@ internal fun LayoutSettingsContent(
 internal fun IconsAppearanceSettingsContent(
     currentIconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
+    enhancedIconsEnabled: Boolean,
     currentThemeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
+    onToggleEnhancedIcons: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
 ) {
@@ -143,6 +143,16 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleShowHomeLabels,
         cardTestTag = "show_home_labels_card",
         switchTestTag = "show_home_labels_switch",
+    )
+
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_enhanced_icons_title),
+        description = stringResource(R.string.settings_enhanced_icons_desc),
+        icon = Icons.Rounded.AutoAwesome,
+        checked = enhancedIconsEnabled,
+        onCheckedChange = onToggleEnhancedIcons,
+        cardTestTag = "enhanced_icons_card",
+        switchTestTag = "enhanced_icons_switch",
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -320,109 +330,6 @@ internal fun PixelEdgeSettingsContent(
                 icon = Icons.Rounded.Security,
                 title = stringResource(R.string.pixel_edge_permissions_title),
                 description = stringResource(R.string.pixel_edge_permissions_desc),
-            )
-        }
-    }
-}
-
-@Composable
-internal fun FreeformSettingsContent(
-    freeformLaunchEnabled: Boolean,
-    freeformFallbackToNormal: Boolean,
-    selectedAppsCount: Int,
-    onToggleFreeformLaunch: (Boolean) -> Unit,
-    onToggleFreeformFallback: (Boolean) -> Unit,
-    onOpenAppSelector: () -> Unit,
-) {
-    SettingsSectionLabel(stringResource(R.string.settings_section_freeform))
-
-    SettingsToggleCard(
-        title = stringResource(R.string.freeform_enable_title),
-        description = stringResource(R.string.freeform_enable_desc),
-        icon = Icons.Rounded.PictureInPictureAlt,
-        checked = freeformLaunchEnabled,
-        onCheckedChange = onToggleFreeformLaunch,
-        cardTestTag = "freeform_launch_card",
-        switchTestTag = "freeform_launch_switch",
-    )
-
-    val countDescription = when (selectedAppsCount) {
-        0 -> stringResource(R.string.freeform_select_apps_count_zero)
-        1 -> stringResource(R.string.freeform_select_apps_count_one)
-        else -> stringResource(R.string.freeform_select_apps_count_many, selectedAppsCount)
-    }
-
-    Surface(
-        onClick = onOpenAppSelector,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("freeform_select_apps_card"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SettingsIconBadge(Icons.Rounded.Apps)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.freeform_select_apps_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = countDescription,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("freeform_selected_count_summary"),
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-
-    SettingsToggleCard(
-        title = stringResource(R.string.freeform_fallback_title),
-        description = stringResource(R.string.freeform_fallback_desc),
-        icon = Icons.Rounded.RestartAlt,
-        checked = freeformFallbackToNormal,
-        onCheckedChange = onToggleFreeformFallback,
-        cardTestTag = "freeform_fallback_card",
-        switchTestTag = "freeform_fallback_switch",
-    )
-
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Info,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(
-                text = stringResource(R.string.freeform_compatibility_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

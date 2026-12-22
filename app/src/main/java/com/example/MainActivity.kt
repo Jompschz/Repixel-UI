@@ -52,6 +52,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -102,11 +103,11 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.FloatingDragGhost
-import com.example.ui.components.FreeformControllerPill
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
+import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.UnifiedSearchBar
@@ -190,13 +191,7 @@ class MainActivity : ComponentActivity() {
                     onDeleteEmptyHomePage = viewModel::deleteEmptyHomePage,
                     onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
-                    onToggleFreeformLaunch = viewModel::setFreeformLaunchEnabled,
-                    onToggleFreeformFallback = viewModel::setFreeformFallbackToNormal,
-                    onToggleFreeformPackage = viewModel::toggleFreeformPackage,
-                    onClearFreeformPackages = viewModel::clearFreeformPackages,
-                    onFocusFreeformApp = viewModel::focusActiveFreeformApp,
-                    onLaunchAppFullscreenNormal = viewModel::launchAppFullscreenNormal,
-                    onDismissFreeformController = viewModel::dismissFreeformController,
+                    onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
                 )
             }
         }
@@ -255,13 +250,7 @@ fun RepixelLauncherRoot(
     onDeleteEmptyHomePage: (Int) -> Unit = {},
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
-    onToggleFreeformLaunch: (Boolean) -> Unit = {},
-    onToggleFreeformFallback: (Boolean) -> Unit = {},
-    onToggleFreeformPackage: (String) -> Unit = {},
-    onClearFreeformPackages: () -> Unit = {},
-    onFocusFreeformApp: (AppInfo) -> Boolean = { false },
-    onLaunchAppFullscreenNormal: (AppInfo) -> Boolean = { false },
-    onDismissFreeformController: () -> Unit = {},
+    onToggleEnhancedIcons: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -564,6 +553,7 @@ fun RepixelLauncherRoot(
         }
     }
 
+    CompositionLocalProvider(LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -632,16 +622,8 @@ fun RepixelLauncherRoot(
                     invocationHaloStyle = uiState.invocationHaloStyle,
                     onToggleInvocationHalo = onToggleInvocationHalo,
                     onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
-                    allApps = uiState.allApps,
-                    freeformLaunchEnabled = uiState.freeformLaunchEnabled,
-                    freeformFallbackToNormal = uiState.freeformFallbackToNormal,
-                    freeformSelectedPackages = uiState.freeformSelectedPackages,
-                    loadIcon = loadIcon,
-                    getCachedIcon = getCachedIcon,
-                    onToggleFreeformLaunch = onToggleFreeformLaunch,
-                    onToggleFreeformFallback = onToggleFreeformFallback,
-                    onToggleFreeformPackage = onToggleFreeformPackage,
-                    onClearFreeformPackages = onClearFreeformPackages,
+                    enhancedIconsEnabled = uiState.enhancedIconsEnabled,
+                    onToggleEnhancedIcons = onToggleEnhancedIcons,
                 )
             } else {
                 val clampedOverview = overviewProgress.coerceIn(0f, 1f)
@@ -873,9 +855,7 @@ fun RepixelLauncherRoot(
                     .graphicsLayer {
                         alpha = drawerProgress.value.coerceIn(0f, 1f)
                     }
-                    .background(
-                        MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.34f)
-                    )
+                    .background(ComposeColor.Transparent)
                     .testTag("drawer_wallpaper_scrim"),
             )
             AppDrawerOverlay(
@@ -1223,30 +1203,6 @@ fun RepixelLauncherRoot(
             )
         }
 
-        val activeFreeformApp = uiState.activeFreeformApp
-        if (activeFreeformApp != null &&
-            uiState.freeformLaunchEnabled &&
-            !uiState.isSettingsOpen &&
-            !dragState.isDragging &&
-            !isOverviewVisible
-        ) {
-            FreeformControllerPill(
-                app = activeFreeformApp,
-                onFocus = {
-                    RepixelHaptics.performSubtleTick(view, haptic)
-                    onFocusFreeformApp(activeFreeformApp)
-                },
-                onOpenNormal = {
-                    RepixelHaptics.performModeSwitch(view, haptic)
-                    onLaunchAppFullscreenNormal(activeFreeformApp)
-                },
-                onDismiss = {
-                    RepixelHaptics.performSubtleTick(view, haptic)
-                    onDismissFreeformController()
-                },
-            )
-        }
-
         if (uiState.invocationHaloEnabled && invocationHaloController.isVisible) {
             InvocationHaloOverlay(
                 controller = invocationHaloController,
@@ -1269,5 +1225,6 @@ fun RepixelLauncherRoot(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             )
         }
+    }
     }
 }

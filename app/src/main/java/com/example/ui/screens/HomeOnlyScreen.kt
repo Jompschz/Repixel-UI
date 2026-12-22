@@ -39,7 +39,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -70,7 +69,6 @@ import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
-import com.example.ui.components.PixelClockHeader
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.relativeBoundsTo
@@ -196,30 +194,11 @@ fun HomeOnlyScreen(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PixelClockHeader(
-                compact = true,
-                useWallpaperTextShadow = true,
-                onOpenSettings = {
-                    RepixelHaptics.performSubtleTick(view, haptic)
-                    onOpenSettings()
-                },
-                modifier = Modifier
-                    .padding(horizontal = screenOuterHorizontalPadding)
-                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .padding(
-                        top = 4.dp,
-                        start = dockInnerHorizontalPadding + 4.dp,
-                        end = dockInnerHorizontalPadding + 4.dp,
-                        bottom = 8.dp,
-                    )
-                    .alpha(if (showRemoveZone) 0.18f else 1f),
-            )
-
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(top = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val columns = gridSize.columns
@@ -261,8 +240,8 @@ fun HomeOnlyScreen(
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
                     bottomGap
                 val indicatorSpace = if (pageCount > 1) 32.dp else 10.dp
-                val pagerVerticalPadding = if (showHomeAppLabels) 4.dp else 12.dp
-                val availableGridHeight = (maxHeight - reservedBottomUiDp - indicatorSpace - pagerVerticalPadding)
+                val gridVerticalPadding = if (showHomeAppLabels) 4.dp else 8.dp
+                val availableGridHeight = (maxHeight - reservedBottomUiDp - indicatorSpace - gridVerticalPadding * 2)
                     .coerceAtLeast(180.dp)
                 val rowSlotHeight = availableGridHeight / rows
 
@@ -392,7 +371,10 @@ fun HomeOnlyScreen(
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxHeight()
-                                                .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                                .padding(
+                                                    horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding,
+                                                    vertical = gridVerticalPadding,
+                                                )
                                                 .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                                                 .fillMaxWidth()
                                                 .onGloballyPositioned { coords ->
@@ -433,7 +415,7 @@ fun HomeOnlyScreen(
                                                         .fillMaxHeight()
                                                         .padding(
                                                             horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding,
-                                                            vertical = if (showHomeAppLabels) 2.dp else 6.dp,
+                                                            vertical = gridVerticalPadding,
                                                         )
                                                         .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                                                         .fillMaxWidth()

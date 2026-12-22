@@ -34,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -64,7 +63,6 @@ import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
-import com.example.ui.components.PixelClockHeader
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.relativeBoundsTo
@@ -247,30 +245,11 @@ fun HomeWithDrawerScreen(
                 .testTag("home_content_container"),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PixelClockHeader(
-                compact = gridSize == HomeGridSize.GRID_4X7,
-                useWallpaperTextShadow = true,
-                onOpenSettings = {
-                    RepixelHaptics.performSubtleTick(view, haptic)
-                    onOpenSettings()
-                },
-                modifier = Modifier
-                    .padding(horizontal = screenOuterHorizontalPadding)
-                    .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                    .fillMaxWidth()
-                    .padding(
-                        top = 4.dp,
-                        start = dockInnerHorizontalPadding + 4.dp,
-                        end = dockInnerHorizontalPadding + 4.dp,
-                    )
-                    .alpha(if (showRemoveZone) 0.18f else 1f),
-            )
-
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 6.dp),
             ) {
                 val columns = gridSize.columns
                 val rows = gridSize.rows
@@ -304,12 +283,13 @@ fun HomeWithDrawerScreen(
                 val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
                 val indicatorReservedDp = if (pageCount > 1) 28.dp else 0.dp
 
+                val gridVerticalPadding = if (showHomeAppLabels) 4.dp else 8.dp
                 // Reserve space at bottom for Dock + indicator/pill + 20.dp gap + shared UnifiedSearchBar (60.dp)
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
                     bottomGap +
                     indicatorReservedDp
-                val availableGridHeight = (maxHeight - reservedBottomUiDp).coerceAtLeast(180.dp)
+                val availableGridHeight = (maxHeight - reservedBottomUiDp - gridVerticalPadding * 2).coerceAtLeast(180.dp)
                 val rowSlotHeight = (availableGridHeight / rows).coerceAtLeast(48.dp)
 
                 val adaptedVerticalPadding = when {
@@ -389,7 +369,10 @@ fun HomeWithDrawerScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                .padding(
+                                    horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding,
+                                    vertical = gridVerticalPadding,
+                                )
                                 .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                                 .fillMaxWidth()
                                 .onGloballyPositioned { coords ->
@@ -430,7 +413,10 @@ fun HomeWithDrawerScreen(
                                     Column(
                                         modifier = Modifier
                                             .fillMaxHeight()
-                                            .padding(horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding)
+                                            .padding(
+                                                horizontal = screenOuterHorizontalPadding + dockInnerHorizontalPadding,
+                                                vertical = gridVerticalPadding,
+                                            )
                                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                                             .fillMaxWidth()
                                             .then(editGridOutlineModifier),

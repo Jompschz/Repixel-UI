@@ -67,6 +67,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -154,9 +155,7 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 
 @Composable
 fun resolveDrawerContainerColor(): Color {
-    val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val alpha = if (isDarkTheme) 0.95f else 0.97f
-    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = alpha)
+    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f)
 }
 
 @Composable
@@ -235,6 +234,8 @@ fun LayoutCoordinates.relativeOffsetTo(rootCoords: LayoutCoordinates?, localOffs
     }
 }
 
+val LocalEnhancedIconsEnabled = compositionLocalOf { false }
+
 @Composable
 fun AppIconGraphic(
     app: AppInfo,
@@ -242,6 +243,7 @@ fun AppIconGraphic(
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
+    enhancedIcons: Boolean = LocalEnhancedIconsEnabled.current,
 ) {
     val processedIcon by produceState<ProcessedAppIcon?>(
         initialValue = getCachedIcon(app),
@@ -258,6 +260,33 @@ fun AppIconGraphic(
     )
 
     val loaded = processedIcon
+
+    if (!enhancedIcons) {
+        Box(
+            modifier = modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (loaded != null) {
+                Image(
+                    bitmap = loaded.bitmap,
+                    contentDescription = stringResource(R.string.cd_app_icon, app.label),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(iconAlpha),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Apps,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        return
+    }
+
     val baseTonalContainer = MaterialTheme.colorScheme.surfaceContainerHighest
     val containerColor = remember(loaded?.iconType, loaded?.averageColor, baseTonalContainer) {
         when (loaded?.iconType) {

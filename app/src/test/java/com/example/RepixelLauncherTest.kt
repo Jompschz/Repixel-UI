@@ -37,8 +37,6 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.AppLaunchOutcome
-import com.example.data.FreeformLaunchHelper
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
@@ -136,8 +134,12 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("open_drawer_button").performClick()
         assertTrue(drawerOpened)
 
-        composeRule.onNodeWithTag("settings_button").performClick()
-        assertTrue(settingsOpened)
+        // Clock header and Home settings button have been removed; grid reclaims the top space
+        composeRule.onNodeWithTag("settings_button").assertDoesNotExist()
+        val rootBounds = composeRule.onNodeWithTag("home_drawer_mode_screen").getBoundsInRoot()
+        val gridBounds = composeRule.onNodeWithTag("home_drawer_grid_area").getBoundsInRoot()
+        assertTrue((gridBounds.top - rootBounds.top) < 40.dp)
+        assertFalse(settingsOpened)
     }
 
     @Test
@@ -363,6 +365,9 @@ class RepixelLauncherTest {
         var selectedThemeMode: ThemeMode? = null
         var defaultLauncherClicked = false
 
+        var enhancedIconsEnabled: Boolean? = null
+        assertFalse(LauncherUiState().enhancedIconsEnabled)
+
         composeRule.setContent {
             RepixelTheme {
                 RepixelLauncherRoot(
@@ -375,6 +380,7 @@ class RepixelLauncherTest {
                         homeGridSize = HomeGridSize.GRID_4X6,
                         appIconSizeOption = AppIconSizeOption.MEDIUM,
                         showHomeAppLabels = true,
+                        enhancedIconsEnabled = false,
                         showDockBackground = true,
                         searchSpherePosition = SearchSpherePosition.LEFT,
                         hapticsEnabled = true,
@@ -395,6 +401,7 @@ class RepixelLauncherTest {
                     onSelectGridSize = { selectedGrid = it },
                     onSelectIconSize = { selectedIconSize = it },
                     onToggleShowHomeLabels = { showHomeLabels = it },
+                    onToggleEnhancedIcons = { enhancedIconsEnabled = it },
                     onToggleShowDockBackground = { showDockBackground = it },
                     onSelectSearchSpherePosition = { selectedSearchSpherePos = it },
                     onToggleHaptics = { hapticsEnabled = it },
@@ -445,6 +452,8 @@ class RepixelLauncherTest {
         assertEquals(AppIconSizeOption.LARGE, selectedIconSize)
         composeRule.onNodeWithTag("show_home_labels_switch").performScrollTo().performClick()
         assertEquals(false, showHomeLabels)
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
+        assertEquals(true, enhancedIconsEnabled)
         composeRule.onNodeWithTag("theme_mode_dark_option").performScrollTo().performClick()
         assertEquals(ThemeMode.DARK, selectedThemeMode)
         composeRule.onNodeWithTag("settings_back_button").performClick()
@@ -1747,7 +1756,7 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun drawerBackgroundColor_usesTranslucentMonetAlphaInLightAndDarkThemes() {
+    fun drawerBackgroundColor_isCompletelyOpaqueInLightAndDarkThemes() {
         var useDarkTheme by mutableStateOf(false)
         var capturedDrawerColor by mutableStateOf(Color.Unspecified)
         var capturedSurfaceContainer by mutableStateOf(Color.Unspecified)
@@ -1787,13 +1796,15 @@ class RepixelLauncherTest {
             }
         }
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 0.97f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
+        assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
 
         useDarkTheme = true
         composeRule.waitForIdle()
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 0.95f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
+        assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
     }
 
@@ -3330,236 +3341,6 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("invocation_halo_overlay").assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(700)
         composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
-    }
-
-    @Test
-    fun freeformLaunchHelper_respectsToggleSelectedSetAndFallback() {
-        val defaults = LauncherUiState()
-        assertFalse(defaults.freeformLaunchEnabled)
-        assertTrue(defaults.freeformFallbackToNormal)
-        assertTrue(defaults.freeformSelectedPackages.isEmpty())
-
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val targetApp = sampleApps[0]
-        val unselectedApp = sampleApps[1]
-        val selectedSet = setOf(targetApp.packageName)
-
-        // 1. Toggle OFF -> standard intent with no ActivityOptions bundle
-        var capturedOptionsCount = 0
-        val offOutcome = FreeformLaunchHelper.launchApp(
-            context = context,
-            app = targetApp,
-            freeformEnabled = false,
-            selectedPackages = selectedSet,
-            fallbackToNormal = true,
-            startActivityFn = { _, options ->
-                if (options != null) capturedOptionsCount++
-            },
-        )
-        assertEquals(AppLaunchOutcome.NORMAL, offOutcome)
-        assertEquals(0, capturedOptionsCount)
-
-        // 2. Toggle ON, unselected package -> standard launch
-        val unselectedOutcome = FreeformLaunchHelper.launchApp(
-            context = context,
-            app = unselectedApp,
-            freeformEnabled = true,
-            selectedPackages = selectedSet,
-            fallbackToNormal = true,
-            startActivityFn = { _, options ->
-                if (options != null) capturedOptionsCount++
-            },
-        )
-        assertEquals(AppLaunchOutcome.NORMAL, unselectedOutcome)
-        assertEquals(0, capturedOptionsCount)
-
-        // 3. Toggle ON, selected package -> freeform ActivityOptions with windowing mode 5
-        var launchedWindowingMode = -1
-        val freeformOutcome = FreeformLaunchHelper.launchApp(
-            context = context,
-            app = targetApp,
-            freeformEnabled = true,
-            selectedPackages = selectedSet,
-            fallbackToNormal = true,
-            startActivityFn = { _, options ->
-                assertNotNull(options)
-                launchedWindowingMode = options!!.getInt(FreeformLaunchHelper.KEY_WINDOWING_MODE, -1)
-            },
-        )
-        assertEquals(AppLaunchOutcome.FREEFORM, freeformOutcome)
-        assertEquals(FreeformLaunchHelper.WINDOWING_MODE_FREEFORM, launchedWindowingMode)
-
-        // 4. Freeform throws SecurityException + fallback ON -> automatic fallback to normal launch
-        var attempts = 0
-        val fallbackOutcome = FreeformLaunchHelper.launchApp(
-            context = context,
-            app = targetApp,
-            freeformEnabled = true,
-            selectedPackages = selectedSet,
-            fallbackToNormal = true,
-            startActivityFn = { _, options ->
-                attempts++
-                if (options != null) {
-                    throw SecurityException("Freeform denied by OEM")
-                }
-            },
-        )
-        assertEquals(AppLaunchOutcome.FALLBACK_NORMAL, fallbackOutcome)
-        assertEquals(2, attempts)
-
-        // 5. Freeform throws SecurityException + fallback OFF -> returns FAILED without retry
-        var noFallbackAttempts = 0
-        val deniedOutcome = FreeformLaunchHelper.launchApp(
-            context = context,
-            app = targetApp,
-            freeformEnabled = true,
-            selectedPackages = selectedSet,
-            fallbackToNormal = false,
-            startActivityFn = { _, _ ->
-                noFallbackAttempts++
-                throw SecurityException("Freeform denied by OEM")
-            },
-        )
-        assertEquals(AppLaunchOutcome.FAILED, deniedOutcome)
-        assertEquals(1, noFallbackAttempts)
-    }
-
-    @Test
-    fun settingsFreeform_toggleAndSearchableAppSelectorManageSelectedPackages() {
-        var freeformEnabled by mutableStateOf(false)
-        var fallbackEnabled by mutableStateOf(true)
-        var selectedPackages by mutableStateOf(emptySet<String>())
-
-        composeRule.setContent {
-            RepixelTheme {
-                RepixelLauncherRoot(
-                    uiState = LauncherUiState(
-                        isLoading = false,
-                        allApps = sampleApps,
-                        filteredApps = sampleApps,
-                        dockSlots = sampleApps.take(4),
-                        isSettingsOpen = true,
-                        freeformLaunchEnabled = freeformEnabled,
-                        freeformFallbackToNormal = fallbackEnabled,
-                        freeformSelectedPackages = selectedPackages,
-                    ),
-                    loadIcon = { null },
-                    getCachedIcon = { null },
-                    onAppClick = { true },
-                    onAppLongClick = {},
-                    onOpenDrawer = {},
-                    onCloseDrawer = {},
-                    onSearchQueryChanged = {},
-                    onOpenSettings = {},
-                    onCloseSettings = {},
-                    onSelectMode = {},
-                    onSelectGridSize = {},
-                    onSelectIconSize = {},
-                    onToggleShowHomeLabels = {},
-                    onOpenDefaultLauncherSettings = { true },
-                    onToggleDockPin = { true },
-                    onOpenAppInfo = { true },
-                    onDismissAppActions = {},
-                    onResetDock = {},
-                    onToggleFreeformLaunch = { freeformEnabled = it },
-                    onToggleFreeformFallback = { fallbackEnabled = it },
-                    onToggleFreeformPackage = { pkg ->
-                        selectedPackages = if (pkg in selectedPackages) {
-                            selectedPackages - pkg
-                        } else {
-                            selectedPackages + pkg
-                        }
-                    },
-                    onClearFreeformPackages = { selectedPackages = emptySet() },
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("settings_category_freeform").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("freeform_launch_switch").performClick()
-        composeRule.waitForIdle()
-        assertTrue(freeformEnabled)
-
-        composeRule.onNodeWithTag("freeform_select_apps_card").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("freeform_app_selector_screen").assertIsDisplayed()
-
-        // Filter installed apps and select matching package
-        val targetApp = sampleApps[0]
-        composeRule.onNodeWithTag("freeform_selector_search_input").performTextInput("Calc")
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("freeform_app_row_${targetApp.packageName}").performClick()
-        composeRule.waitForIdle()
-        assertTrue(targetApp.packageName in selectedPackages)
-
-        // Clear all resets selection cleanly
-        composeRule.onNodeWithTag("freeform_selector_clear_all").performClick()
-        composeRule.waitForIdle()
-        assertTrue(selectedPackages.isEmpty())
-    }
-
-    @Test
-    fun freeformControllerPill_showsQuickActionsAndInvokesFocusNormalDismiss() {
-        var activeApp by mutableStateOf<AppInfo?>(sampleApps[0])
-        var focusedApp: AppInfo? = null
-        var normalizedApp: AppInfo? = null
-
-        composeRule.setContent {
-            RepixelTheme {
-                RepixelLauncherRoot(
-                    uiState = LauncherUiState(
-                        isLoading = false,
-                        allApps = sampleApps,
-                        filteredApps = sampleApps,
-                        dockSlots = sampleApps.take(4),
-                        freeformLaunchEnabled = true,
-                        freeformSelectedPackages = setOf(sampleApps[0].packageName),
-                        activeFreeformApp = activeApp,
-                    ),
-                    loadIcon = { null },
-                    getCachedIcon = { null },
-                    onAppClick = { true },
-                    onAppLongClick = {},
-                    onOpenDrawer = {},
-                    onCloseDrawer = {},
-                    onSearchQueryChanged = {},
-                    onOpenSettings = {},
-                    onCloseSettings = {},
-                    onSelectMode = {},
-                    onSelectGridSize = {},
-                    onSelectIconSize = {},
-                    onToggleShowHomeLabels = {},
-                    onOpenDefaultLauncherSettings = { true },
-                    onToggleDockPin = { true },
-                    onOpenAppInfo = { true },
-                    onDismissAppActions = {},
-                    onResetDock = {},
-                    onFocusFreeformApp = { app ->
-                        focusedApp = app
-                        true
-                    },
-                    onLaunchAppFullscreenNormal = { app ->
-                        normalizedApp = app
-                        true
-                    },
-                    onDismissFreeformController = { activeApp = null },
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("freeform_controller_pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("freeform_pill_focus").performClick()
-        assertEquals(sampleApps[0], focusedApp)
-
-        composeRule.onNodeWithTag("freeform_pill_normal").performClick()
-        assertEquals(sampleApps[0], normalizedApp)
-
-        composeRule.onNodeWithTag("freeform_pill_dismiss").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("freeform_controller_pill").assertDoesNotExist()
     }
 }
 

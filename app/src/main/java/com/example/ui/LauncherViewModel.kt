@@ -3,7 +3,6 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AppLaunchOutcome
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
@@ -45,7 +44,6 @@ class LauncherViewModel(
     private val pagerResetTriggerFlow = MutableStateFlow(0)
     private val homeNavigationStateFlow = MutableStateFlow(HomeNavigationState.Home)
     private val explicitEmptyPagesFlow = MutableStateFlow<Set<Int>>(emptySet())
-    private val activeFreeformAppFlow = MutableStateFlow<AppInfo?>(null)
 
     private data class NavigationFlags(
         val isDrawerOpen: Boolean,
@@ -55,13 +53,6 @@ class LauncherViewModel(
         val pagerResetTrigger: Int,
         val homeNavigationState: HomeNavigationState,
         val explicitEmptyPages: Set<Int>,
-        val activeFreeformApp: AppInfo?,
-    )
-
-    private data class FreeformPrefs(
-        val enabled: Boolean,
-        val fallbackToNormal: Boolean,
-        val selectedPackages: Set<String>,
     )
 
     private data class PreferencesSnapshot(
@@ -69,6 +60,7 @@ class LauncherViewModel(
         val gridSize: HomeGridSize,
         val iconSizeOption: AppIconSizeOption,
         val showHomeAppLabels: Boolean,
+        val enhancedIconsEnabled: Boolean,
         val showDockBackground: Boolean,
         val searchSpherePosition: SearchSpherePosition,
         val hapticsEnabled: Boolean,
@@ -81,9 +73,6 @@ class LauncherViewModel(
         val defaultHomePage: Int,
         val invocationHaloEnabled: Boolean,
         val invocationHaloStyle: InvocationHaloStyle,
-        val freeformLaunchEnabled: Boolean,
-        val freeformFallbackToNormal: Boolean,
-        val freeformSelectedPackages: Set<String>,
     )
 
     private val navigationFlagsFlow = combine(
@@ -95,21 +84,18 @@ class LauncherViewModel(
             pagerResetTriggerFlow,
             homeNavigationStateFlow,
             explicitEmptyPagesFlow,
-            activeFreeformAppFlow,
-        ) { pagerReset, navState, emptyPages, activeFreeformApp ->
-            listOf(pagerReset, navState, emptyPages, activeFreeformApp)
+        ) { pagerReset, navState, emptyPages ->
+            Triple(pagerReset, navState, emptyPages)
         },
     ) { drawerOpen, settingsOpen, defaultLauncher, selectedApp, homeNav ->
-        @Suppress("UNCHECKED_CAST")
         NavigationFlags(
             isDrawerOpen = drawerOpen,
             isSettingsOpen = settingsOpen,
             isDefaultLauncher = defaultLauncher,
             selectedAppForMenu = selectedApp,
-            pagerResetTrigger = homeNav[0] as Int,
-            homeNavigationState = homeNav[1] as HomeNavigationState,
-            explicitEmptyPages = homeNav[2] as Set<Int>,
-            activeFreeformApp = homeNav[3] as AppInfo?,
+            pagerResetTrigger = homeNav.first,
+            homeNavigationState = homeNav.second,
+            explicitEmptyPages = homeNav.third,
         )
     }
 
@@ -132,8 +118,9 @@ class LauncherViewModel(
             preferencesRepository.showDockBackground,
             preferencesRepository.searchSpherePosition,
             preferencesRepository.hapticsEnabled,
-        ) { showDockBackground, searchSpherePosition, hapticsEnabled ->
-            Triple(showDockBackground, searchSpherePosition, hapticsEnabled)
+            preferencesRepository.enhancedIconsEnabled,
+        ) { showDockBackground, searchSpherePosition, hapticsEnabled, enhancedIconsEnabled ->
+            listOf(showDockBackground, searchSpherePosition, hapticsEnabled, enhancedIconsEnabled)
         },
     ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
         listOf(
@@ -141,9 +128,10 @@ class LauncherViewModel(
             gridSize,
             iconSizeOption,
             showHomeLabels,
-            dockAndSearch.first,
-            dockAndSearch.second,
-            dockAndSearch.third,
+            dockAndSearch[0],
+            dockAndSearch[1],
+            dockAndSearch[2],
+            dockAndSearch[3],
         )
     }
 
@@ -156,30 +144,18 @@ class LauncherViewModel(
         listOf(savedDockSlots, homeItems, homeOnlyItems, defaultHomePage)
     }
 
-    private val freeformPrefsFlow = combine(
-        preferencesRepository.freeformLaunchEnabled,
-        preferencesRepository.freeformFallbackToNormal,
-        preferencesRepository.freeformSelectedPackages,
-    ) { enabled, fallback, selectedPackages ->
-        FreeformPrefs(
-            enabled = enabled,
-            fallbackToNormal = fallback,
-            selectedPackages = selectedPackages,
-        )
-    }
-
     @Suppress("UNCHECKED_CAST")
     private val preferencesSnapshotFlow = combine(
         displayPrefsFlow,
         extraPrefsFlow,
         layoutPrefsFlow,
-        freeformPrefsFlow,
-    ) { display, extra, layout, freeform ->
+    ) { display, extra, layout ->
         PreferencesSnapshot(
             mode = display[0] as LauncherMode,
             gridSize = display[1] as HomeGridSize,
             iconSizeOption = display[2] as AppIconSizeOption,
             showHomeAppLabels = display[3] as Boolean,
+            enhancedIconsEnabled = display[7] as Boolean,
             showDockBackground = display[4] as Boolean,
             searchSpherePosition = display[5] as SearchSpherePosition,
             hapticsEnabled = display[6] as Boolean,
@@ -192,9 +168,6 @@ class LauncherViewModel(
             defaultHomePage = layout[3] as Int,
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
-            freeformLaunchEnabled = freeform.enabled,
-            freeformFallbackToNormal = freeform.fallbackToNormal,
-            freeformSelectedPackages = freeform.selectedPackages,
         )
     }
 
@@ -263,6 +236,7 @@ class LauncherViewModel(
             homeGridSize = prefs.gridSize,
             appIconSizeOption = prefs.iconSizeOption,
             showHomeAppLabels = prefs.showHomeAppLabels,
+            enhancedIconsEnabled = prefs.enhancedIconsEnabled,
             showDockBackground = prefs.showDockBackground,
             searchSpherePosition = prefs.searchSpherePosition,
             hapticsEnabled = prefs.hapticsEnabled,
@@ -279,14 +253,6 @@ class LauncherViewModel(
             explicitEmptyPages = nav.explicitEmptyPages,
             invocationHaloEnabled = prefs.invocationHaloEnabled,
             invocationHaloStyle = prefs.invocationHaloStyle,
-            freeformLaunchEnabled = prefs.freeformLaunchEnabled,
-            freeformFallbackToNormal = prefs.freeformFallbackToNormal,
-            freeformSelectedPackages = prefs.freeformSelectedPackages,
-            activeFreeformApp = nav.activeFreeformApp?.takeIf { active ->
-                prefs.freeformLaunchEnabled &&
-                    active.packageName in prefs.freeformSelectedPackages &&
-                    allApps.any { it.componentKey == active.componentKey }
-            },
         )
     }.stateIn(
         scope = viewModelScope,
@@ -324,66 +290,13 @@ class LauncherViewModel(
     fun getCachedIcon(app: AppInfo): ProcessedAppIcon? = appsRepository.getCachedIcon(app.componentKey)
 
     fun launchApp(app: AppInfo): Boolean {
-        val state = uiState.value
-        val outcome = appsRepository.launchAppWithOutcome(
-            app = app,
-            freeformEnabled = state.freeformLaunchEnabled,
-            selectedFreeformPackages = state.freeformSelectedPackages,
-            fallbackToNormal = state.freeformFallbackToNormal,
-            forceNormal = false,
-            reorderToFront = false,
-        )
-        val launched = outcome != AppLaunchOutcome.FAILED
+        val launched = appsRepository.launchApp(app)
         if (launched) {
             selectedAppForMenuFlow.value = null
             isDrawerOpenFlow.value = false
             searchQueryFlow.value = ""
-            activeFreeformAppFlow.value = if (outcome == AppLaunchOutcome.FREEFORM) {
-                app
-            } else {
-                null
-            }
         }
         return launched
-    }
-
-    fun focusActiveFreeformApp(app: AppInfo): Boolean {
-        val state = uiState.value
-        val outcome = appsRepository.launchAppWithOutcome(
-            app = app,
-            freeformEnabled = state.freeformLaunchEnabled,
-            selectedFreeformPackages = state.freeformSelectedPackages,
-            fallbackToNormal = state.freeformFallbackToNormal,
-            forceNormal = false,
-            reorderToFront = true,
-        )
-        if (outcome == AppLaunchOutcome.FALLBACK_NORMAL) {
-            activeFreeformAppFlow.value = null
-        }
-        return outcome != AppLaunchOutcome.FAILED
-    }
-
-    fun launchAppFullscreenNormal(app: AppInfo): Boolean {
-        val outcome = appsRepository.launchAppWithOutcome(
-            app = app,
-            freeformEnabled = false,
-            selectedFreeformPackages = emptySet(),
-            fallbackToNormal = true,
-            forceNormal = true,
-            reorderToFront = false,
-        )
-        if (outcome != AppLaunchOutcome.FAILED) {
-            activeFreeformAppFlow.value = null
-            selectedAppForMenuFlow.value = null
-            isDrawerOpenFlow.value = false
-            searchQueryFlow.value = ""
-            return true
-        }
-        return false
-    }
-
-    fun dismissFreeformController() {
-        activeFreeformAppFlow.value = null
     }
 
     fun onSearchQueryChanged(query: String) {
@@ -527,6 +440,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setEnhancedIconsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setEnhancedIconsEnabled(enabled)
+        }
+    }
+
     fun setShowDockBackground(show: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setShowDockBackground(show)
@@ -572,37 +491,6 @@ class LauncherViewModel(
     fun setInvocationHaloStyle(style: InvocationHaloStyle) {
         viewModelScope.launch {
             preferencesRepository.setInvocationHaloStyle(style)
-        }
-    }
-
-    fun setFreeformLaunchEnabled(enabled: Boolean) {
-        if (!enabled) {
-            activeFreeformAppFlow.value = null
-        }
-        viewModelScope.launch {
-            preferencesRepository.setFreeformLaunchEnabled(enabled)
-        }
-    }
-
-    fun setFreeformFallbackToNormal(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setFreeformFallbackToNormal(enabled)
-        }
-    }
-
-    fun toggleFreeformPackage(packageName: String) {
-        if (activeFreeformAppFlow.value?.packageName == packageName) {
-            activeFreeformAppFlow.value = null
-        }
-        viewModelScope.launch {
-            preferencesRepository.toggleFreeformPackage(packageName)
-        }
-    }
-
-    fun clearFreeformPackages() {
-        activeFreeformAppFlow.value = null
-        viewModelScope.launch {
-            preferencesRepository.setFreeformSelectedPackages(emptySet())
         }
     }
 
