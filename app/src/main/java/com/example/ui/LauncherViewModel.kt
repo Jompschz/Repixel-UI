@@ -1,17 +1,21 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.WallpaperBlurCache
+import com.example.data.WallpaperBlurSnapshot
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.HomeNavigationState
+import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -33,6 +37,9 @@ class LauncherViewModel(
 
     private val appsRepository = InstalledAppsRepository(application)
     private val preferencesRepository = LauncherPreferencesRepository(application)
+    private val wallpaperBlurCache = WallpaperBlurCache(application)
+
+    val wallpaperBlurState: StateFlow<WallpaperBlurSnapshot> = wallpaperBlurCache.snapshot
 
     private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
     private val defaultDockAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -62,6 +69,8 @@ class LauncherViewModel(
         val iconSizeOption: AppIconSizeOption,
         val showHomeAppLabels: Boolean,
         val enhancedIconsEnabled: Boolean,
+        val iconBevelStrength: IconBevelStrength,
+        val iconBevelSoftGlowEnabled: Boolean,
         val showDockBackground: Boolean,
         val searchSpherePosition: SearchSpherePosition,
         val hapticsEnabled: Boolean,
@@ -119,13 +128,21 @@ class LauncherViewModel(
             preferencesRepository.showDockBackground,
             preferencesRepository.searchSpherePosition,
             preferencesRepository.hapticsEnabled,
-            preferencesRepository.enhancedIconsEnabled,
-        ) { showDockBackground, searchSpherePosition, hapticsEnabled, enhancedIconsEnabled ->
+            combine(
+                preferencesRepository.enhancedIconsEnabled,
+                preferencesRepository.iconBevelStrength,
+                preferencesRepository.iconBevelSoftGlowEnabled,
+            ) { enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled ->
+                Triple(enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled)
+            },
+        ) { showDockBackground, searchSpherePosition, hapticsEnabled, iconStyle ->
             listOf(
                 showDockBackground,
                 searchSpherePosition,
                 hapticsEnabled,
-                enhancedIconsEnabled,
+                iconStyle.first,
+                iconStyle.second,
+                iconStyle.third,
             )
         },
     ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
@@ -138,6 +155,8 @@ class LauncherViewModel(
             dockAndSearch[1],
             dockAndSearch[2],
             dockAndSearch[3],
+            dockAndSearch[4],
+            dockAndSearch[5],
         )
     }
 
@@ -162,6 +181,8 @@ class LauncherViewModel(
             iconSizeOption = display[2] as AppIconSizeOption,
             showHomeAppLabels = display[3] as Boolean,
             enhancedIconsEnabled = display[7] as Boolean,
+            iconBevelStrength = display[8] as IconBevelStrength,
+            iconBevelSoftGlowEnabled = display[9] as Boolean,
             showDockBackground = display[4] as Boolean,
             searchSpherePosition = display[5] as SearchSpherePosition,
             hapticsEnabled = display[6] as Boolean,
@@ -243,6 +264,8 @@ class LauncherViewModel(
             appIconSizeOption = prefs.iconSizeOption,
             showHomeAppLabels = prefs.showHomeAppLabels,
             enhancedIconsEnabled = prefs.enhancedIconsEnabled,
+            iconBevelStrength = prefs.iconBevelStrength,
+            iconBevelSoftGlowEnabled = prefs.iconBevelSoftGlowEnabled,
             showDockBackground = prefs.showDockBackground,
             searchSpherePosition = prefs.searchSpherePosition,
             hapticsEnabled = prefs.hapticsEnabled,
@@ -269,10 +292,16 @@ class LauncherViewModel(
     init {
         refreshInstalledApps()
         refreshDefaultLauncherStatus()
+        refreshWallpaperBlur()
         viewModelScope.launch {
             appsRepository.observePackageChanges().collect {
                 refreshInstalledApps()
                 refreshDefaultLauncherStatus()
+            }
+        }
+        viewModelScope.launch {
+            wallpaperBlurCache.observeWallpaperChanges().collect {
+                wallpaperBlurCache.refreshIfNeeded(force = true)
             }
         }
     }
@@ -317,6 +346,27 @@ class LauncherViewModel(
 
     fun refreshDefaultLauncherStatus() {
         isDefaultLauncherFlow.value = appsRepository.isDefaultLauncher()
+    }
+
+    fun refreshWallpaperBlur(screenWidthPx: Int = 0, screenHeightPx: Int = 0) {
+        viewModelScope.launch {
+            wallpaperBlurCache.refreshIfNeeded(
+                screenWidthPx = screenWidthPx,
+                screenHeightPx = screenHeightPx,
+            )
+        }
+    }
+
+    fun setCustomBlurWallpaper(uri: Uri) {
+        viewModelScope.launch {
+            wallpaperBlurCache.setCustomWallpaperUri(uri)
+        }
+    }
+
+    fun clearCustomBlurWallpaper() {
+        viewModelScope.launch {
+            wallpaperBlurCache.clearCustomWallpaper()
+        }
     }
 
     suspend fun loadIcon(app: AppInfo): ProcessedAppIcon? = appsRepository.loadAppIcon(app)
@@ -477,6 +527,18 @@ class LauncherViewModel(
     fun setEnhancedIconsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setEnhancedIconsEnabled(enabled)
+        }
+    }
+
+    fun setIconBevelStrength(strength: IconBevelStrength) {
+        viewModelScope.launch {
+            preferencesRepository.setIconBevelStrength(strength)
+        }
+    }
+
+    fun setIconBevelSoftGlowEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setIconBevelSoftGlowEnabled(enabled)
         }
     }
 

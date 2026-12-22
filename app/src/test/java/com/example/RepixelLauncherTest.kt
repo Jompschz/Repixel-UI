@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -40,11 +41,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.WallpaperBlurCache
+import com.example.data.WallpaperBlurSource
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.IconBevelStrength
 import com.example.model.IconType
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
@@ -3394,8 +3398,12 @@ class RepixelLauncherTest {
     @Test
     fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
         assertFalse(LauncherUiState().enhancedIconsEnabled)
+        assertEquals(IconBevelStrength.MEDIUM, LauncherUiState().iconBevelStrength)
+        assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
         var enhancedState by mutableStateOf(false)
+        var bevelStrengthState by mutableStateOf(IconBevelStrength.MEDIUM)
+        var bevelSoftGlowState by mutableStateOf(false)
         var loadIconCalls = 0
         val sampleBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
             eraseColor(AndroidColor.rgb(90, 120, 190))
@@ -3415,6 +3423,8 @@ class RepixelLauncherTest {
                         dockSlots = sampleApps.take(4),
                         isSettingsOpen = true,
                         enhancedIconsEnabled = enhancedState,
+                        iconBevelStrength = bevelStrengthState,
+                        iconBevelSoftGlowEnabled = bevelSoftGlowState,
                     ),
                     loadIcon = {
                         loadIconCalls++
@@ -3438,6 +3448,8 @@ class RepixelLauncherTest {
                     onDismissAppActions = {},
                     onResetDock = {},
                     onToggleEnhancedIcons = { enhancedState = it },
+                    onSelectBevelStrength = { bevelStrengthState = it },
+                    onToggleBevelSoftGlow = { bevelSoftGlowState = it },
                 )
             }
         }
@@ -3445,16 +3457,196 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Single unified Enhanced Icons switch with Experimental badge (no separate bevel switch)
+        // Single unified Enhanced Icons switch with Experimental badge (sub-controls hidden while OFF)
         composeRule.onNodeWithTag("enhanced_icons_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("enhanced_icons_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("icon_bevel_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("icon_bevel_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
         assertFalse(enhancedState)
 
+        // Enable Enhanced Icons -> Bevel strength slider and Soft bevel glow toggle become visible
         composeRule.onNodeWithTag("enhanced_icons_switch").performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedState)
         assertEquals(0, loadIconCalls)
+
+        val slider = composeRule.onNodeWithTag("icon_bevel_strength_slider").performScrollTo()
+        slider.assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_low_option").assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_medium_option").assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_high_option").assertIsDisplayed()
+
+        // Step 0 -> Low
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
+
+        // Step 2 -> High
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
+
+        // Tap Medium label -> Medium
+        composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+
+        // Soft bevel glow toggle with Experimental badge (OFF by default -> toggles ON)
+        composeRule.onNodeWithTag("bevel_soft_glow_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_soft_glow_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
+        assertFalse(bevelSoftGlowState)
+        composeRule.onNodeWithTag("bevel_soft_glow_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(bevelSoftGlowState)
+    }
+
+    @Test
+    fun wallpaperBlurCache_blursBitmapAndComputesExactCoordinateAlignedCrop() {
+        val w = 64
+        val h = 128
+        val source = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(w * h)
+        for (y in 0 until h) {
+            val color = if (y < h / 2) AndroidColor.WHITE else AndroidColor.BLACK
+            for (x in 0 until w) {
+                pixels[y * w + x] = color
+            }
+        }
+        source.setPixels(pixels, 0, w, 0, 0, w, h)
+
+        val blurred = WallpaperBlurCache.stackBlur(source, radius = 8)
+        assertEquals(w, blurred.width)
+        assertEquals(h, blurred.height)
+
+        // Boundary row should now be smoothly blended (mid-gray) instead of harsh black/white
+        val boundaryPixel = blurred.getPixel(w / 2, h / 2)
+        val redChannel = AndroidColor.red(boundaryPixel)
+        assertTrue("Expected blurred mid-tone at boundary, got red=$redChannel", redChannel in 60..195)
+
+        // Exact portrait-matched coordinate mapping (root 1080x2400, bitmap 162x360)
+        val dockRect = Rect(left = 54f, top = 1920f, right = 1026f, bottom = 2160f)
+        val portraitCrop = WallpaperBlurCache.computeCroppedWallpaperSourceRect(
+            bitmapWidth = 162,
+            bitmapHeight = 360,
+            rootWidthPx = 1080f,
+            rootHeightPx = 2400f,
+            targetBoundsInRoot = dockRect,
+        )
+        assertNotNull(portraitCrop)
+        val (offset, size) = portraitCrop!!
+        assertEquals(8, offset.x)
+        assertEquals(288, offset.y)
+        assertEquals(146, size.width)
+        assertEquals(36, size.height)
+
+        // Wide parallax wallpaper (324x360) should center-crop horizontally
+        val wideCrop = WallpaperBlurCache.computeCroppedWallpaperSourceRect(
+            bitmapWidth = 324,
+            bitmapHeight = 360,
+            rootWidthPx = 1080f,
+            rootHeightPx = 2400f,
+            targetBoundsInRoot = dockRect,
+        )
+        assertNotNull(wideCrop)
+        assertEquals(81 + 8, wideCrop!!.first.x)
+        assertEquals(288, wideCrop.first.y)
+    }
+
+    @Test
+    fun bakedWallpaperBlur_powersDockAndProgressiveAppDrawerWithSafeFallbackAndSettingsPicker() {
+        val sampleBmp = Bitmap.createBitmap(32, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(64, 118, 196))
+        }.asImageBitmap()
+
+        var activeBlurBitmap by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(sampleBmp)
+        var isDrawerOpen by mutableStateOf(true)
+        var isSettingsOpen by mutableStateOf(false)
+        var hasCustom by mutableStateOf(true)
+        var clearedCustom = false
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showDockBackground = true,
+                        isDrawerOpen = isDrawerOpen,
+                        isSettingsOpen = isSettingsOpen,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    blurredWallpaper = activeBlurBitmap,
+                    wallpaperBlurSource = if (hasCustom) {
+                        WallpaperBlurSource.CUSTOM_IMAGE
+                    } else {
+                        WallpaperBlurSource.LIVE_WALLPAPER
+                    },
+                    hasCustomBlurWallpaper = hasCustom,
+                    onClearCustomBlurWallpaper = {
+                        clearedCustom = true
+                        hasCustom = false
+                        activeBlurBitmap = null
+                    },
+                    isDarkTheme = true,
+                )
+            }
+        }
+
+        // With cached blurred bitmap: App Drawer shows blurred image + adaptive tint overlay
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+
+        // Switch to null bitmap (Live Wallpaper / restricted permission) -> seamless translucent fallback
+        activeBlurBitmap = null
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+
+        // Close drawer -> Home Screen Dock renders safely in fallback and baked-blur modes
+        isDrawerOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+
+        activeBlurBitmap = sampleBmp
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+
+        // Open Settings -> Icons & appearance -> Frosted glass wallpaper fallback card & reset action
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("wallpaper_blur_fallback_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("wallpaper_blur_pick_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("wallpaper_blur_reset_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(clearedCustom)
+        composeRule.onNodeWithTag("wallpaper_blur_reset_button").assertDoesNotExist()
     }
 }

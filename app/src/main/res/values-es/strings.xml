@@ -74,6 +74,12 @@
     <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
+    <string name="settings_bevel_strength_title">Fuerza del bisel</string>
+    <string name="bevel_strength_low_label">Bajo</string>
+    <string name="bevel_strength_medium_label">Medio</string>
+    <string name="bevel_strength_high_label">Alto</string>
+    <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
+    <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
 
     <string name="settings_section_appearance">Apariencia</string>
     <string name="settings_theme_mode_title">Tema</string>
@@ -83,6 +89,13 @@
     <string name="theme_mode_dark">Oscuro</string>
     <string name="settings_dynamic_color_title">Color dinámico</string>
     <string name="settings_dynamic_color_desc">Adapta los tonos del launcher al fondo de pantalla.</string>
+    <string name="settings_wallpaper_blur_title">Fondo difuminado</string>
+    <string name="settings_wallpaper_blur_status_system">Usando tu fondo de pantalla estático para el desenfoque del dock y el cajón.</string>
+    <string name="settings_wallpaper_blur_status_custom">Usando tu imagen seleccionada para el desenfoque del dock y el cajón.</string>
+    <string name="settings_wallpaper_blur_status_live">Fondo animado detectado. Se usa tinte translúcido salvo que elijas una imagen.</string>
+    <string name="settings_wallpaper_blur_status_unavailable">El sistema restringe el acceso al fondo. Elige tu imagen para activar el desenfoque.</string>
+    <string name="settings_wallpaper_blur_pick_button">Elegir imagen de fondo</string>
+    <string name="settings_wallpaper_blur_reset_button">Usar fondo del sistema</string>
 
     <!-- Ajustes: Dock y búsqueda -->
     <string name="settings_section_dock">Dock inferior</string>

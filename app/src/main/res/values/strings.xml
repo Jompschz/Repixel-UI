@@ -74,6 +74,12 @@
     <string name="settings_show_home_labels_desc">The drawer keeps labels and the dock stays clean.</string>
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
+    <string name="settings_bevel_strength_title">Bevel strength</string>
+    <string name="bevel_strength_low_label">Low</string>
+    <string name="bevel_strength_medium_label">Medium</string>
+    <string name="bevel_strength_high_label">High</string>
+    <string name="settings_bevel_soft_glow_title">Soft bevel glow</string>
+    <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_mode_title">Theme</string>
@@ -83,6 +89,13 @@
     <string name="theme_mode_dark">Dark</string>
     <string name="settings_dynamic_color_title">Dynamic color</string>
     <string name="settings_dynamic_color_desc">Match launcher surfaces to your wallpaper palette.</string>
+    <string name="settings_wallpaper_blur_title">Frosted glass wallpaper</string>
+    <string name="settings_wallpaper_blur_status_system">Using your static system wallpaper for the dock and app drawer blur.</string>
+    <string name="settings_wallpaper_blur_status_custom">Using your chosen image for the frosted dock and app drawer blur.</string>
+    <string name="settings_wallpaper_blur_status_live">Live wallpaper detected. Using translucent tint fallback unless you pick an image.</string>
+    <string name="settings_wallpaper_blur_status_unavailable">Direct wallpaper access is restricted. Pick your wallpaper image to enable frosted blur.</string>
+    <string name="settings_wallpaper_blur_pick_button">Choose wallpaper image</string>
+    <string name="settings_wallpaper_blur_reset_button">Use system wallpaper</string>
 
     <!-- Settings: Dock & Search -->
     <string name="settings_section_dock">Bottom dock</string>

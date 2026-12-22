@@ -72,7 +72,7 @@ import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
-import com.example.ui.components.resolveDrawerContainerColor
+import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
@@ -253,7 +253,12 @@ fun AppDrawerOverlay(
     }
     val horizontalSpacing = if (gridSize.columns >= 5) 2.dp else 4.dp
 
-    val drawerBgColor = resolveDrawerContainerColor()
+    val hasBlurredWallpaper = LocalBlurredWallpaper.current != null
+    val sheetOverlayColor = if (hasBlurredWallpaper) {
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.08f)
+    } else {
+        Color.Transparent
+    }
 
     Box(
         modifier = modifier
@@ -297,7 +302,7 @@ fun AppDrawerOverlay(
                     alpha = (progress * 2.5f).coerceIn(0f, 1f)
                 }
                 .testTag("app_drawer_sheet"),
-            color = drawerBgColor,
+            color = sheetOverlayColor,
             shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             tonalElevation = 0.dp,
         ) {
@@ -451,6 +456,7 @@ fun AppDrawerOverlay(
                                         onLongClick = { onAppLongClick(app) },
                                         iconSize = drawerIconSize,
                                         showLabel = true,
+                                        useWallpaperTextShadow = hasBlurredWallpaper,
                                         verticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp,
                                         requireDragMovement = true,
                                         rootCoordinates = rootCoordinates,
@@ -458,28 +464,15 @@ fun AppDrawerOverlay(
                                     )
                                 }
                             }
-
-                            // Cheap top fade over opaque drawer surface (avoids expensive Offscreen DstIn FBO)
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .height(18.dp)
-                                    .background(
-                                        brush = Brush.verticalGradient(
-                                            0f to drawerBgColor,
-                                            1f to Color.Transparent,
-                                        ),
-                                    ),
-                            )
                         }
                     }
                 }
             }
                 }
 
-                // Seamless bottom gradient scrim aligned tightly above the search bar (82.dp–110.dp band above nav bar / IME)
+                // Seamless translucent bottom gradient scrim aligned tightly above the search bar (82.dp–110.dp band above nav bar / IME)
                 val bottomFadeBaseColor = MaterialTheme.colorScheme.surfaceContainer
+                val bottomScrimMaxAlpha = if (hasBlurredWallpaper) 0.62f else 0.86f
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -493,16 +486,16 @@ fun AppDrawerOverlay(
                             .background(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Transparent,
-                                    0.13f to bottomFadeBaseColor.copy(alpha = 0.45f),
-                                    0.26f to bottomFadeBaseColor,
-                                    1f to bottomFadeBaseColor,
+                                    0.15f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha * 0.48f),
+                                    0.32f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha),
+                                    1f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha),
                                 ),
                             ),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(bottomFadeBaseColor)
+                            .background(bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha))
                             .navigationBarsPadding()
                             .imePadding(),
                     )

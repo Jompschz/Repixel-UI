@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -70,6 +71,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,10 +82,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
+import com.example.data.WallpaperBlurSource
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
@@ -93,6 +97,7 @@ import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.HomeNavigationState
+import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -102,13 +107,18 @@ import com.example.model.ThemeMode
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.FloatingDragGhost
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
+import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.LocalIconBevelSoftGlowEnabled
+import com.example.ui.components.LocalIconBevelStrength
+import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.UnifiedSearchBar
@@ -145,6 +155,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val wallpaperBlurState by viewModel.wallpaperBlurState.collectAsStateWithLifecycle()
             val darkTheme = when (uiState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -193,6 +204,13 @@ class MainActivity : ComponentActivity() {
                     onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
+                    onSelectBevelStrength = viewModel::setIconBevelStrength,
+                    onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
+                    blurredWallpaper = wallpaperBlurState.bitmap,
+                    wallpaperBlurSource = wallpaperBlurState.source,
+                    hasCustomBlurWallpaper = wallpaperBlurState.hasCustomImage,
+                    onPickCustomBlurWallpaper = viewModel::setCustomBlurWallpaper,
+                    onClearCustomBlurWallpaper = viewModel::clearCustomBlurWallpaper,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -210,6 +228,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDefaultLauncherStatus()
+        viewModel.refreshWallpaperBlur()
     }
 }
 
@@ -253,6 +272,13 @@ fun RepixelLauncherRoot(
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
+    onToggleBevelSoftGlow: (Boolean) -> Unit = {},
+    blurredWallpaper: ImageBitmap? = null,
+    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    hasCustomBlurWallpaper: Boolean = false,
+    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
+    onClearCustomBlurWallpaper: () -> Unit = {},
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -291,6 +317,7 @@ fun RepixelLauncherRoot(
     var dragState by remember { mutableStateOf(DragState()) }
     var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var rootLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     var removeZoneBounds by remember { mutableStateOf<Rect?>(null) }
     var homeGridBounds by remember { mutableStateOf<Rect?>(null) }
     var currentHomePage by remember { mutableIntStateOf(0) }
@@ -559,11 +586,20 @@ fun RepixelLauncherRoot(
     CompositionLocalProvider(
         LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled,
         LocalIconBevelDarkTheme provides isDarkTheme,
+        LocalIconBevelStrength provides uiState.iconBevelStrength,
+        LocalIconBevelSoftGlowEnabled provides uiState.iconBevelSoftGlowEnabled,
+        LocalBlurredWallpaper provides blurredWallpaper,
+        LocalRootLayoutSize provides rootLayoutSize,
     ) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { rootCoords = it }
+            .onGloballyPositioned { coords ->
+                rootCoords = coords
+                if (rootLayoutSize != coords.size) {
+                    rootLayoutSize = coords.size
+                }
+            }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -630,6 +666,14 @@ fun RepixelLauncherRoot(
                     onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
                     enhancedIconsEnabled = uiState.enhancedIconsEnabled,
                     onToggleEnhancedIcons = onToggleEnhancedIcons,
+                    iconBevelStrength = uiState.iconBevelStrength,
+                    onSelectBevelStrength = onSelectBevelStrength,
+                    iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
+                    onToggleBevelSoftGlow = onToggleBevelSoftGlow,
+                    wallpaperBlurSource = wallpaperBlurSource,
+                    hasCustomBlurWallpaper = hasCustomBlurWallpaper,
+                    onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
+                    onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
                 )
             } else {
                 val clampedOverview = overviewProgress.coerceIn(0f, 1f)
@@ -855,13 +899,11 @@ fun RepixelLauncherRoot(
             (uiState.isDrawerOpen || isDrawerProgressVisible)
 
         if (showDrawerOverlay) {
-            Box(
+            DrawerProgressiveBlurBackdrop(
+                blurredWallpaper = blurredWallpaper,
+                drawerProgress = { drawerProgress.value },
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = drawerProgress.value.coerceIn(0f, 1f)
-                    }
-                    .background(ComposeColor.Transparent)
                     .testTag("drawer_wallpaper_scrim"),
             )
             AppDrawerOverlay(

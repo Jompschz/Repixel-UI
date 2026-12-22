@@ -84,10 +84,14 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -118,14 +122,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.IconBevelStrength
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
@@ -239,83 +246,234 @@ private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
 val LocalEnhancedIconsEnabled = compositionLocalOf { false }
 val LocalIconBevelDarkTheme = compositionLocalOf { false }
+val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.MEDIUM }
+val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
+val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
+val LocalRootLayoutSize = compositionLocalOf { IntSize.Zero }
+
+@Composable
+fun DrawerProgressiveBlurBackdrop(
+    blurredWallpaper: ImageBitmap?,
+    drawerProgress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
+    Box(modifier = modifier.fillMaxSize()) {
+        if (blurredWallpaper != null) {
+            Image(
+                bitmap = blurredWallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = drawerProgress().coerceIn(0f, 1f)
+                    }
+                    .testTag("drawer_blurred_wallpaper"),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (drawerProgress().coerceIn(0f, 1f) * 0.45f).coerceIn(0f, 1f)
+                    }
+                    .background(surfaceTint)
+                    .testTag("drawer_blur_tint_overlay"),
+            )
+        } else {
+            // Graceful fallback when a Live Wallpaper is active or direct wallpaper access is blocked
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (drawerProgress().coerceIn(0f, 1f) * 0.88f).coerceIn(0f, 1f)
+                    }
+                    .background(surfaceTint)
+                    .testTag("drawer_fallback_tint_overlay"),
+            )
+        }
+    }
+}
+
+private fun Modifier.dockFrostedGlassBackground(
+    enabled: Boolean,
+    blurredWallpaper: ImageBitmap?,
+    dockBoundsInRoot: Rect?,
+    rootSize: IntSize,
+    isDarkTheme: Boolean,
+    fallbackTintColor: Color,
+): Modifier {
+    if (!enabled) return this
+    return this.drawWithCache {
+        val blurTintOverlay = if (isDarkTheme) {
+            Color.Black.copy(alpha = 0.20f)
+        } else {
+            Color.White.copy(alpha = 0.25f)
+        }
+        val fallbackSolidTint = fallbackTintColor.copy(alpha = 0.30f)
+        val borderWidthPx = 1.dp.toPx()
+        val halfStroke = borderWidthPx / 2f
+        val pillCornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+        val diagonalBorderBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = 0.16f),
+                0.60f to Color.White.copy(alpha = 0.05f),
+                1.00f to Color.Transparent,
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val borderStroke = Stroke(width = borderWidthPx)
+        val cropRegion = if (blurredWallpaper != null &&
+            dockBoundsInRoot != null &&
+            rootSize.width > 0 &&
+            rootSize.height > 0
+        ) {
+            WallpaperBlurCache.computeCroppedWallpaperSourceRect(
+                bitmapWidth = blurredWallpaper.width,
+                bitmapHeight = blurredWallpaper.height,
+                rootWidthPx = rootSize.width.toFloat(),
+                rootHeightPx = rootSize.height.toFloat(),
+                targetBoundsInRoot = dockBoundsInRoot,
+            )
+        } else {
+            null
+        }
+
+        onDrawBehind {
+            if (blurredWallpaper != null && cropRegion != null) {
+                val (srcOffset, srcSize) = cropRegion
+                drawImage(
+                    image = blurredWallpaper,
+                    srcOffset = srcOffset,
+                    srcSize = srcSize,
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(
+                        width = size.width.roundToInt().coerceAtLeast(1),
+                        height = size.height.roundToInt().coerceAtLeast(1),
+                    ),
+                    filterQuality = FilterQuality.Medium,
+                )
+                drawRect(color = blurTintOverlay)
+            } else {
+                drawRect(color = fallbackSolidTint)
+            }
+
+            drawRoundRect(
+                brush = diagonalBorderBrush,
+                topLeft = Offset(halfStroke, halfStroke),
+                size = Size(
+                    width = (size.width - borderWidthPx).coerceAtLeast(1f),
+                    height = (size.height - borderWidthPx).coerceAtLeast(1f),
+                ),
+                cornerRadius = pillCornerRadius,
+                style = borderStroke,
+            )
+        }
+    }
+}
 
 private fun Modifier.circularIconBevelOverlay(
     enabled: Boolean,
     isDarkTheme: Boolean,
+    strength: IconBevelStrength,
+    softGlowEnabled: Boolean,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
-        val minDim = size.minDimension
-        val radius = minDim / 2f
+        val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
 
-        val sheenWhiteAlpha = if (isDarkTheme) 0.09f else 0.12f
-        val sheenBlackAlpha = if (isDarkTheme) 0.12f else 0.09f
-        val highlightPrimaryAlpha = if (isDarkTheme) 0.25f else 0.32f
-        val highlightSoftAlpha = if (isDarkTheme) 0.11f else 0.15f
-        val shadowPrimaryAlpha = if (isDarkTheme) 0.26f else 0.21f
-        val shadowSoftAlpha = if (isDarkTheme) 0.12f else 0.10f
+        val (topHighlightAlpha, bottomShadowAlpha) = when (strength) {
+            IconBevelStrength.LOW -> if (isDarkTheme) 0.24f to 0.28f else 0.28f to 0.22f
+            IconBevelStrength.MEDIUM -> if (isDarkTheme) 0.42f to 0.46f else 0.50f to 0.38f
+            IconBevelStrength.HIGH -> if (isDarkTheme) 0.66f to 0.68f else 0.76f to 0.58f
+        }
 
-        val sheenBrush = Brush.linearGradient(
+        val topPoint = Offset(center.x, 0f)
+        val bottomPoint = Offset(center.x, size.height)
+
+        val bevelBrush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = sheenWhiteAlpha),
-                0.36f to Color.Transparent,
-                0.66f to Color.Transparent,
-                1.00f to Color.Black.copy(alpha = sheenBlackAlpha),
+                0.00f to Color.White.copy(alpha = topHighlightAlpha),
+                0.24f to Color.White.copy(alpha = topHighlightAlpha * 0.72f),
+                0.47f to Color.Transparent,
+                0.53f to Color.Transparent,
+                0.76f to Color.Black.copy(alpha = bottomShadowAlpha * 0.72f),
+                1.00f to Color.Black.copy(alpha = bottomShadowAlpha),
             ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val highlightPrimaryBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = highlightPrimaryAlpha),
-                0.38f to Color.White.copy(alpha = highlightPrimaryAlpha * 0.45f),
-                0.68f to Color.Transparent,
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val highlightSoftBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = highlightSoftAlpha),
-                0.42f to Color.Transparent,
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val shadowPrimaryBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.32f to Color.Transparent,
-                0.64f to Color.Black.copy(alpha = shadowPrimaryAlpha * 0.45f),
-                1.00f to Color.Black.copy(alpha = shadowPrimaryAlpha),
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val shadowSoftBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.56f to Color.Transparent,
-                1.00f to Color.Black.copy(alpha = shadowSoftAlpha),
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
+            start = topPoint,
+            end = bottomPoint,
         )
 
-        val tightStrokeWidth = (minDim * 0.032f).coerceIn(1.5f, 3.6f)
-        val softStrokeWidth = (minDim * 0.072f).coerceIn(3.2f, 7.6f)
-        val tightStroke = Stroke(width = tightStrokeWidth)
-        val softStroke = Stroke(width = softStrokeWidth)
-        val tightRadius = (radius - tightStrokeWidth / 2f).coerceAtLeast(1f)
-        val softRadius = (radius - softStrokeWidth / 2f).coerceAtLeast(1f)
+        val strokeWidth = 0.95.dp.toPx().coerceAtLeast(1.25f)
+        val bevelStroke = Stroke(width = strokeWidth)
+        val bevelRadius = (radius - strokeWidth / 2f).coerceAtLeast(1f)
 
-        onDrawWithContent {
-            drawContent()
-            drawCircle(brush = sheenBrush, radius = radius, center = center)
-            drawCircle(brush = highlightSoftBrush, radius = softRadius, center = center, style = softStroke)
-            drawCircle(brush = highlightPrimaryBrush, radius = tightRadius, center = center, style = tightStroke)
-            drawCircle(brush = shadowSoftBrush, radius = softRadius, center = center, style = softStroke)
-            drawCircle(brush = shadowPrimaryBrush, radius = tightRadius, center = center, style = tightStroke)
+        if (!softGlowEnabled) {
+            onDrawWithContent {
+                drawContent()
+                drawCircle(
+                    brush = bevelBrush,
+                    radius = bevelRadius,
+                    center = center,
+                    style = bevelStroke,
+                )
+            }
+        } else {
+            val glowScale = when (strength) {
+                IconBevelStrength.LOW -> 0.62f
+                IconBevelStrength.MEDIUM -> 1.0f
+                IconBevelStrength.HIGH -> 1.35f
+            }
+            val sheenTopAlpha = ((if (isDarkTheme) 0.14f else 0.18f) * glowScale).coerceAtMost(0.32f)
+            val sheenBottomAlpha = ((if (isDarkTheme) 0.12f else 0.08f) * glowScale).coerceAtMost(0.22f)
+            val softBloomAlpha = ((if (isDarkTheme) 0.18f else 0.22f) * glowScale).coerceAtMost(0.36f)
+
+            val softSheenBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = sheenTopAlpha),
+                    0.18f to Color.White.copy(alpha = sheenTopAlpha * 0.44f),
+                    0.48f to Color.Transparent,
+                    0.72f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = sheenBottomAlpha),
+                ),
+                start = topPoint,
+                end = bottomPoint,
+            )
+            val softBloomBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = softBloomAlpha),
+                    0.34f to Color.Transparent,
+                ),
+                start = topPoint,
+                end = bottomPoint,
+            )
+            val softBloomWidth = 3.2.dp.toPx().coerceAtLeast(3.5f)
+            val softBloomStroke = Stroke(width = softBloomWidth)
+            val softBloomRadius = (radius - softBloomWidth / 2f).coerceAtLeast(1f)
+
+            onDrawWithContent {
+                drawContent()
+                drawCircle(
+                    brush = softSheenBrush,
+                    radius = radius,
+                    center = center,
+                )
+                drawCircle(
+                    brush = softBloomBrush,
+                    radius = softBloomRadius,
+                    center = center,
+                    style = softBloomStroke,
+                )
+                drawCircle(
+                    brush = bevelBrush,
+                    radius = bevelRadius,
+                    center = center,
+                    style = bevelStroke,
+                )
+            }
         }
     }
 }
@@ -329,6 +487,8 @@ fun AppIconGraphic(
     size: Dp = 52.dp,
     enhancedIcons: Boolean = LocalEnhancedIconsEnabled.current,
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
+    bevelStrength: IconBevelStrength = LocalIconBevelStrength.current,
+    bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -393,6 +553,8 @@ fun AppIconGraphic(
             .circularIconBevelOverlay(
                 enabled = loaded != null,
                 isDarkTheme = isDarkTheme,
+                strength = bevelStrength,
+                softGlowEnabled = bevelSoftGlowEnabled,
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -728,21 +890,34 @@ fun DockBar(
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
     val showSolidPill = showDockBackground || (isDragging && !hasAnyApp)
-    val containerColor = if (showSolidPill) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    } else {
-        Color.Transparent
-    }
+    val blurredWallpaper = LocalBlurredWallpaper.current
+    val rootLayoutSize = LocalRootLayoutSize.current
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
-                onRegisterDockBounds?.invoke(coords.relativeBoundsTo(currentRootCoordinates?.invoke()))
+                val bounds = coords.relativeBoundsTo(currentRootCoordinates?.invoke())
+                if (dockBoundsInRoot != bounds) {
+                    dockBoundsInRoot = bounds
+                }
+                onRegisterDockBounds?.invoke(bounds)
             }
+            .clip(CircleShape)
+            .dockFrostedGlassBackground(
+                enabled = showSolidPill,
+                blurredWallpaper = blurredWallpaper,
+                dockBoundsInRoot = dockBoundsInRoot,
+                rootSize = rootLayoutSize,
+                isDarkTheme = isDarkTheme,
+                fallbackTintColor = fallbackTintColor,
+            )
             .testTag("dock_container"),
         shape = CircleShape,
-        color = containerColor,
+        color = Color.Transparent,
         tonalElevation = 0.dp,
     ) {
         if (!hasAnyApp && !isDragging) {

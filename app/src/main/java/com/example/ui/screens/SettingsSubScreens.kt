@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
@@ -41,6 +46,7 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.ViewCarousel
+import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -67,8 +73,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.WallpaperBlurSource
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
+import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
@@ -120,13 +128,21 @@ internal fun IconsAppearanceSettingsContent(
     currentIconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
     enhancedIconsEnabled: Boolean,
+    currentBevelStrength: IconBevelStrength,
+    bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
+    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    hasCustomBlurWallpaper: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleEnhancedIcons: (Boolean) -> Unit,
+    onSelectBevelStrength: (IconBevelStrength) -> Unit,
+    onToggleBevelSoftGlow: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
+    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
+    onClearCustomBlurWallpaper: () -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -145,16 +161,13 @@ internal fun IconsAppearanceSettingsContent(
         switchTestTag = "show_home_labels_switch",
     )
 
-    SettingsToggleCard(
-        title = stringResource(R.string.settings_enhanced_icons_title),
-        description = stringResource(R.string.settings_enhanced_icons_desc),
-        icon = Icons.Rounded.AutoAwesome,
-        checked = enhancedIconsEnabled,
-        onCheckedChange = onToggleEnhancedIcons,
-        cardTestTag = "enhanced_icons_card",
-        switchTestTag = "enhanced_icons_switch",
-        badgeText = stringResource(R.string.experimental_badge),
-        badgeTestTag = "enhanced_icons_experimental_badge",
+    EnhancedIconsCard(
+        enabled = enhancedIconsEnabled,
+        currentBevelStrength = currentBevelStrength,
+        bevelSoftGlowEnabled = bevelSoftGlowEnabled,
+        onToggleEnabled = onToggleEnhancedIcons,
+        onSelectBevelStrength = onSelectBevelStrength,
+        onToggleBevelSoftGlow = onToggleBevelSoftGlow,
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -175,6 +188,359 @@ internal fun IconsAppearanceSettingsContent(
             cardTestTag = "dynamic_color_card",
             switchTestTag = "dynamic_color_switch",
         )
+    }
+
+    WallpaperBlurFallbackCard(
+        source = wallpaperBlurSource,
+        hasCustomImage = hasCustomBlurWallpaper,
+        onPickImage = onPickCustomBlurWallpaper,
+        onClearCustomImage = onClearCustomBlurWallpaper,
+    )
+}
+
+@Composable
+private fun WallpaperBlurFallbackCard(
+    source: WallpaperBlurSource,
+    hasCustomImage: Boolean,
+    onPickImage: (Uri) -> Unit,
+    onClearCustomImage: () -> Unit,
+) {
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            if (uri != null) {
+                onPickImage(uri)
+            }
+        },
+    )
+
+    val statusDescription = when (source) {
+        WallpaperBlurSource.SYSTEM_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_system)
+        WallpaperBlurSource.CUSTOM_IMAGE -> stringResource(R.string.settings_wallpaper_blur_status_custom)
+        WallpaperBlurSource.LIVE_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_live)
+        WallpaperBlurSource.UNAVAILABLE -> stringResource(R.string.settings_wallpaper_blur_status_unavailable)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("wallpaper_blur_fallback_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsIconBadge(Icons.Rounded.Wallpaper)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_wallpaper_blur_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = statusDescription,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("wallpaper_blur_pick_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = stringResource(R.string.settings_wallpaper_blur_pick_button),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+
+            if (hasCustomImage) {
+                OutlinedButton(
+                    onClick = onClearCustomImage,
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("wallpaper_blur_reset_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_wallpaper_blur_reset_button),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnhancedIconsCard(
+    enabled: Boolean,
+    currentBevelStrength: IconBevelStrength,
+    bevelSoftGlowEnabled: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+    onSelectBevelStrength: (IconBevelStrength) -> Unit,
+    onToggleBevelSoftGlow: (Boolean) -> Unit,
+) {
+    val toggleTitle = stringResource(R.string.settings_enhanced_icons_title)
+    val options = listOf(
+        Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
+        Triple(IconBevelStrength.MEDIUM, stringResource(R.string.bevel_strength_medium_label), "bevel_strength_medium_option"),
+        Triple(IconBevelStrength.HIGH, stringResource(R.string.bevel_strength_high_label), "bevel_strength_high_option"),
+    )
+    val currentLabel = options.first { it.first == currentBevelStrength }.second
+    val sliderCd = "${stringResource(R.string.settings_bevel_strength_title)}: $currentLabel"
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("enhanced_icons_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onToggleEnabled(!enabled) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SettingsIconBadge(Icons.Rounded.AutoAwesome)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = toggleTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.testTag("enhanced_icons_experimental_badge"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.experimental_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.settings_enhanced_icons_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    modifier = Modifier
+                        .semantics { contentDescription = toggleTitle }
+                        .testTag("enhanced_icons_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = enabled,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_bevel_strength_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Slider(
+                        value = currentBevelStrength.ordinal.toFloat(),
+                        onValueChange = { rawValue ->
+                            val stepIndex = rawValue.roundToInt().coerceIn(0, IconBevelStrength.entries.lastIndex)
+                            val newStrength = IconBevelStrength.entries[stepIndex]
+                            if (newStrength != currentBevelStrength) {
+                                onSelectBevelStrength(newStrength)
+                            }
+                        },
+                        valueRange = 0f..2f,
+                        steps = 1,
+                        colors = SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                            inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = sliderCd }
+                            .testTag("icon_bevel_strength_slider"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        options.forEachIndexed { index, (strength, label, tag) ->
+                            val selected = currentBevelStrength == strength
+                            val stepAlignment = when (index) {
+                                0 -> Alignment.CenterStart
+                                1 -> Alignment.Center
+                                else -> Alignment.CenterEnd
+                            }
+                            val textAlign = when (index) {
+                                0 -> TextAlign.Start
+                                1 -> TextAlign.Center
+                                else -> TextAlign.End
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onSelectBevelStrength(strength) }
+                                    .padding(horizontal = 8.dp)
+                                    .testTag(tag),
+                                contentAlignment = stepAlignment,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    textAlign = textAlign,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val softGlowTitle = stringResource(R.string.settings_bevel_soft_glow_title)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { onToggleBevelSoftGlow(!bevelSoftGlowEnabled) }
+                            .padding(vertical = 4.dp)
+                            .testTag("bevel_soft_glow_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = softGlowTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    modifier = Modifier.testTag("bevel_soft_glow_experimental_badge"),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.experimental_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.settings_bevel_soft_glow_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = bevelSoftGlowEnabled,
+                            onCheckedChange = onToggleBevelSoftGlow,
+                            modifier = Modifier
+                                .semantics { contentDescription = softGlowTitle }
+                                .testTag("bevel_soft_glow_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

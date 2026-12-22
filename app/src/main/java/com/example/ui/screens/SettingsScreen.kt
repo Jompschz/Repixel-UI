@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -58,8 +59,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.WallpaperBlurSource
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
+import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
@@ -109,6 +112,14 @@ fun SettingsScreen(
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     enhancedIconsEnabled: Boolean = false,
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    iconBevelStrength: IconBevelStrength = IconBevelStrength.MEDIUM,
+    onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
+    iconBevelSoftGlowEnabled: Boolean = false,
+    onToggleBevelSoftGlow: (Boolean) -> Unit = {},
+    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    hasCustomBlurWallpaper: Boolean = false,
+    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
+    onClearCustomBlurWallpaper: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
@@ -229,8 +240,12 @@ fun SettingsScreen(
                                 currentIconSizeOption = currentIconSizeOption,
                                 showHomeAppLabels = showHomeAppLabels,
                                 enhancedIconsEnabled = enhancedIconsEnabled,
+                                currentBevelStrength = iconBevelStrength,
+                                bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
                                 currentThemeMode = currentThemeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
+                                wallpaperBlurSource = wallpaperBlurSource,
+                                hasCustomBlurWallpaper = hasCustomBlurWallpaper,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -249,6 +264,18 @@ fun SettingsScreen(
                                         onToggleEnhancedIcons(enabled)
                                     }
                                 },
+                                onSelectBevelStrength = { strength ->
+                                    if (iconBevelStrength != strength) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onSelectBevelStrength(strength)
+                                    }
+                                },
+                                onToggleBevelSoftGlow = { enabled ->
+                                    if (iconBevelSoftGlowEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleBevelSoftGlow(enabled)
+                                    }
+                                },
                                 onSelectThemeMode = { themeMode ->
                                     if (currentThemeMode != themeMode) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
@@ -260,6 +287,14 @@ fun SettingsScreen(
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleDynamicColor(enabled)
                                     }
+                                },
+                                onPickCustomBlurWallpaper = { uri ->
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onPickCustomBlurWallpaper(uri)
+                                },
+                                onClearCustomBlurWallpaper = {
+                                    RepixelHaptics.performModeSwitch(view, haptic)
+                                    onClearCustomBlurWallpaper()
                                 },
                             )
                         }

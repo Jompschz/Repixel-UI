@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
@@ -33,6 +34,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val APP_ICON_SIZE = stringPreferencesKey("app_icon_size")
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
         val ENHANCED_ICONS_ENABLED = booleanPreferencesKey("enhanced_icons_enabled")
+        val ICON_BEVEL_STRENGTH = stringPreferencesKey("icon_bevel_strength")
+        val ICON_BEVEL_SOFT_GLOW = booleanPreferencesKey("icon_bevel_soft_glow")
         val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
         val SEARCH_SPHERE_POSITION = stringPreferencesKey("search_sphere_position")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
@@ -70,6 +73,15 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val enhancedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.ENHANCED_ICONS_ENABLED] ?: false
+    }
+
+    val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.ICON_BEVEL_STRENGTH]
+        IconBevelStrength.entries.firstOrNull { it.name == raw } ?: IconBevelStrength.MEDIUM
+    }
+
+    val iconBevelSoftGlowEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.ICON_BEVEL_SOFT_GLOW] ?: false
     }
 
     val showDockBackground: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -168,6 +180,18 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setEnhancedIconsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.ENHANCED_ICONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setIconBevelStrength(strength: IconBevelStrength) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.ICON_BEVEL_STRENGTH] = strength.name
+        }
+    }
+
+    suspend fun setIconBevelSoftGlowEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.ICON_BEVEL_SOFT_GLOW] = enabled
         }
     }
 

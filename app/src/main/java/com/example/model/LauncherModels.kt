@@ -53,6 +53,12 @@ enum class AppIconSizeOption(val sizeDp: Int) {
     LARGE(68),
 }
 
+enum class IconBevelStrength {
+    LOW,
+    MEDIUM,
+    HIGH,
+}
+
 enum class IconType {
     ADAPTIVE,
     LEGACY_SOLID,
@@ -140,6 +146,8 @@ data class LauncherUiState(
     val appIconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     val showHomeAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = false,
+    val iconBevelStrength: IconBevelStrength = IconBevelStrength.MEDIUM,
+    val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = true,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     val hapticsEnabled: Boolean = true,
