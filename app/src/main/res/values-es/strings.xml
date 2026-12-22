@@ -73,7 +73,7 @@
     <string name="settings_show_home_labels_title">Mostrar nombres de apps en la Home</string>
     <string name="settings_show_home_labels_desc">El cajón mantiene los nombres y el dock permanece limpio sin etiquetas.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
-    <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y filtros de profundidad a los íconos.</string>
+    <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
 
     <string name="settings_section_appearance">Apariencia</string>
     <string name="settings_theme_mode_title">Tema</string>

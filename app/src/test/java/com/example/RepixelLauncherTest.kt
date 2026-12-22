@@ -3390,8 +3390,71 @@ class RepixelLauncherTest {
         assertEquals(IconType.LEGACY_SOLID, processedA.iconType)
         assertEquals(IconType.LEGACY_SOLID, processedB.iconType)
     }
+
+    @Test
+    fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
+        assertFalse(LauncherUiState().enhancedIconsEnabled)
+
+        var enhancedState by mutableStateOf(false)
+        var loadIconCalls = 0
+        val sampleBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(90, 120, 190))
+        }
+        val cachedIcon = com.example.model.ProcessedAppIcon(
+            bitmap = sampleBitmap.asImageBitmap(),
+            iconType = IconType.ADAPTIVE,
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        isSettingsOpen = true,
+                        enhancedIconsEnabled = enhancedState,
+                    ),
+                    loadIcon = {
+                        loadIconCalls++
+                        cachedIcon
+                    },
+                    getCachedIcon = { cachedIcon },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onToggleEnhancedIcons = { enhancedState = it },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Single unified Enhanced Icons switch with Experimental badge (no separate bevel switch)
+        composeRule.onNodeWithTag("enhanced_icons_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("enhanced_icons_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("icon_bevel_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("icon_bevel_switch").assertDoesNotExist()
+        assertFalse(enhancedState)
+
+        composeRule.onNodeWithTag("enhanced_icons_switch").performClick()
+        composeRule.waitForIdle()
+        assertTrue(enhancedState)
+        assertEquals(0, loadIconCalls)
+    }
 }
-
-
-
-

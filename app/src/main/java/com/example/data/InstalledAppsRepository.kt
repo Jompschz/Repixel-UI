@@ -100,9 +100,7 @@ class InstalledAppsRepository(private val context: Context) {
         val key = app.componentKey
         iconCache.get(key)?.let { return it }
 
-        inFlightIcons[key]?.let { existing ->
-            return existing.await()
-        }
+        inFlightIcons[key]?.let { return it.await() }
 
         val deferred = CompletableDeferred<ProcessedAppIcon?>()
         val raced = inFlightIcons.putIfAbsent(key, deferred)

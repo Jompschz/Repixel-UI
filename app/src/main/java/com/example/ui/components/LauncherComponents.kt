@@ -80,6 +80,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -237,6 +238,87 @@ fun LayoutCoordinates.relativeOffsetTo(rootCoords: LayoutCoordinates?, localOffs
 private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
 val LocalEnhancedIconsEnabled = compositionLocalOf { false }
+val LocalIconBevelDarkTheme = compositionLocalOf { false }
+
+private fun Modifier.circularIconBevelOverlay(
+    enabled: Boolean,
+    isDarkTheme: Boolean,
+): Modifier {
+    if (!enabled) return this
+    return this.drawWithCache {
+        val minDim = size.minDimension
+        val radius = minDim / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        val sheenWhiteAlpha = if (isDarkTheme) 0.09f else 0.12f
+        val sheenBlackAlpha = if (isDarkTheme) 0.12f else 0.09f
+        val highlightPrimaryAlpha = if (isDarkTheme) 0.25f else 0.32f
+        val highlightSoftAlpha = if (isDarkTheme) 0.11f else 0.15f
+        val shadowPrimaryAlpha = if (isDarkTheme) 0.26f else 0.21f
+        val shadowSoftAlpha = if (isDarkTheme) 0.12f else 0.10f
+
+        val sheenBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = sheenWhiteAlpha),
+                0.36f to Color.Transparent,
+                0.66f to Color.Transparent,
+                1.00f to Color.Black.copy(alpha = sheenBlackAlpha),
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val highlightPrimaryBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = highlightPrimaryAlpha),
+                0.38f to Color.White.copy(alpha = highlightPrimaryAlpha * 0.45f),
+                0.68f to Color.Transparent,
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val highlightSoftBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = highlightSoftAlpha),
+                0.42f to Color.Transparent,
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val shadowPrimaryBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.32f to Color.Transparent,
+                0.64f to Color.Black.copy(alpha = shadowPrimaryAlpha * 0.45f),
+                1.00f to Color.Black.copy(alpha = shadowPrimaryAlpha),
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        val shadowSoftBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.56f to Color.Transparent,
+                1.00f to Color.Black.copy(alpha = shadowSoftAlpha),
+            ),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+
+        val tightStrokeWidth = (minDim * 0.032f).coerceIn(1.5f, 3.6f)
+        val softStrokeWidth = (minDim * 0.072f).coerceIn(3.2f, 7.6f)
+        val tightStroke = Stroke(width = tightStrokeWidth)
+        val softStroke = Stroke(width = softStrokeWidth)
+        val tightRadius = (radius - tightStrokeWidth / 2f).coerceAtLeast(1f)
+        val softRadius = (radius - softStrokeWidth / 2f).coerceAtLeast(1f)
+
+        onDrawWithContent {
+            drawContent()
+            drawCircle(brush = sheenBrush, radius = radius, center = center)
+            drawCircle(brush = highlightSoftBrush, radius = softRadius, center = center, style = softStroke)
+            drawCircle(brush = highlightPrimaryBrush, radius = tightRadius, center = center, style = tightStroke)
+            drawCircle(brush = shadowSoftBrush, radius = softRadius, center = center, style = softStroke)
+            drawCircle(brush = shadowPrimaryBrush, radius = tightRadius, center = center, style = tightStroke)
+        }
+    }
+}
 
 @Composable
 fun AppIconGraphic(
@@ -246,6 +328,7 @@ fun AppIconGraphic(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
     enhancedIcons: Boolean = LocalEnhancedIconsEnabled.current,
+    isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -306,7 +389,11 @@ fun AppIconGraphic(
                 spotColor = scrimColor.copy(alpha = 0.24f),
             )
             .clip(CircleShape)
-            .background(containerColor),
+            .background(containerColor)
+            .circularIconBevelOverlay(
+                enabled = loaded != null,
+                isDarkTheme = isDarkTheme,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (loaded != null) {

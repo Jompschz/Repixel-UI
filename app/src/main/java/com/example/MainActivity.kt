@@ -108,6 +108,7 @@ import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.LocalEnhancedIconsEnabled
+import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.UnifiedSearchBar
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
                     onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
+                    isDarkTheme = darkTheme,
                 )
             }
         }
@@ -251,6 +253,7 @@ fun RepixelLauncherRoot(
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -553,7 +556,10 @@ fun RepixelLauncherRoot(
         }
     }
 
-    CompositionLocalProvider(LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled) {
+    CompositionLocalProvider(
+        LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled,
+        LocalIconBevelDarkTheme provides isDarkTheme,
+    ) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

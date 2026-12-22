@@ -121,7 +121,12 @@ class LauncherViewModel(
             preferencesRepository.hapticsEnabled,
             preferencesRepository.enhancedIconsEnabled,
         ) { showDockBackground, searchSpherePosition, hapticsEnabled, enhancedIconsEnabled ->
-            listOf(showDockBackground, searchSpherePosition, hapticsEnabled, enhancedIconsEnabled)
+            listOf(
+                showDockBackground,
+                searchSpherePosition,
+                hapticsEnabled,
+                enhancedIconsEnabled,
+            )
         },
     ) { mode, gridSize, iconSizeOption, showHomeLabels, dockAndSearch ->
         listOf(
@@ -287,21 +292,26 @@ class LauncherViewModel(
                 isLoadingFlow.value = false
             }
             if (apps.isNotEmpty()) {
-                val state = uiState.value
-                val priorityKeys = buildSet {
-                    state.dockSlots.forEach { if (it != null) add(it.componentKey) }
-                    resolvedDefaultDock.forEach { add(it.componentKey) }
-                    state.homeItems.forEach { add(it.app.componentKey) }
-                }
-                val prioritizedApps = buildList(apps.size) {
-                    apps.forEach { if (it.componentKey in priorityKeys) add(it) }
-                    apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
-                }
-                iconPreloadJob?.cancel()
-                iconPreloadJob = viewModelScope.launch {
-                    appsRepository.preloadIcons(prioritizedApps)
-                }
+                scheduleIconPreload(apps, resolvedDefaultDock)
             }
+        }
+    }
+
+    private fun scheduleIconPreload(apps: List<AppInfo>, defaultDock: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        val state = uiState.value
+        val priorityKeys = buildSet {
+            state.dockSlots.forEach { if (it != null) add(it.componentKey) }
+            defaultDock.forEach { add(it.componentKey) }
+            state.homeItems.forEach { add(it.app.componentKey) }
+        }
+        val prioritizedApps = buildList(apps.size) {
+            apps.forEach { if (it.componentKey in priorityKeys) add(it) }
+            apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
+        }
+        iconPreloadJob?.cancel()
+        iconPreloadJob = viewModelScope.launch {
+            appsRepository.preloadIcons(prioritizedApps)
         }
     }
 

@@ -153,6 +153,8 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleEnhancedIcons,
         cardTestTag = "enhanced_icons_card",
         switchTestTag = "enhanced_icons_switch",
+        badgeText = stringResource(R.string.experimental_badge),
+        badgeTestTag = "enhanced_icons_experimental_badge",
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -474,6 +476,7 @@ private fun SettingsToggleCard(
                         } else {
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                         },
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     if (badgeText != null) {
                         Surface(
