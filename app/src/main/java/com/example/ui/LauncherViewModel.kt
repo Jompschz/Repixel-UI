@@ -18,6 +18,7 @@ import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -271,13 +272,36 @@ class LauncherViewModel(
         }
     }
 
+    private var iconPreloadJob: Job? = null
+
     fun refreshInstalledApps() {
         viewModelScope.launch {
             val apps = appsRepository.loadLaunchableApps()
             val resolvedDefaultDock = appsRepository.resolveDefaultDockApps(apps)
-            allAppsFlow.value = apps
-            defaultDockAppsFlow.value = resolvedDefaultDock
-            isLoadingFlow.value = false
+            val appsChanged = allAppsFlow.value != apps ||
+                defaultDockAppsFlow.value != resolvedDefaultDock ||
+                isLoadingFlow.value
+            if (appsChanged) {
+                allAppsFlow.value = apps
+                defaultDockAppsFlow.value = resolvedDefaultDock
+                isLoadingFlow.value = false
+            }
+            if (apps.isNotEmpty()) {
+                val state = uiState.value
+                val priorityKeys = buildSet {
+                    state.dockSlots.forEach { if (it != null) add(it.componentKey) }
+                    resolvedDefaultDock.forEach { add(it.componentKey) }
+                    state.homeItems.forEach { add(it.app.componentKey) }
+                }
+                val prioritizedApps = buildList(apps.size) {
+                    apps.forEach { if (it.componentKey in priorityKeys) add(it) }
+                    apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
+                }
+                iconPreloadJob?.cancel()
+                iconPreloadJob = viewModelScope.launch {
+                    appsRepository.preloadIcons(prioritizedApps)
+                }
+            }
         }
     }
 

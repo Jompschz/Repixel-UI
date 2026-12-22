@@ -22,21 +22,35 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppInfo
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import java.text.Collator
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
 class InstalledAppsRepository(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
 
-    // Thread-safe LRU cache holding processed 144x144 app icons for 120 FPS scrolling
-    private val iconCache = object : LruCache<String, ProcessedAppIcon>(180) {}
+    // Thread-safe LRU cache large enough to hold all installed app icons without scroll eviction
+    private val iconCache = object : LruCache<String, ProcessedAppIcon>(512) {}
+
+    // Deduplicates concurrent loads of the same componentKey and bounds PackageManager IPC
+    private val inFlightIcons = ConcurrentHashMap<String, Deferred<ProcessedAppIcon?>>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val iconDecodeDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val iconPreloadDispatcher = Dispatchers.IO.limitedParallelism(2)
 
     suspend fun loadLaunchableApps(): List<AppInfo> = withContext(Dispatchers.IO) {
         val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
@@ -83,25 +97,69 @@ class InstalledAppsRepository(private val context: Context) {
     }
 
     suspend fun loadAppIcon(app: AppInfo): ProcessedAppIcon? {
-        iconCache.get(app.componentKey)?.let { return it }
+        val key = app.componentKey
+        iconCache.get(key)?.let { return it }
 
-        return withContext(Dispatchers.IO) {
-            iconCache.get(app.componentKey)?.let { return@withContext it }
+        inFlightIcons[key]?.let { existing ->
+            return existing.await()
+        }
 
-            val drawable = runCatching {
-                val component = ComponentName(app.packageName, app.activityName)
-                packageManager.getActivityIcon(component)
-            }.getOrElse {
-                runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull()
-            } ?: return@withContext null
+        val deferred = CompletableDeferred<ProcessedAppIcon?>()
+        val raced = inFlightIcons.putIfAbsent(key, deferred)
+        if (raced != null) {
+            return raced.await()
+        }
 
-            val processed = processDrawableIcon(drawable)
-            iconCache.put(app.componentKey, processed)
-            processed
+        return try {
+            val result = withContext(iconDecodeDispatcher) {
+                iconCache.get(key)?.let { return@withContext it }
+                decodeAndCacheIcon(app)
+            }
+            deferred.complete(result)
+            result
+        } catch (t: Throwable) {
+            deferred.complete(null)
+            throw t
+        } finally {
+            inFlightIcons.remove(key, deferred)
         }
     }
 
+    suspend fun preloadIcons(apps: List<AppInfo>) = withContext(iconPreloadDispatcher) {
+        for (app in apps) {
+            yield()
+            if (iconCache.get(app.componentKey) != null) continue
+            runCatching {
+                loadAppIcon(app)
+            }
+        }
+    }
+
+    private fun decodeAndCacheIcon(app: AppInfo): ProcessedAppIcon? {
+        val drawable = runCatching {
+            val component = ComponentName(app.packageName, app.activityName)
+            packageManager.getActivityIcon(component)
+        }.getOrElse {
+            runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull()
+        } ?: return null
+
+        val processed = processDrawableIcon(drawable)
+        iconCache.put(app.componentKey, processed)
+        return processed
+    }
+
     fun getCachedIcon(componentKey: String): ProcessedAppIcon? = iconCache.get(componentKey)
+
+    fun evictPackageIcons(packageName: String?) {
+        if (packageName.isNullOrBlank()) return
+        val prefix = "$packageName/"
+        val keys = iconCache.snapshot().keys
+        for (key in keys) {
+            if (key.startsWith(prefix)) {
+                iconCache.remove(key)
+            }
+        }
+    }
 
     fun clearIconCache() {
         iconCache.evictAll()
@@ -110,7 +168,10 @@ class InstalledAppsRepository(private val context: Context) {
     fun observePackageChanges(): Flow<Unit> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
-                clearIconCache()
+                val changedPkg = intent?.data?.schemeSpecificPart
+                if (!changedPkg.isNullOrBlank()) {
+                    evictPackageIcons(changedPkg)
+                }
                 trySend(Unit)
             }
         }
@@ -436,56 +497,43 @@ class InstalledAppsRepository(private val context: Context) {
                 return LegacyIconAnalysis(IconType.LEGACY_TRANSPARENT)
             }
 
+            val pixels = IntArray(w * h)
+            bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
             val inset1X = (w * 0.08f).roundToInt().coerceIn(1, (w / 4).coerceAtLeast(1))
             val inset2X = (w * 0.14f).roundToInt().coerceIn(inset1X, (w / 3).coerceAtLeast(inset1X))
             val inset1Y = (h * 0.08f).roundToInt().coerceIn(1, (h / 4).coerceAtLeast(1))
             val inset2Y = (h * 0.14f).roundToInt().coerceIn(inset1Y, (h / 3).coerceAtLeast(inset1Y))
 
-            val cornersOpaque = listOf(
-                // Top-left region
-                listOf(inset1X to inset1Y, inset2X to inset2Y, inset1X to inset2Y, inset2X to inset1Y),
-                // Top-right region
-                listOf(
-                    (w - 1 - inset1X) to inset1Y,
-                    (w - 1 - inset2X) to inset2Y,
-                    (w - 1 - inset1X) to inset2Y,
-                    (w - 1 - inset2X) to inset1Y,
-                ),
-                // Bottom-left region
-                listOf(
-                    inset1X to (h - 1 - inset1Y),
-                    inset2X to (h - 1 - inset2Y),
-                    inset1X to (h - 1 - inset2Y),
-                    inset2X to (h - 1 - inset1Y),
-                ),
-                // Bottom-right region
-                listOf(
-                    (w - 1 - inset1X) to (h - 1 - inset1Y),
-                    (w - 1 - inset2X) to (h - 1 - inset2Y),
-                    (w - 1 - inset1X) to (h - 1 - inset2Y),
-                    (w - 1 - inset2X) to (h - 1 - inset1Y),
-                ),
-            ).all { samples ->
-                val opaqueCount = samples.count { (x, y) ->
-                    android.graphics.Color.alpha(bitmap.getPixel(x, y)) > CORNER_ALPHA_THRESHOLD
-                }
-                opaqueCount >= 3
+            fun alphaAt(x: Int, y: Int): Int = (pixels[y * w + x] ushr 24) and 0xFF
+
+            fun cornerOpaque(x1: Int, x2: Int, y1: Int, y2: Int): Boolean {
+                var count = 0
+                if (alphaAt(x1, y1) > CORNER_ALPHA_THRESHOLD) count++
+                if (alphaAt(x2, y2) > CORNER_ALPHA_THRESHOLD) count++
+                if (alphaAt(x1, y2) > CORNER_ALPHA_THRESHOLD) count++
+                if (alphaAt(x2, y1) > CORNER_ALPHA_THRESHOLD) count++
+                return count >= 3
             }
+
+            val cornersOpaque =
+                cornerOpaque(inset1X, inset2X, inset1Y, inset2Y) &&
+                    cornerOpaque(w - 1 - inset1X, w - 1 - inset2X, inset1Y, inset2Y) &&
+                    cornerOpaque(inset1X, inset2X, h - 1 - inset1Y, h - 1 - inset2Y) &&
+                    cornerOpaque(w - 1 - inset1X, w - 1 - inset2X, h - 1 - inset1Y, h - 1 - inset2Y)
 
             if (cornersOpaque) {
                 return LegacyIconAnalysis(iconType = IconType.LEGACY_SOLID)
             }
 
-            val avgColor = computeAverageOpaqueColor(bitmap)
+            val avgColor = computeAverageOpaqueColor(pixels, w, h)
             return LegacyIconAnalysis(
                 iconType = IconType.LEGACY_TRANSPARENT,
                 averageColor = avgColor,
             )
         }
 
-        private fun computeAverageOpaqueColor(bitmap: Bitmap): Color? {
-            val w = bitmap.width
-            val h = bitmap.height
+        private fun computeAverageOpaqueColor(pixels: IntArray, w: Int, h: Int): Color? {
             val stepX = (w / 24).coerceAtLeast(1)
             val stepY = (h / 24).coerceAtLeast(1)
 
@@ -496,14 +544,15 @@ class InstalledAppsRepository(private val context: Context) {
 
             var y = 0
             while (y < h) {
+                val rowOffset = y * w
                 var x = 0
                 while (x < w) {
-                    val pixel = bitmap.getPixel(x, y)
-                    val alpha = android.graphics.Color.alpha(pixel)
+                    val pixel = pixels[rowOffset + x]
+                    val alpha = (pixel ushr 24) and 0xFF
                     if (alpha > 140) {
-                        totalR += android.graphics.Color.red(pixel)
-                        totalG += android.graphics.Color.green(pixel)
-                        totalB += android.graphics.Color.blue(pixel)
+                        totalR += (pixel ushr 16) and 0xFF
+                        totalG += (pixel ushr 8) and 0xFF
+                        totalB += pixel and 0xFF
                         count++
                     }
                     x += stepX

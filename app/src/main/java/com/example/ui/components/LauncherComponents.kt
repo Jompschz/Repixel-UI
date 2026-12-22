@@ -234,6 +234,8 @@ fun LayoutCoordinates.relativeOffsetTo(rootCoords: LayoutCoordinates?, localOffs
     }
 }
 
+private class CoordsHolder(var coords: LayoutCoordinates? = null)
+
 val LocalEnhancedIconsEnabled = compositionLocalOf { false }
 
 @Composable
@@ -245,21 +247,17 @@ fun AppIconGraphic(
     size: Dp = 52.dp,
     enhancedIcons: Boolean = LocalEnhancedIconsEnabled.current,
 ) {
-    val processedIcon by produceState<ProcessedAppIcon?>(
-        initialValue = getCachedIcon(app),
-        key1 = app.componentKey,
-    ) {
-        val cached = getCachedIcon(app)
-        value = cached ?: loadIcon(app)
+    // Fast synchronous cache read: when the icon is already in LRU cache, we skip
+    // launching any coroutine or animation so scrolling/re-entering composition is instant.
+    val initialCached = remember(app.componentKey) { getCachedIcon(app) }
+    var loadedIcon by remember(app.componentKey) { mutableStateOf(initialCached) }
+    if (loadedIcon == null) {
+        LaunchedEffect(app.componentKey) {
+            loadedIcon = getCachedIcon(app) ?: loadIcon(app)
+        }
     }
 
-    val iconAlpha by animateFloatAsState(
-        targetValue = if (processedIcon != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 160),
-        label = "icon_fade",
-    )
-
-    val loaded = processedIcon
+    val loaded = loadedIcon
 
     if (!enhancedIcons) {
         Box(
@@ -271,16 +269,14 @@ fun AppIconGraphic(
                     bitmap = loaded.bitmap,
                     contentDescription = stringResource(R.string.cd_app_icon, app.label),
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .alpha(iconAlpha),
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Rounded.Apps,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    modifier = Modifier.size(22.dp),
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.76f)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)),
                 )
             }
         }
@@ -322,8 +318,7 @@ fun AppIconGraphic(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(CircleShape)
-                            .alpha(iconAlpha),
+                            .clip(CircleShape),
                     )
                 }
 
@@ -338,8 +333,7 @@ fun AppIconGraphic(
                                 scaleX = LEGACY_SOLID_BLEED_SCALE
                                 scaleY = LEGACY_SOLID_BLEED_SCALE
                             }
-                            .clip(CircleShape)
-                            .alpha(iconAlpha),
+                            .clip(CircleShape),
                     )
                 }
 
@@ -348,19 +342,10 @@ fun AppIconGraphic(
                         bitmap = loaded.bitmap,
                         contentDescription = stringResource(R.string.cd_app_icon, app.label),
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize(LEGACY_TRANSPARENT_ICON_FRACTION)
-                            .alpha(iconAlpha),
+                        modifier = Modifier.fillMaxSize(LEGACY_TRANSPARENT_ICON_FRACTION),
                     )
                 }
             }
-        } else {
-            Icon(
-                imageVector = Icons.Rounded.Apps,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                modifier = Modifier.size(22.dp),
-            )
         }
     }
 }
@@ -389,7 +374,7 @@ fun AppGridItem(
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    var itemCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val itemCoordsHolder = remember { CoordsHolder() }
 
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
@@ -462,7 +447,7 @@ fun AppGridItem(
 
                         homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
                         RepixelHaptics.performLongPress(view, haptic)
-                        val anchorBounds = itemCoords?.relativeBoundsTo(currentRootCoordinates?.invoke())
+                        val anchorBounds = itemCoordsHolder.coords?.relativeBoundsTo(currentRootCoordinates?.invoke())
                             ?: Rect.Zero
                         currentOnShowContextMenu?.invoke(anchorBounds)
 
@@ -477,7 +462,7 @@ fun AppGridItem(
                             if ((change.position - downPosition).getDistance() > touchSlop) {
                                 currentOnDismissContextMenu?.invoke()
                                 change.consume()
-                                val rootOffset = itemCoords?.relativeOffsetTo(
+                                val rootOffset = itemCoordsHolder.coords?.relativeOffsetTo(
                                     currentRootCoordinates?.invoke(),
                                     change.position,
                                 ) ?: change.position
@@ -501,7 +486,7 @@ fun AppGridItem(
                             RepixelHaptics.performLongPress(view, haptic)
                             if (!requireDragMovement) {
                                 started = true
-                                val rootOffset = itemCoords?.relativeOffsetTo(
+                                val rootOffset = itemCoordsHolder.coords?.relativeOffsetTo(
                                     currentRootCoordinates?.invoke(),
                                     localOffset,
                                 ) ?: localOffset
@@ -525,7 +510,7 @@ fun AppGridItem(
                                 if (accumulated.getDistance() > 3f) {
                                     started = true
                                     change.consume()
-                                    val rootOffset = itemCoords?.relativeOffsetTo(
+                                    val rootOffset = itemCoordsHolder.coords?.relativeOffsetTo(
                                         currentRootCoordinates?.invoke(),
                                         change.position,
                                     ) ?: change.position
@@ -590,7 +575,7 @@ fun AppGridItem(
 
     Column(
         modifier = modifier
-            .onGloballyPositioned { itemCoords = it }
+            .onGloballyPositioned { itemCoordsHolder.coords = it }
             .clip(RoundedCornerShape(22.dp))
             .background(highlightBackground)
             .then(highlightModifier)
@@ -702,7 +687,7 @@ fun DockBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 normalizedSlots.forEachIndexed { index, app ->
-                    var slotCoords by remember(index) { mutableStateOf<LayoutCoordinates?>(null) }
+                    val slotCoordsHolder = remember(index) { CoordsHolder() }
                     val isHighlighted = isDragging && highlightedSlotIndex == index
                     val isDragged = isDragging && draggedSlotIndex == index
 
@@ -727,7 +712,7 @@ fun DockBar(
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { localOffset ->
                                         RepixelHaptics.performLongPress(view, haptic)
-                                        val rootOffset = slotCoords?.relativeOffsetTo(
+                                        val rootOffset = slotCoordsHolder.coords?.relativeOffsetTo(
                                             currentRootCoordinates?.invoke(),
                                             localOffset,
                                         ) ?: localOffset
@@ -765,7 +750,7 @@ fun DockBar(
                         modifier = Modifier
                             .size(iconSize)
                             .onGloballyPositioned { coords ->
-                                slotCoords = coords
+                                slotCoordsHolder.coords = coords
                                 onRegisterSlotBounds?.invoke(
                                     index,
                                     coords.relativeBoundsTo(currentRootCoordinates?.invoke()),

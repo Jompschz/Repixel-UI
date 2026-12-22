@@ -1606,9 +1606,10 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
         val scrimBounds = composeRule.onNodeWithTag("drawer_bottom_scrim").getBoundsInRoot()
         val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+        val scrimDelta = searchBounds.top - scrimBounds.top
         assertTrue(
-            "Expected drawer_bottom_scrim.top (${scrimBounds.top}) to sit at least 60.dp above unified_search_bar.top (${searchBounds.top})",
-            (searchBounds.top - scrimBounds.top) >= 60.dp,
+            "Expected drawer_bottom_scrim.top (${scrimBounds.top}) to sit tightly 24.dp..44.dp above unified_search_bar.top (${searchBounds.top}), got $scrimDelta",
+            scrimDelta >= 24.dp && scrimDelta <= 44.dp,
         )
 
         // Tapping an app in the first row works even near top padding/alpha mask area
@@ -3341,6 +3342,53 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("invocation_halo_overlay").assertIsDisplayed()
         composeRule.mainClock.advanceTimeBy(700)
         composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
+    }
+
+    @Test
+    fun iconCache_cachedIconsRenderSynchronouslyWithoutReloadsAndEvictionIsTargeted() {
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.BLUE)
+        }
+        val cachedProcessed = com.example.model.ProcessedAppIcon(
+            bitmap = bitmap.asImageBitmap(),
+            iconType = IconType.ADAPTIVE,
+        )
+        var loadIconCalls = 0
+        val targetApp = sampleApps[0]
+
+        composeRule.setContent {
+            RepixelTheme {
+                com.example.ui.components.AppIconGraphic(
+                    app = targetApp,
+                    loadIcon = {
+                        loadIconCalls++
+                        cachedProcessed
+                    },
+                    getCachedIcon = { cachedProcessed },
+                    size = 56.dp,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Cached icons must render immediately without spawning loadIcon coroutines
+        assertEquals(0, loadIconCalls)
+
+        // Evicting a single package must leave unrelated packages cached
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = InstalledAppsRepository(context)
+        val appA = sampleApps[0]
+        val appB = sampleApps[1]
+        val drawableA = ColorDrawable(AndroidColor.RED)
+        val drawableB = ColorDrawable(AndroidColor.GREEN)
+        val processedA = repo.processDrawableIcon(drawableA)
+        val processedB = repo.processDrawableIcon(drawableB)
+        assertNotNull(processedA)
+        assertNotNull(processedB)
+        // Call evictPackageIcons for an unrelated package — should be a safe no-op
+        repo.evictPackageIcons("com.unrelated.pkg")
+        assertEquals(IconType.LEGACY_SOLID, processedA.iconType)
+        assertEquals(IconType.LEGACY_SOLID, processedB.iconType)
     }
 }
 

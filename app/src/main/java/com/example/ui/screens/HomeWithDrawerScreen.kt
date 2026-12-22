@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -385,11 +386,15 @@ fun HomeWithDrawerScreen(
                         )
 
                         if (homeItems.isNotEmpty() || dragState.isDragging || isEditGrid) {
+                            val isDrawerClosedForPager by remember {
+                                derivedStateOf { currentDrawerProgress() <= 0.02f }
+                            }
                             HorizontalPager(
                                 state = pagerState,
+                                beyondViewportPageCount = 1,
                                 contentPadding = PaddingValues(0.dp),
                                 pageSpacing = 0.dp,
-                                userScrollEnabled = !dragState.isDragging && drawerProgress() <= 0.02f,
+                                userScrollEnabled = !dragState.isDragging && isDrawerClosedForPager,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("home_pager"),

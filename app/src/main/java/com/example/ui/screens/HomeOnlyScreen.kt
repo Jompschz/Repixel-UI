@@ -387,6 +387,7 @@ fun HomeOnlyScreen(
 
                                         HorizontalPager(
                                             state = pagerState,
+                                            beyondViewportPageCount = 1,
                                             contentPadding = PaddingValues(0.dp),
                                             pageSpacing = 0.dp,
                                             userScrollEnabled = !dragState.isDragging,

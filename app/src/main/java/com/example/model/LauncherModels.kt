@@ -1,5 +1,6 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -58,12 +59,14 @@ enum class IconType {
     LEGACY_TRANSPARENT,
 }
 
+@Immutable
 data class ProcessedAppIcon(
     val bitmap: ImageBitmap,
     val iconType: IconType,
     val averageColor: Color? = null,
 )
 
+@Immutable
 data class AppInfo(
     val label: String,
     val packageName: String,
@@ -73,6 +76,7 @@ data class AppInfo(
         get() = "$packageName/$activityName"
 }
 
+@Immutable
 data class HomeItemPlacement(
     val packageName: String,
     val componentKey: String = "",
@@ -82,6 +86,7 @@ data class HomeItemPlacement(
     val id: String = UUID.randomUUID().toString(),
 )
 
+@Immutable
 data class ResolvedHomeItem(
     val app: AppInfo,
     val placement: HomeItemPlacement,
@@ -90,6 +95,7 @@ data class ResolvedHomeItem(
         get() = placement.id
 }
 
+@Immutable
 data class HomeContextMenuState(
     val app: AppInfo,
     val placement: HomeItemPlacement,
@@ -102,6 +108,7 @@ enum class DragSource {
     HOME,
 }
 
+@Immutable
 data class DragState(
     val isDragging: Boolean = false,
     val draggedApp: AppInfo? = null,
@@ -118,6 +125,7 @@ sealed interface DropTarget {
     data class HomeCell(val page: Int, val column: Int, val row: Int) : DropTarget
 }
 
+@Immutable
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val allApps: List<AppInfo> = emptyList(),

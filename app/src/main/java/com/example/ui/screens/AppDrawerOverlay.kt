@@ -48,12 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -424,11 +421,11 @@ fun AppDrawerOverlay(
                                 cellWidth = cellWidth,
                             )
 
-                            // Keep 0% alpha strictly above UnifiedSearchBar (60.dp) + vertical margins (14.dp * 2) + 16.dp clearance
-                            val searchBarClearanceDp = 60.dp + 14.dp * 2 + 16.dp // 104.dp
-                            val bottomFadeTransitionDp = 40.dp
-                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 144.dp
-                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 148.dp
+                            // Dissolve icons snugly just above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp) + 8.dp buffer
+                            val searchBarClearanceDp = 60.dp + 14.dp + 8.dp // 82.dp
+                            val bottomFadeTransitionDp = 28.dp
+                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 110.dp
+                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 114.dp
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
@@ -439,37 +436,6 @@ fun AppDrawerOverlay(
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                    .drawWithCache {
-                                        val maskBrush = if (size.height > 0f) {
-                                            val topFadePx = 18.dp.toPx()
-                                            val bottomFadeEndPx = searchBarClearanceDp.toPx()
-                                            val bottomFadeStartPx = bottomFadeStartDp.toPx()
-                                            val topStop = (topFadePx / size.height).coerceIn(0.01f, 0.18f)
-                                            val bottomClearStop = (1f - bottomFadeEndPx / size.height)
-                                                .coerceIn(topStop + 0.02f, 0.99f)
-                                            val bottomSolidStop = (1f - bottomFadeStartPx / size.height)
-                                                .coerceIn(topStop + 0.01f, bottomClearStop - 0.01f)
-                                            Brush.verticalGradient(
-                                                0f to Color.Transparent,
-                                                topStop to Color.Black,
-                                                bottomSolidStop to Color.Black,
-                                                bottomClearStop to Color.Transparent,
-                                                1f to Color.Transparent,
-                                            )
-                                        } else {
-                                            null
-                                        }
-                                        onDrawWithContent {
-                                            drawContent()
-                                            if (maskBrush != null) {
-                                                drawRect(
-                                                    brush = maskBrush,
-                                                    blendMode = BlendMode.DstIn,
-                                                )
-                                            }
-                                        }
-                                    }
                                     .testTag("drawer_apps_grid"),
                             ) {
                                 items(
@@ -492,13 +458,27 @@ fun AppDrawerOverlay(
                                     )
                                 }
                             }
+
+                            // Cheap top fade over opaque drawer surface (avoids expensive Offscreen DstIn FBO)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                                    .background(
+                                        brush = Brush.verticalGradient(
+                                            0f to drawerBgColor,
+                                            1f to Color.Transparent,
+                                        ),
+                                    ),
+                            )
                         }
                     }
                 }
             }
                 }
 
-                // Seamless bottom gradient scrim aligned to the exact same 104.dp–144.dp band above nav bar / IME
+                // Seamless bottom gradient scrim aligned tightly above the search bar (82.dp–110.dp band above nav bar / IME)
                 val bottomFadeBaseColor = MaterialTheme.colorScheme.surfaceContainer
                 Column(
                     modifier = Modifier
@@ -509,12 +489,12 @@ fun AppDrawerOverlay(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(144.dp)
+                            .height(110.dp)
                             .background(
                                 brush = Brush.verticalGradient(
                                     0f to Color.Transparent,
-                                    0.14f to bottomFadeBaseColor.copy(alpha = 0.45f),
-                                    0.28f to bottomFadeBaseColor,
+                                    0.13f to bottomFadeBaseColor.copy(alpha = 0.45f),
+                                    0.26f to bottomFadeBaseColor,
                                     1f to bottomFadeBaseColor,
                                 ),
                             ),
