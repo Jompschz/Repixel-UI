@@ -41,11 +41,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
-import com.example.data.WallpaperBlurSource
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
+import com.example.model.DragState
+import com.example.model.DropTarget
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.IconBevelStrength
@@ -56,6 +58,7 @@ import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
 import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
+import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.theme.RepixelTheme
@@ -63,6 +66,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1603,18 +1607,12 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("search_bar_bottom_fade").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_top_fade").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_bottom_scrim").assertDoesNotExist()
         composeRule.onNodeWithText("All apps").assertDoesNotExist()
         composeRule.onNodeWithText("Todas las apps").assertDoesNotExist()
         composeRule.onNodeWithTag("close_drawer_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_bottom_scrim").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
-        val scrimBounds = composeRule.onNodeWithTag("drawer_bottom_scrim").getBoundsInRoot()
-        val searchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
-        val scrimDelta = searchBounds.top - scrimBounds.top
-        assertTrue(
-            "Expected drawer_bottom_scrim.top (${scrimBounds.top}) to sit tightly 24.dp..44.dp above unified_search_bar.top (${searchBounds.top}), got $scrimDelta",
-            scrimDelta >= 24.dp && scrimDelta <= 44.dp,
-        )
+        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
 
         // Tapping an app in the first row works even near top padding/alpha mask area
         composeRule.onNodeWithText("Calculadora").performClick()
@@ -3560,9 +3558,11 @@ class RepixelLauncherTest {
         }.asImageBitmap()
 
         var activeBlurBitmap by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(sampleBmp)
+        var accessState by mutableStateOf(WallpaperAccessState.SYSTEM_WALLPAPER)
         var isDrawerOpen by mutableStateOf(true)
         var isSettingsOpen by mutableStateOf(false)
         var hasCustom by mutableStateOf(true)
+        var customOverrideEnabled by mutableStateOf(false)
         var clearedCustom = false
 
         composeRule.setContent {
@@ -3598,55 +3598,528 @@ class RepixelLauncherTest {
                     onDismissAppActions = {},
                     onResetDock = {},
                     blurredWallpaper = activeBlurBitmap,
-                    wallpaperBlurSource = if (hasCustom) {
-                        WallpaperBlurSource.CUSTOM_IMAGE
-                    } else {
-                        WallpaperBlurSource.LIVE_WALLPAPER
-                    },
+                    wallpaperAccessState = accessState,
                     hasCustomBlurWallpaper = hasCustom,
+                    customWallpaperOverrideEnabled = customOverrideEnabled,
+                    onToggleCustomWallpaperOverride = { enabled ->
+                        customOverrideEnabled = enabled
+                        accessState = if (enabled && hasCustom) {
+                            WallpaperAccessState.CUSTOM_OVERRIDE
+                        } else {
+                            WallpaperAccessState.PERMISSION_REQUIRED
+                        }
+                    },
                     onClearCustomBlurWallpaper = {
                         clearedCustom = true
                         hasCustom = false
                         activeBlurBitmap = null
+                        accessState = WallpaperAccessState.PERMISSION_REQUIRED
                     },
                     isDarkTheme = true,
                 )
             }
         }
 
-        // With cached blurred bitmap: App Drawer shows blurred image + adaptive tint overlay
+        // With cached blurred bitmap: App Drawer shows blurred image + adaptive tint overlay and no solid bottom scrim
         composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_bottom_scrim").assertDoesNotExist()
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
 
-        // Switch to null bitmap (Live Wallpaper / restricted permission) -> seamless translucent fallback
+        // Switch to null bitmap (permission required) -> seamless translucent fallback
         activeBlurBitmap = null
+        accessState = WallpaperAccessState.PERMISSION_REQUIRED
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
 
-        // Close drawer -> Home Screen Dock renders safely in fallback and baked-blur modes
+        // Close drawer -> Home Screen Dock and Split Search Bar render cleanly in fallback and baked-blur modes
         isDrawerOpen = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_drawer_button").assertIsDisplayed()
 
         activeBlurBitmap = sampleBmp
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_drawer_button").assertIsDisplayed()
 
-        // Open Settings -> Icons & appearance -> Frosted glass wallpaper fallback card & reset action
+        // Open Settings -> Icons & appearance -> Permission banner & opt-in Custom Override switch
         isSettingsOpen = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("wallpaper_blur_fallback_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("wallpaper_blur_permission_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("wallpaper_blur_pick_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("wallpaper_blur_custom_override_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("wallpaper_blur_pick_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("wallpaper_blur_reset_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(clearedCustom)
         composeRule.onNodeWithTag("wallpaper_blur_reset_button").assertDoesNotExist()
     }
+
+    @Test
+    fun homeGridDragPhysics_computesClampedTiltNeighborImpulsesAndLiveDisplacement() {
+        // Velocity-based rotationZ tilt clamps cleanly to ±4 degrees
+        assertEquals(0f, HomeGridDragPhysics.computeDragTiltDegrees(0f), 0.001f)
+        assertEquals(0f, HomeGridDragPhysics.computeDragTiltDegrees(Float.NaN), 0.001f)
+        assertEquals(4f, HomeGridDragPhysics.computeDragTiltDegrees(5000f), 0.001f)
+        assertEquals(-4f, HomeGridDragPhysics.computeDragTiltDegrees(-5000f), 0.001f)
+        assertTrue(HomeGridDragPhysics.computeDragTiltDegrees(760f) in 1.5f..2.5f)
+
+        // Neighbor impact ripple: null on drop cell itself & beyond distance 2
+        assertNull(HomeGridDragPhysics.computeNeighborImpactImpulse(1, 1, 1, 1))
+        assertNull(HomeGridDragPhysics.computeNeighborImpactImpulse(4, 1, 1, 1))
+
+        // Distance 1 right neighbor pushes strictly right (+X), 3.5dp, ~25ms delay, 0.96f scale
+        val rightNeighbor = HomeGridDragPhysics.computeNeighborImpactImpulse(2, 1, 1, 1)
+        assertNotNull(rightNeighbor)
+        assertEquals(3.5f, rightNeighbor!!.pushXDp, 0.01f)
+        assertEquals(0f, rightNeighbor.pushYDp, 0.01f)
+        assertEquals(25L, rightNeighbor.delayMs)
+        assertEquals(0.96f, rightNeighbor.pulseScale, 0.001f)
+
+        // Distance 2 bottom neighbor pushes strictly down (+Y), 1.5dp, ~50ms delay
+        val farBottomNeighbor = HomeGridDragPhysics.computeNeighborImpactImpulse(1, 3, 1, 1)
+        assertNotNull(farBottomNeighbor)
+        assertEquals(0f, farBottomNeighbor!!.pushXDp, 0.01f)
+        assertEquals(1.5f, farBottomNeighbor.pushYDp, 0.01f)
+        assertEquals(50L, farBottomNeighbor.delayMs)
+
+        // Live preview displacement: hovering Home item (0,0) over occupied (1,0) shifts occupant by (-1,0)
+        val itemA = ResolvedHomeItem(
+            app = sampleApps[0],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[0].packageName,
+                componentKey = sampleApps[0].componentKey,
+                page = 0,
+                column = 0,
+                row = 0,
+                id = "item-a",
+            ),
+        )
+        val itemB = ResolvedHomeItem(
+            app = sampleApps[1],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[1].packageName,
+                componentKey = sampleApps[1].componentKey,
+                page = 0,
+                column = 1,
+                row = 0,
+                id = "item-b",
+            ),
+        )
+        val freeDeltas = HomeGridDragPhysics.computeFreeGridPreviewDeltas(
+            pageIndex = 0,
+            homeItems = listOf(itemA, itemB),
+            dragState = DragState(
+                isDragging = true,
+                draggedApp = itemA.app,
+                source = DragSource.HOME,
+                sourceHomeItem = itemA.placement,
+            ),
+            activeDropTarget = DropTarget.HomeCell(page = 0, column = 1, row = 0),
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(-1 to 0, freeDeltas["item-b"])
+        assertNull(freeDeltas["item-a"])
+
+        // Home-Only auto-compacted mode preview also shifts itemB cleanly by (-1,0)
+        val homeOnlyDeltas = HomeGridDragPhysics.computeHomeOnlyPreviewDeltas(
+            pageIndex = 0,
+            homeOnlyItems = listOf(itemA, itemB),
+            dragState = DragState(
+                isDragging = true,
+                draggedApp = itemA.app,
+                source = DragSource.HOME,
+                sourceHomeItem = itemA.placement,
+            ),
+            activeDropTarget = DropTarget.HomeCell(page = 0, column = 1, row = 0),
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(-1 to 0, homeOnlyDeltas["item-b"])
+    }
+
+    @Test
+    fun homeGridDragAndDrop_liftsGhostWithFadedLabelAndTriggersDropImpactRipple() {
+        var homeItems by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[0],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[0].packageName,
+                        componentKey = sampleApps[0].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                        id = "drag-item-0",
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[1],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[1].packageName,
+                        componentKey = sampleApps[1].componentKey,
+                        page = 0,
+                        column = 1,
+                        row = 0,
+                        id = "drag-item-1",
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[2],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[2].packageName,
+                        componentKey = sampleApps[2].componentKey,
+                        page = 0,
+                        column = 2,
+                        row = 0,
+                        id = "drag-item-2",
+                    ),
+                ),
+            )
+        )
+        var droppedTarget: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                        isDrawerOpen = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onDropOnHomeCell = { app, source, sourceHomeItem, _, page, col, row ->
+                        droppedTarget = Triple(page, col, row)
+                        val updatedPlacements = LauncherLayoutEngine.moveOrPlaceOnHome(
+                            currentPlacements = homeItems.map { it.placement },
+                            app = app,
+                            source = source,
+                            sourceHomeItem = sourceHomeItem,
+                            targetPage = page,
+                            targetColumn = col,
+                            targetRow = row,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                        homeItems = LauncherLayoutEngine.resolveHomeItems(
+                            placements = updatedPlacements,
+                            allApps = sampleApps,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                    },
+                )
+            }
+        }
+
+        val cell0Bounds = composeRule.onNodeWithTag("home_cell_0_0_0").getBoundsInRoot()
+        val cell1Bounds = composeRule.onNodeWithTag("home_cell_0_1_0").getBoundsInRoot()
+        val dxPx = with(composeRule.density) { (cell1Bounds.left - cell0Bounds.left).toPx() }
+
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            down(center)
+            advanceEventTime(420L)
+            moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
+            moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
+        }
+        composeRule.waitForIdle()
+
+        // Dragged ghost lifts with faded label while hovering over neighbor cell
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_drag_ghost_label").assertIsDisplayed()
+
+        // Release on occupied cell (1,0) -> swaps cleanly & triggers landing/neighbor bounce ripple
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            up()
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+
+        assertEquals(Triple(0, 1, 0), droppedTarget)
+        composeRule.onNodeWithTag("floating_drag_ghost").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_cell_0_0_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cell_0_1_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cell_0_2_0").assertIsDisplayed()
+    }
+
+    @Test
+    fun applyDragHoverToWorkingItems_draggedItemAlwaysClaimsTargetCellWithoutInversion() {
+        val grid = HomeGridSize.GRID_4X6
+        val itemA = ResolvedHomeItem(
+            app = sampleApps[0],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[0].packageName,
+                componentKey = sampleApps[0].componentKey,
+                page = 0,
+                column = 0,
+                row = 0,
+                id = "item-a",
+            ),
+        )
+        val itemB = ResolvedHomeItem(
+            app = sampleApps[1],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[1].packageName,
+                componentKey = sampleApps[1].componentKey,
+                page = 0,
+                column = 1,
+                row = 0,
+                id = "item-b",
+            ),
+        )
+        val itemC = ResolvedHomeItem(
+            app = sampleApps[2],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[2].packageName,
+                componentKey = sampleApps[2].componentKey,
+                page = 0,
+                column = 2,
+                row = 0,
+                id = "item-c",
+            ),
+        )
+
+        // 1. Same-page hover in APP_DRAWER mode: dragged item-a claims (1, 0); item-b shifts to vacated (0, 0).
+        val afterFirstHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = listOf(itemA, itemB, itemC),
+            activeDraggingItemId = "item-a",
+            draggedApp = sampleApps[0],
+            targetPage = 0,
+            targetColumn = 1,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = false,
+        )
+        val aPos1 = afterFirstHover.first { it.id == "item-a" }.placement
+        val bPos1 = afterFirstHover.first { it.id == "item-b" }.placement
+        assertEquals(Triple(0, 1, 0), Triple(aPos1.page, aPos1.column, aPos1.row))
+        assertEquals(Triple(0, 0, 0), Triple(bPos1.page, bPos1.column, bPos1.row))
+
+        // 2. Multi-step hover chain (1, 0) -> (2, 0): item-a claims (2, 0), item-c shifts to (1, 0), item-b stays (0, 0).
+        val afterSecondHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = afterFirstHover,
+            activeDraggingItemId = "item-a",
+            draggedApp = sampleApps[0],
+            targetPage = 0,
+            targetColumn = 2,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = false,
+        )
+        val aPos2 = afterSecondHover.first { it.id == "item-a" }.placement
+        val bPos2 = afterSecondHover.first { it.id == "item-b" }.placement
+        val cPos2 = afterSecondHover.first { it.id == "item-c" }.placement
+        assertEquals(Triple(0, 2, 0), Triple(aPos2.page, aPos2.column, aPos2.row))
+        assertEquals(Triple(0, 0, 0), Triple(bPos2.page, bPos2.column, bPos2.row))
+        assertEquals(Triple(0, 1, 0), Triple(cPos2.page, cPos2.column, cPos2.row))
+        // Zero duplicate coordinates
+        assertEquals(
+            3,
+            afterSecondHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
+        )
+
+        // 3. Incoming Drawer/Dock icon hovering over occupied (1, 0): incoming icon claims (1, 0), item-b pushes to free cell (not inverted!)
+        val afterDrawerHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = listOf(itemA, itemB, itemC),
+            activeDraggingItemId = "pending-drawer-item",
+            draggedApp = sampleApps[3],
+            targetPage = 0,
+            targetColumn = 1,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = false,
+        )
+        val incomingPos = afterDrawerHover.first { it.id == "pending-drawer-item" }.placement
+        val pushedBPos = afterDrawerHover.first { it.id == "item-b" }.placement
+        assertEquals(Triple(0, 1, 0), Triple(incomingPos.page, incomingPos.column, incomingPos.row))
+        assertTrue(Triple(0, 1, 0) != Triple(pushedBPos.page, pushedBPos.column, pushedBPos.row))
+        assertEquals(
+            4,
+            afterDrawerHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
+        )
+
+        // 4. HOME_ONLY reorder: item-a claims (1, 0), item-b compacts to (0, 0).
+        val afterHomeOnlyHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = listOf(itemA, itemB, itemC),
+            activeDraggingItemId = "item-a",
+            draggedApp = sampleApps[0],
+            targetPage = 0,
+            targetColumn = 1,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = true,
+        )
+        val aHomeOnly = afterHomeOnlyHover.first { it.id == "item-a" }.placement
+        val bHomeOnly = afterHomeOnlyHover.first { it.id == "item-b" }.placement
+        assertEquals(Triple(0, 1, 0), Triple(aHomeOnly.page, aHomeOnly.column, aHomeOnly.row))
+        assertEquals(Triple(0, 0, 0), Triple(bHomeOnly.page, bHomeOnly.column, bHomeOnly.row))
+    }
+
+    @Test
+    fun homeGridDrop_keepsLandingOverlaySingleVisibilityAndCommitsNonInvertedOrderAtomically() {
+        var homeItems by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[0],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[0].packageName,
+                        componentKey = sampleApps[0].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                        id = "drag-item-0",
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[1],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[1].packageName,
+                        componentKey = sampleApps[1].componentKey,
+                        page = 0,
+                        column = 1,
+                        row = 0,
+                        id = "drag-item-1",
+                    ),
+                ),
+                ResolvedHomeItem(
+                    app = sampleApps[2],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[2].packageName,
+                        componentKey = sampleApps[2].componentKey,
+                        page = 0,
+                        column = 2,
+                        row = 0,
+                        id = "drag-item-2",
+                    ),
+                ),
+            )
+        )
+        var commitCount = 0
+        var lastCommittedPlacements: List<HomeItemPlacement> = emptyList()
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                        isDrawerOpen = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onCommitHomePlacements = { committedPlacements, _, _ ->
+                        commitCount += 1
+                        lastCommittedPlacements = committedPlacements
+                        homeItems = LauncherLayoutEngine.resolveHomeItems(
+                            placements = committedPlacements,
+                            allApps = sampleApps,
+                            gridSize = HomeGridSize.GRID_4X6,
+                        )
+                    },
+                )
+            }
+        }
+
+        val cell0Bounds = composeRule.onNodeWithTag("home_cell_0_0_0").getBoundsInRoot()
+        val cell1Bounds = composeRule.onNodeWithTag("home_cell_0_1_0").getBoundsInRoot()
+        val dxPx = with(composeRule.density) { (cell1Bounds.left - cell0Bounds.left).toPx() }
+
+        // Start dragging drag-item-0 over occupied cell (1, 0) where drag-item-1 lives
+        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            down(center)
+            advanceEventTime(420L)
+            moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
+            moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+
+        // Pause autoAdvance to inspect the mid-landing handoff state immediately after release
+        composeRule.mainClock.autoAdvance = false
+        try {
+            composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+                up()
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(32L)
+
+            // During landing animation: drag ghost is gone, landing overlay is active,
+            // and final commit has NOT fired yet (prevents double-icon flicker).
+            composeRule.onNodeWithTag("floating_drag_ghost").assertDoesNotExist()
+            composeRule.onNodeWithTag("landing_drag_overlay").assertIsDisplayed()
+            assertEquals(0, commitCount)
+
+            // Advance past full landing spring + squash animation completion
+            composeRule.mainClock.advanceTimeBy(900L)
+        } finally {
+            composeRule.mainClock.autoAdvance = true
+        }
+        composeRule.waitForIdle()
+
+        // Handoff completed atomically: overlay dismissed, exact non-inverted workingItems committed once
+        composeRule.onNodeWithTag("landing_drag_overlay").assertDoesNotExist()
+        assertEquals(1, commitCount)
+        val item0Final = lastCommittedPlacements.first { it.id == "drag-item-0" }
+        val item1Final = lastCommittedPlacements.first { it.id == "drag-item-1" }
+        val item2Final = lastCommittedPlacements.first { it.id == "drag-item-2" }
+        assertEquals(Triple(0, 1, 0), Triple(item0Final.page, item0Final.column, item0Final.row))
+        assertEquals(Triple(0, 0, 0), Triple(item1Final.page, item1Final.column, item1Final.row))
+        assertEquals(Triple(0, 2, 0), Triple(item2Final.page, item2Final.column, item2Final.row))
+    }
 }
+

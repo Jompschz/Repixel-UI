@@ -122,6 +122,33 @@ data class DragState(
     val sourceDockIndex: Int? = null,
     val sourceHomeItem: HomeItemPlacement? = null,
     val fingerPosition: Offset = Offset.Zero,
+    val horizontalVelocityPxPerSec: Float = 0f,
+)
+
+@Immutable
+data class HomeDropImpactEvent(
+    val eventId: Long,
+    val droppedItemId: String?,
+    val droppedAppComponentKey: String,
+    val page: Int,
+    val targetColumn: Int,
+    val targetRow: Int,
+)
+
+@Immutable
+data class HomeLandingOverlayState(
+    val itemId: String,
+    val app: AppInfo,
+    val source: DragSource,
+    val sourceHomeItem: HomeItemPlacement?,
+    val sourceDockIndex: Int?,
+    val startPosition: Offset,
+    val targetPosition: Offset,
+    val startVelocityX: Float,
+    val committedItems: List<ResolvedHomeItem>,
+    val targetPage: Int,
+    val targetColumn: Int,
+    val targetRow: Int,
 )
 
 sealed interface DropTarget {

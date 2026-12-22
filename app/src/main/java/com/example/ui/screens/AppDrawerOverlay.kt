@@ -5,6 +5,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,9 +51,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -64,6 +70,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -428,9 +435,17 @@ fun AppDrawerOverlay(
 
                             // Dissolve icons snugly just above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp) + 8.dp buffer
                             val searchBarClearanceDp = 60.dp + 14.dp + 8.dp // 82.dp
-                            val bottomFadeTransitionDp = 28.dp
-                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 110.dp
-                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 114.dp
+                            val bottomFadeTransitionDp = 32.dp
+                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 114.dp
+                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 118.dp
+                            val isScrolledDown by remember(gridState) {
+                                derivedStateOf { gridState.canScrollBackward }
+                            }
+                            val topFadeStrength by animateFloatAsState(
+                                targetValue = if (isScrolledDown) 1f else 0f,
+                                animationSpec = tween(durationMillis = 160),
+                                label = "drawer_top_alpha_mask",
+                            )
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
@@ -441,6 +456,11 @@ fun AppDrawerOverlay(
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .drawerScrollAlphaMask(
+                                        topFadeStrength = topFadeStrength,
+                                        bottomFadeStartDp = bottomFadeStartDp,
+                                        bottomFadeEndDp = searchBarClearanceDp - 8.dp, // 74.dp right at top of search bar
+                                    )
                                     .testTag("drawer_apps_grid"),
                             ) {
                                 items(
@@ -469,38 +489,50 @@ fun AppDrawerOverlay(
                 }
             }
                 }
-
-                // Seamless translucent bottom gradient scrim aligned tightly above the search bar (82.dp–110.dp band above nav bar / IME)
-                val bottomFadeBaseColor = MaterialTheme.colorScheme.surfaceContainer
-                val bottomScrimMaxAlpha = if (hasBlurredWallpaper) 0.62f else 0.86f
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .testTag("drawer_bottom_scrim"),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(110.dp)
-                            .background(
-                                brush = Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.15f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha * 0.48f),
-                                    0.32f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha),
-                                    1f to bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha),
-                                ),
-                            ),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(bottomFadeBaseColor.copy(alpha = bottomScrimMaxAlpha))
-                            .navigationBarsPadding()
-                            .imePadding(),
-                    )
-                }
             }
         }
     }
 }
+
+/**
+ * True alpha-mask fading edges for the App Drawer icon grid.
+ * Isolated via [CompositingStrategy.Offscreen] so [BlendMode.DstIn] masks only the grid icons and
+ * labels, letting them dissolve smoothly into the pre-blurred wallpaper backdrop behind the drawer
+ * without any solid-color gradient bands or clipping of the wallpaper layer.
+ */
+private fun Modifier.drawerScrollAlphaMask(
+    topFadeStrength: Float,
+    bottomFadeStartDp: Dp,
+    bottomFadeEndDp: Dp,
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        if (size.height <= 0f) return@drawWithContent
+
+        val topFadeEndFraction = 0.05f
+        val topEdgeAlpha = (1f - topFadeStrength.coerceIn(0f, 1f))
+        val bottomFadeStartPx = bottomFadeStartDp.toPx()
+        val bottomFadeEndPx = bottomFadeEndDp.toPx()
+
+        val bottomStartFraction = ((size.height - bottomFadeStartPx) / size.height)
+            .coerceIn(0.76f, 0.90f)
+        val bottomEndFraction = ((size.height - bottomFadeEndPx) / size.height)
+            .coerceIn((bottomStartFraction + 0.03f).coerceAtMost(0.98f), 1.0f)
+
+        val maskBrush = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Black.copy(alpha = topEdgeAlpha),
+                topFadeEndFraction to Color.Black,
+                bottomStartFraction to Color.Black,
+                bottomEndFraction to Color.Transparent,
+                1.00f to Color.Transparent,
+            ),
+            startY = 0f,
+            endY = size.height,
+        )
+        drawRect(
+            brush = maskBrush,
+            blendMode = BlendMode.DstIn,
+        )
+    }

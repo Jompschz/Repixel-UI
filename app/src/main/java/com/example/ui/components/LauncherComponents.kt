@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -125,6 +126,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
@@ -132,12 +134,15 @@ import com.example.model.AppInfo
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -151,7 +156,7 @@ private val MIN_SAFE_ICON_SIZE_DP = 36.dp
 val LAUNCHER_BAR_MAX_WIDTH = 520.dp
 val LAUNCHER_OUTER_HORIZONTAL_PADDING = 20.dp
 val DOCK_INNER_HORIZONTAL_PADDING = 0.dp
-val DOCK_PILL_UNIFORM_PADDING = 10.dp
+val DOCK_PILL_UNIFORM_PADDING = 8.dp
 val SEARCH_BAR_DOCK_VERTICAL_GAP = 20.dp
 val SEARCH_BAR_RESERVED_HEIGHT = 60.dp + SEARCH_BAR_DOCK_VERTICAL_GAP
 
@@ -296,37 +301,39 @@ fun DrawerProgressiveBlurBackdrop(
     }
 }
 
-private fun Modifier.dockFrostedGlassBackground(
+private fun Modifier.frostedWallpaperGlassSurface(
     enabled: Boolean,
     blurredWallpaper: ImageBitmap?,
-    dockBoundsInRoot: Rect?,
+    boundsInRoot: Rect?,
     rootSize: IntSize,
-    isDarkTheme: Boolean,
-    fallbackTintColor: Color,
+    tintColor: Color,
+    tintAlphaWhenBlurred: Float,
+    tintAlphaFallback: Float,
+    topLeftBorderAlpha: Float = 0.16f,
+    bottomRightBorderAlpha: Float = 0.04f,
+    isPressed: Boolean = false,
+    pressedColor: Color = Color.Transparent,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
-        val blurTintOverlay = if (isDarkTheme) {
-            Color.Black.copy(alpha = 0.20f)
-        } else {
-            Color.White.copy(alpha = 0.25f)
-        }
-        val fallbackSolidTint = fallbackTintColor.copy(alpha = 0.30f)
+        val blurTintOverlay = tintColor.copy(alpha = tintAlphaWhenBlurred)
+        val fallbackSolidTint = tintColor.copy(alpha = tintAlphaFallback)
         val borderWidthPx = 1.dp.toPx()
         val halfStroke = borderWidthPx / 2f
-        val pillCornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+        val pillCornerRadius = CornerRadius(size.minDimension / 2f, size.minDimension / 2f)
         val diagonalBorderBrush = Brush.linearGradient(
             colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = 0.16f),
-                0.60f to Color.White.copy(alpha = 0.05f),
-                1.00f to Color.Transparent,
+                0.00f to Color.White.copy(alpha = topLeftBorderAlpha),
+                0.55f to Color.White.copy(alpha = (topLeftBorderAlpha + bottomRightBorderAlpha) * 0.45f),
+                1.00f to Color.White.copy(alpha = bottomRightBorderAlpha),
             ),
             start = Offset.Zero,
             end = Offset(size.width, size.height),
         )
         val borderStroke = Stroke(width = borderWidthPx)
-        val cropRegion = if (blurredWallpaper != null &&
-            dockBoundsInRoot != null &&
+        val cropRegion = if (!isPressed &&
+            blurredWallpaper != null &&
+            boundsInRoot != null &&
             rootSize.width > 0 &&
             rootSize.height > 0
         ) {
@@ -335,14 +342,16 @@ private fun Modifier.dockFrostedGlassBackground(
                 bitmapHeight = blurredWallpaper.height,
                 rootWidthPx = rootSize.width.toFloat(),
                 rootHeightPx = rootSize.height.toFloat(),
-                targetBoundsInRoot = dockBoundsInRoot,
+                targetBoundsInRoot = boundsInRoot,
             )
         } else {
             null
         }
 
         onDrawBehind {
-            if (blurredWallpaper != null && cropRegion != null) {
+            if (isPressed) {
+                drawRect(color = pressedColor)
+            } else if (blurredWallpaper != null && cropRegion != null) {
                 val (srcOffset, srcSize) = cropRegion
                 drawImage(
                     image = blurredWallpaper,
@@ -907,13 +916,16 @@ fun DockBar(
                 onRegisterDockBounds?.invoke(bounds)
             }
             .clip(CircleShape)
-            .dockFrostedGlassBackground(
+            .frostedWallpaperGlassSurface(
                 enabled = showSolidPill,
                 blurredWallpaper = blurredWallpaper,
-                dockBoundsInRoot = dockBoundsInRoot,
+                boundsInRoot = dockBoundsInRoot,
                 rootSize = rootLayoutSize,
-                isDarkTheme = isDarkTheme,
-                fallbackTintColor = fallbackTintColor,
+                tintColor = fallbackTintColor,
+                tintAlphaWhenBlurred = if (isDarkTheme) 0.32f else 0.25f,
+                tintAlphaFallback = 0.32f,
+                topLeftBorderAlpha = 0.16f,
+                bottomRightBorderAlpha = 0.04f,
             )
             .testTag("dock_container"),
         shape = CircleShape,
@@ -1121,37 +1133,56 @@ fun UnifiedSearchBar(
 
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
-    val scrimColor = MaterialTheme.colorScheme.scrim
-    val solidBarContainer = if (isDrawerOpen) {
+    val blurredWallpaper = LocalBlurredWallpaper.current
+    val rootLayoutSize = LocalRootLayoutSize.current
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val pressedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+
+    val barTintColor = if (isDrawerOpen) {
         MaterialTheme.colorScheme.surfaceContainerHighest
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
+    val barBlurTintAlpha = if (isDrawerOpen) {
+        if (isDarkTheme) 0.62f else 0.58f
+    } else {
+        if (isDarkTheme) 0.32f else 0.25f
+    }
+    val barFallbackTintAlpha = if (isDrawerOpen) 0.88f else 0.32f
+    val barTopLeftBorderAlpha = if (isDrawerOpen) 0.22f else 0.16f
+    val barBottomRightBorderAlpha = if (isDrawerOpen) 0.07f else 0.04f
+
+    var sphereBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var pillBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     val renderWebSearchSphere: @Composable () -> Unit = {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(60.dp)
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInRoot()
+                    if (sphereBoundsInRoot != bounds) {
+                        sphereBoundsInRoot = bounds
+                    }
+                }
                 .graphicsLayer {
                     scaleX = webScale
                     scaleY = webScale
                 }
-                .shadow(
-                    elevation = 3.dp,
-                    shape = CircleShape,
-                    clip = false,
-                    ambientColor = scrimColor.copy(alpha = 0.14f),
-                    spotColor = scrimColor.copy(alpha = 0.20f),
-                )
                 .clip(CircleShape)
-                .background(
-                    color = if (isWebPressed) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        solidBarContainer
-                    },
-                    shape = CircleShape,
+                .frostedWallpaperGlassSurface(
+                    enabled = true,
+                    blurredWallpaper = blurredWallpaper,
+                    boundsInRoot = sphereBoundsInRoot,
+                    rootSize = rootLayoutSize,
+                    tintColor = barTintColor,
+                    tintAlphaWhenBlurred = barBlurTintAlpha,
+                    tintAlphaFallback = barFallbackTintAlpha,
+                    topLeftBorderAlpha = barTopLeftBorderAlpha,
+                    bottomRightBorderAlpha = barBottomRightBorderAlpha,
+                    isPressed = isWebPressed,
+                    pressedColor = pressedContainerColor,
                 )
                 .clickable(
                     enabled = !isDragging,
@@ -1183,26 +1214,30 @@ fun UnifiedSearchBar(
                 contentAlignment = Alignment.CenterStart,
                 modifier = pillModifier
                     .height(60.dp)
-                    .onGloballyPositioned(onPillPositioned)
+                    .onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInRoot()
+                        if (pillBoundsInRoot != bounds) {
+                            pillBoundsInRoot = bounds
+                        }
+                        onPillPositioned(coords)
+                    }
                     .graphicsLayer {
                         scaleX = pillScale
                         scaleY = pillScale
                     }
-                    .shadow(
-                        elevation = 3.dp,
-                        shape = CircleShape,
-                        clip = false,
-                        ambientColor = scrimColor.copy(alpha = 0.14f),
-                        spotColor = scrimColor.copy(alpha = 0.20f),
-                    )
                     .clip(CircleShape)
-                    .background(
-                        color = if (isPillPressed) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            solidBarContainer
-                        },
-                        shape = CircleShape,
+                    .frostedWallpaperGlassSurface(
+                        enabled = true,
+                        blurredWallpaper = blurredWallpaper,
+                        boundsInRoot = pillBoundsInRoot,
+                        rootSize = rootLayoutSize,
+                        tintColor = barTintColor,
+                        tintAlphaWhenBlurred = barBlurTintAlpha,
+                        tintAlphaFallback = barFallbackTintAlpha,
+                        topLeftBorderAlpha = barTopLeftBorderAlpha,
+                        bottomRightBorderAlpha = barBottomRightBorderAlpha,
+                        isPressed = isPillPressed,
+                        pressedColor = pressedContainerColor,
                     )
                     .clickable(
                         enabled = !isDragging,
@@ -1233,18 +1268,24 @@ fun UnifiedSearchBar(
                 contentAlignment = Alignment.CenterStart,
                 modifier = pillModifier
                     .height(60.dp)
-                    .onGloballyPositioned(onPillPositioned)
-                    .shadow(
-                        elevation = 3.dp,
-                        shape = CircleShape,
-                        clip = false,
-                        ambientColor = scrimColor.copy(alpha = 0.14f),
-                        spotColor = scrimColor.copy(alpha = 0.20f),
-                    )
+                    .onGloballyPositioned { coords ->
+                        val bounds = coords.boundsInRoot()
+                        if (pillBoundsInRoot != bounds) {
+                            pillBoundsInRoot = bounds
+                        }
+                        onPillPositioned(coords)
+                    }
                     .clip(CircleShape)
-                    .background(
-                        color = solidBarContainer,
-                        shape = CircleShape,
+                    .frostedWallpaperGlassSurface(
+                        enabled = true,
+                        blurredWallpaper = blurredWallpaper,
+                        boundsInRoot = pillBoundsInRoot,
+                        rootSize = rootLayoutSize,
+                        tintColor = barTintColor,
+                        tintAlphaWhenBlurred = barBlurTintAlpha,
+                        tintAlphaFallback = barFallbackTintAlpha,
+                        topLeftBorderAlpha = barTopLeftBorderAlpha,
+                        bottomRightBorderAlpha = barBottomRightBorderAlpha,
                     ),
             ) {
                 Row(
@@ -1547,14 +1588,46 @@ fun FloatingDragGhost(
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     modifier: Modifier = Modifier,
+    horizontalVelocityPxPerSec: Float = 0f,
+    showLabel: Boolean = true,
 ) {
     val density = LocalDensity.current
     val iconSizePx = with(density) { iconSize.toPx() }
     val liftOffsetPx = with(density) { 10.dp.toPx() }
     val scrimColor = MaterialTheme.colorScheme.scrim
 
-    Box(
+    val liftScale = remember(app.componentKey) { Animatable(1f) }
+    val labelAlpha = remember(app.componentKey) { Animatable(1f) }
+    LaunchedEffect(app.componentKey) {
+        liftScale.animateTo(
+            targetValue = HomeGridDragPhysics.DRAG_LIFT_SCALE,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        )
+    }
+    LaunchedEffect(app.componentKey) {
+        labelAlpha.animateTo(
+            targetValue = HomeGridDragPhysics.DRAG_LABEL_ALPHA,
+            animationSpec = tween(durationMillis = 140),
+        )
+    }
+
+    val targetTilt = HomeGridDragPhysics.computeDragTiltDegrees(horizontalVelocityPxPerSec)
+    val animatedTilt by animateFloatAsState(
+        targetValue = targetTilt,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "drag_ghost_tilt",
+    )
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier
+            .zIndex(10f)
             .offset {
                 IntOffset(
                     x = (fingerPosition.x - iconSizePx / 2f).roundToInt(),
@@ -1562,23 +1635,182 @@ fun FloatingDragGhost(
                 )
             }
             .graphicsLayer {
-                scaleX = 1.15f
-                scaleY = 1.15f
+                scaleX = liftScale.value
+                scaleY = liftScale.value
+                rotationZ = animatedTilt
             }
-            .shadow(
-                elevation = 14.dp,
-                shape = CircleShape,
-                ambientColor = scrimColor.copy(alpha = 0.25f),
-                spotColor = scrimColor.copy(alpha = 0.30f),
-            )
             .testTag("floating_drag_ghost"),
     ) {
-        AppIconGraphic(
-            app = app,
-            loadIcon = loadIcon,
-            getCachedIcon = getCachedIcon,
-            size = iconSize,
-        )
+        Box(
+            modifier = Modifier
+                .shadow(
+                    elevation = 14.dp,
+                    shape = CircleShape,
+                    ambientColor = scrimColor.copy(alpha = 0.25f),
+                    spotColor = scrimColor.copy(alpha = 0.30f),
+                ),
+        ) {
+            AppIconGraphic(
+                app = app,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                size = iconSize,
+            )
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = app.label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.48f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 3f,
+                    ),
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = iconSize + 24.dp)
+                    .graphicsLayer { alpha = labelAlpha.value }
+                    .testTag("floating_drag_ghost_label"),
+            )
+        }
+    }
+}
+
+@Composable
+fun LandingDragOverlay(
+    landingState: HomeLandingOverlayState,
+    iconSize: Dp,
+    showLabel: Boolean,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    onImpactTouchdown: () -> Unit,
+    onLandingComplete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val iconSizePx = with(density) { iconSize.toPx() }
+    val liftOffsetPx = with(density) { 10.dp.toPx() }
+    val scrimColor = MaterialTheme.colorScheme.scrim
+
+    val startX = landingState.startPosition.x - iconSizePx / 2f
+    val startY = landingState.startPosition.y - iconSizePx / 2f - liftOffsetPx
+    val targetX = landingState.targetPosition.x - iconSizePx / 2f
+    val targetY = landingState.targetPosition.y - iconSizePx / 2f
+
+    val posX = remember(landingState) { Animatable(startX) }
+    val posY = remember(landingState) { Animatable(startY) }
+    val scale = remember(landingState) { Animatable(HomeGridDragPhysics.DRAG_LIFT_SCALE) }
+    val tilt = remember(landingState) {
+        Animatable(HomeGridDragPhysics.computeDragTiltDegrees(landingState.startVelocityX))
+    }
+    val labelAlpha = remember(landingState) { Animatable(HomeGridDragPhysics.DRAG_LABEL_ALPHA) }
+    val currentOnImpactTouchdown by rememberUpdatedState(onImpactTouchdown)
+    val currentOnLandingComplete by rememberUpdatedState(onLandingComplete)
+
+    LaunchedEffect(landingState) {
+        val moveXJob = launch {
+            posX.animateTo(
+                targetValue = targetX,
+                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
+            )
+        }
+        val moveYJob = launch {
+            posY.animateTo(
+                targetValue = targetY,
+                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
+            )
+        }
+        val tiltJob = launch {
+            tilt.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 100),
+            )
+        }
+        val labelJob = launch {
+            labelAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 120),
+            )
+        }
+        val scaleJob = launch {
+            scale.animateTo(
+                targetValue = HomeGridDragPhysics.LANDING_SQUASH_SCALE,
+                animationSpec = tween(durationMillis = 80, easing = FastOutLinearInEasing),
+            )
+            currentOnImpactTouchdown()
+            scale.animateTo(
+                targetValue = 1f,
+                animationSpec = HomeGridDragPhysics.LandingSettleSpring,
+            )
+        }
+        joinAll(moveXJob, moveYJob, tiltJob, labelJob, scaleJob)
+        currentOnLandingComplete()
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier
+            .zIndex(10f)
+            .offset {
+                IntOffset(
+                    x = posX.value.roundToInt(),
+                    y = posY.value.roundToInt(),
+                )
+            }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                rotationZ = tilt.value
+            }
+            .testTag("landing_drag_overlay"),
+    ) {
+        Box(
+            modifier = Modifier
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = scrimColor.copy(alpha = 0.20f),
+                    spotColor = scrimColor.copy(alpha = 0.24f),
+                ),
+        ) {
+            AppIconGraphic(
+                app = landingState.app,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                size = iconSize,
+            )
+        }
+        if (showLabel) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = landingState.app.label,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.48f),
+                        offset = Offset(0f, 1f),
+                        blurRadius = 3f,
+                    ),
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(max = iconSize + 24.dp)
+                    .graphicsLayer { alpha = labelAlpha.value },
+            )
+        }
     }
 }
 

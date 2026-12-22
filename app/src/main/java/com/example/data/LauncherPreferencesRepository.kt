@@ -50,6 +50,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val DEFAULT_HOME_PAGE = intPreferencesKey("default_home_page")
         val INVOCATION_HALO_ENABLED = booleanPreferencesKey("invocation_halo_enabled")
         val INVOCATION_HALO_STYLE = stringPreferencesKey("invocation_halo_style")
+        val CUSTOM_WALLPAPER_BLUR_OVERRIDE = booleanPreferencesKey("custom_wallpaper_blur_override")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -151,6 +152,10 @@ class LauncherPreferencesRepository(private val context: Context) {
     val invocationHaloStyle: Flow<InvocationHaloStyle> = context.repixelDataStore.data.map { prefs ->
         val raw = prefs[Keys.INVOCATION_HALO_STYLE]
         InvocationHaloStyle.entries.firstOrNull { it.name == raw } ?: InvocationHaloStyle.MONET
+    }
+
+    val customWallpaperBlurOverride: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] ?: false
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -277,6 +282,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setInvocationHaloStyle(style: InvocationHaloStyle) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.INVOCATION_HALO_STYLE] = style.name
+        }
+    }
+
+    suspend fun setCustomWallpaperBlurOverride(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] = enabled
         }
     }
 

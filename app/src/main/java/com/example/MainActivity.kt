@@ -58,6 +58,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -87,21 +89,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
-import com.example.data.WallpaperBlurSource
+import com.example.data.WallpaperAccessState
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
 import com.example.model.HomeContextMenuState
+import com.example.model.HomeDropImpactEvent
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.HomeLandingOverlayState
 import com.example.model.HomeNavigationState
 import com.example.model.IconBevelStrength
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
+import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.LauncherViewModel
@@ -109,10 +114,12 @@ import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.FloatingDragGhost
+import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
+import com.example.ui.components.LandingDragOverlay
 import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalIconBevelDarkTheme
@@ -194,6 +201,7 @@ class MainActivity : ComponentActivity() {
                     onDismissAppActions = viewModel::dismissAppActions,
                     onResetDock = viewModel::resetDock,
                     onDropOnHomeCell = viewModel::dropOnHomeCell,
+                    onCommitHomePlacements = viewModel::commitWorkingHomePlacements,
                     onDropOnDockSlot = viewModel::dropOnDockSlot,
                     onRemoveFromHome = viewModel::removeFromHome,
                     onHomeNavigationStateChanged = viewModel::setHomeNavigationState,
@@ -207,8 +215,11 @@ class MainActivity : ComponentActivity() {
                     onSelectBevelStrength = viewModel::setIconBevelStrength,
                     onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
                     blurredWallpaper = wallpaperBlurState.bitmap,
-                    wallpaperBlurSource = wallpaperBlurState.source,
+                    wallpaperAccessState = wallpaperBlurState.accessState,
                     hasCustomBlurWallpaper = wallpaperBlurState.hasCustomImage,
+                    customWallpaperOverrideEnabled = wallpaperBlurState.customOverrideEnabled,
+                    onWallpaperPermissionGranted = viewModel::onWallpaperPermissionGranted,
+                    onToggleCustomWallpaperOverride = viewModel::setCustomWallpaperBlurOverride,
                     onPickCustomBlurWallpaper = viewModel::setCustomBlurWallpaper,
                     onClearCustomBlurWallpaper = viewModel::clearCustomBlurWallpaper,
                     isDarkTheme = darkTheme,
@@ -262,6 +273,7 @@ fun RepixelLauncherRoot(
     onDismissAppActions: () -> Unit,
     onResetDock: () -> Unit,
     onDropOnHomeCell: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int, Int, Int) -> Unit = { _, _, _, _, _, _, _ -> },
+    onCommitHomePlacements: ((List<HomeItemPlacement>, DragSource, Int?) -> Unit)? = null,
     onDropOnDockSlot: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int) -> Unit = { _, _, _, _, _ -> },
     onRemoveFromHome: (HomeItemPlacement) -> Unit = {},
     onHomeNavigationStateChanged: (HomeNavigationState) -> Unit = {},
@@ -275,8 +287,11 @@ fun RepixelLauncherRoot(
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     blurredWallpaper: ImageBitmap? = null,
-    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasCustomBlurWallpaper: Boolean = false,
+    customWallpaperOverrideEnabled: Boolean = false,
+    onWallpaperPermissionGranted: () -> Unit = {},
+    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
     isDarkTheme: Boolean = false,
@@ -315,6 +330,13 @@ fun RepixelLauncherRoot(
     }
 
     var dragState by remember { mutableStateOf(DragState()) }
+    var activeDraggingItemId by remember { mutableStateOf<String?>(null) }
+    var workingItems by remember { mutableStateOf<List<ResolvedHomeItem>?>(null) }
+    var initialWorkingItems by remember { mutableStateOf<List<ResolvedHomeItem>?>(null) }
+    var lastAppliedHoverCell by remember { mutableStateOf<DropTarget.HomeCell?>(null) }
+    var landingOverlayState by remember { mutableStateOf<HomeLandingOverlayState?>(null) }
+    var dropImpactEvent by remember { mutableStateOf<HomeDropImpactEvent?>(null) }
+    var dropImpactNonce by remember { mutableLongStateOf(0L) }
     var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rootLayoutSize by remember { mutableStateOf(IntSize.Zero) }
@@ -516,13 +538,30 @@ fun RepixelLauncherRoot(
         if (!snapshot.isDragging) return
         val app = snapshot.draggedApp
         val source = snapshot.source
-        dragState = DragState()
 
-        if (app == null || source == null) return
+        if (app == null || source == null) {
+            Snapshot.withMutableSnapshot {
+                dragState = DragState()
+                activeDraggingItemId = null
+                workingItems = null
+                initialWorkingItems = null
+                lastAppliedHoverCell = null
+                landingOverlayState = null
+            }
+            return
+        }
 
         val target = computeDropTarget(releasePosition, snapshot)
         when (target) {
             DropTarget.RemoveFromHome -> {
+                Snapshot.withMutableSnapshot {
+                    dragState = DragState()
+                    activeDraggingItemId = null
+                    workingItems = null
+                    initialWorkingItems = null
+                    lastAppliedHoverCell = null
+                    landingOverlayState = null
+                }
                 snapshot.sourceHomeItem?.let { item ->
                     RepixelHaptics.performSubtleTick(view, haptic)
                     onRemoveFromHome(item)
@@ -530,6 +569,14 @@ fun RepixelLauncherRoot(
             }
 
             is DropTarget.DockSlot -> {
+                Snapshot.withMutableSnapshot {
+                    dragState = DragState()
+                    activeDraggingItemId = null
+                    workingItems = null
+                    initialWorkingItems = null
+                    lastAppliedHoverCell = null
+                    landingOverlayState = null
+                }
                 RepixelHaptics.performSubtleTick(view, haptic)
                 onDropOnDockSlot(
                     app,
@@ -542,18 +589,92 @@ fun RepixelLauncherRoot(
 
             is DropTarget.HomeCell -> {
                 RepixelHaptics.performSubtleTick(view, haptic)
-                onDropOnHomeCell(
-                    app,
-                    source,
-                    snapshot.sourceHomeItem,
-                    snapshot.sourceDockIndex,
-                    target.page,
-                    target.column,
-                    target.row,
-                )
+                val isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY
+                val dragId = activeDraggingItemId ?: snapshot.sourceHomeItem?.id
+                    ?: java.util.UUID.randomUUID().toString()
+                val baseWorking = workingItems ?: if (isHomeOnly) effectiveHomeOnlyItems else uiState.homeItems
+
+                // Single Source of Truth: only update workingItems if dragId is not already at target
+                // (e.g. instantaneous release before hover effect ran). Never swap twice!
+                val existingAtTarget = baseWorking.firstOrNull {
+                    it.id == dragId &&
+                        it.placement.page == target.page &&
+                        it.placement.column == target.column &&
+                        it.placement.row == target.row
+                }
+                val finalWorking = if (existingAtTarget != null) {
+                    baseWorking
+                } else {
+                    HomeGridDragPhysics.applyDragHoverToWorkingItems(
+                        workingItems = baseWorking,
+                        activeDraggingItemId = dragId,
+                        draggedApp = app,
+                        targetPage = target.page,
+                        targetColumn = target.column,
+                        targetRow = target.row,
+                        gridSize = uiState.homeGridSize,
+                        isHomeOnly = isHomeOnly,
+                    )
+                }
+                val committedItem = finalWorking.firstOrNull { it.id == dragId }
+                val committedPage = committedItem?.placement?.page ?: target.page
+                val committedCol = committedItem?.placement?.column ?: target.column
+                val committedRow = committedItem?.placement?.row ?: target.row
+
+                val columnSpacingPx = with(density) {
+                    (if (uiState.homeGridSize.columns >= 5) 2.dp else 4.dp).toPx()
+                }
+                val labelHalfOffsetPx = with(density) { 8.dp.toPx() }
+                val destinationCenter = homeGridBounds?.let { bounds ->
+                    if (bounds.width > 0f && bounds.height > 0f) {
+                        HomeGridDragPhysics.computeCellIconCenterInRoot(
+                            gridBounds = bounds,
+                            gridSize = uiState.homeGridSize,
+                            column = committedCol,
+                            row = committedRow,
+                            columnSpacingPx = columnSpacingPx,
+                            showHomeAppLabels = uiState.showHomeAppLabels,
+                            labelVerticalOffsetPx = labelHalfOffsetPx,
+                        )
+                    } else {
+                        null
+                    }
+                } ?: releasePosition
+
+                // Keep activeDraggingItemId set and workingItems active until LandingDragOverlay
+                // completes, ensuring strict single-visibility with zero double-icon flicker!
+                Snapshot.withMutableSnapshot {
+                    dragState = DragState()
+                    activeDraggingItemId = dragId
+                    workingItems = finalWorking
+                    lastAppliedHoverCell = DropTarget.HomeCell(committedPage, committedCol, committedRow)
+                    landingOverlayState = HomeLandingOverlayState(
+                        itemId = dragId,
+                        app = app,
+                        source = source,
+                        sourceHomeItem = snapshot.sourceHomeItem,
+                        sourceDockIndex = snapshot.sourceDockIndex,
+                        startPosition = releasePosition,
+                        targetPosition = destinationCenter,
+                        startVelocityX = snapshot.horizontalVelocityPxPerSec,
+                        committedItems = finalWorking,
+                        targetPage = committedPage,
+                        targetColumn = committedCol,
+                        targetRow = committedRow,
+                    )
+                }
             }
 
-            DropTarget.None -> Unit
+            DropTarget.None -> {
+                Snapshot.withMutableSnapshot {
+                    dragState = DragState()
+                    activeDraggingItemId = null
+                    workingItems = null
+                    initialWorkingItems = null
+                    lastAppliedHoverCell = null
+                    landingOverlayState = null
+                }
+            }
         }
     }
 
@@ -567,6 +688,66 @@ fun RepixelLauncherRoot(
         uiState.homeGridSize,
     ) {
         computeDropTarget(dragState.fingerPosition, dragState)
+    }
+
+    var lastHapticDropTarget by remember { mutableStateOf<DropTarget?>(null) }
+    LaunchedEffect(dragState.isDragging, activeDropTarget) {
+        if (!dragState.isDragging) {
+            lastHapticDropTarget = null
+            return@LaunchedEffect
+        }
+        val previous = lastHapticDropTarget
+        if (previous == null) {
+            RepixelHaptics.performSubtleTick(view, haptic)
+            lastHapticDropTarget = activeDropTarget
+        } else if (activeDropTarget != previous) {
+            if (activeDropTarget != DropTarget.None) {
+                RepixelHaptics.performSubtleTick(view, haptic)
+            }
+            lastHapticDropTarget = activeDropTarget
+        }
+
+        val dragId = activeDraggingItemId ?: return@LaunchedEffect
+        val draggedApp = dragState.draggedApp ?: return@LaunchedEffect
+        val isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY
+
+        when (activeDropTarget) {
+            is DropTarget.HomeCell -> {
+                if (activeDropTarget != lastAppliedHoverCell) {
+                    val currentWorking = workingItems
+                        ?: if (isHomeOnly) effectiveHomeOnlyItems else uiState.homeItems
+                    val updated = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+                        workingItems = currentWorking,
+                        activeDraggingItemId = dragId,
+                        draggedApp = draggedApp,
+                        targetPage = activeDropTarget.page,
+                        targetColumn = activeDropTarget.column,
+                        targetRow = activeDropTarget.row,
+                        gridSize = uiState.homeGridSize,
+                        isHomeOnly = isHomeOnly,
+                    )
+                    workingItems = updated
+                    lastAppliedHoverCell = activeDropTarget
+                }
+            }
+
+            else -> {
+                // If dragging from Drawer or Dock and moving off the Home grid, restore displaced icons smoothly
+                if (dragState.source != DragSource.HOME && initialWorkingItems != null && lastAppliedHoverCell != null) {
+                    workingItems = initialWorkingItems
+                    lastAppliedHoverCell = null
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(dragState.isDragging, dragState.fingerPosition) {
+        if (dragState.isDragging && dragState.horizontalVelocityPxPerSec != 0f) {
+            kotlinx.coroutines.delay(64L)
+            if (dragState.isDragging) {
+                dragState = dragState.copy(horizontalVelocityPxPerSec = 0f)
+            }
+        }
     }
 
     val currentDragState by rememberUpdatedState(dragState)
@@ -602,19 +783,42 @@ fun RepixelLauncherRoot(
             }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
+                    var lastPointerTimeMs = 0L
+                    var lastPointerX = Float.NaN
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val activeDrag = currentDragState
-                        if (!activeDrag.isDragging) continue
+                        if (!activeDrag.isDragging) {
+                            lastPointerTimeMs = 0L
+                            lastPointerX = Float.NaN
+                            continue
+                        }
 
                         val pressedPointer = event.changes.firstOrNull { it.pressed }
                         if (pressedPointer != null) {
-                            dragState = activeDrag.copy(fingerPosition = pressedPointer.position)
+                            val nowMs = pressedPointer.uptimeMillis
+                            val posX = pressedPointer.position.x
+                            val smoothedVelX = if (lastPointerTimeMs > 0L && !lastPointerX.isNaN()) {
+                                val dtMs = (nowMs - lastPointerTimeMs).coerceAtLeast(1L)
+                                val rawVelX = ((posX - lastPointerX) * 1000f / dtMs)
+                                    .coerceIn(-2400f, 2400f)
+                                activeDrag.horizontalVelocityPxPerSec * 0.65f + rawVelX * 0.35f
+                            } else {
+                                0f
+                            }
+                            lastPointerTimeMs = nowMs
+                            lastPointerX = posX
+                            dragState = activeDrag.copy(
+                                fingerPosition = pressedPointer.position,
+                                horizontalVelocityPxPerSec = smoothedVelX,
+                            )
                             pressedPointer.consume()
                         } else {
                             val releasePos = event.changes.firstOrNull()?.position
                                 ?: activeDrag.fingerPosition
                             event.changes.forEach { it.consume() }
+                            lastPointerTimeMs = 0L
+                            lastPointerX = Float.NaN
                             currentCommitDrop(releasePos)
                         }
                     }
@@ -670,8 +874,11 @@ fun RepixelLauncherRoot(
                     onSelectBevelStrength = onSelectBevelStrength,
                     iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
                     onToggleBevelSoftGlow = onToggleBevelSoftGlow,
-                    wallpaperBlurSource = wallpaperBlurSource,
+                    wallpaperAccessState = wallpaperAccessState,
                     hasCustomBlurWallpaper = hasCustomBlurWallpaper,
+                    customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
+                    onWallpaperPermissionGranted = onWallpaperPermissionGranted,
+                    onToggleCustomWallpaperOverride = onToggleCustomWallpaperOverride,
                     onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
                     onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
                 )
@@ -690,10 +897,21 @@ fun RepixelLauncherRoot(
                     Modifier
                 }
 
+                val displayedHomeItems = if (uiState.launcherMode == LauncherMode.APP_DRAWER && workingItems != null) {
+                    workingItems!!
+                } else {
+                    uiState.homeItems
+                }
+                val displayedHomeOnlyItems = if (uiState.launcherMode == LauncherMode.HOME_ONLY && workingItems != null) {
+                    workingItems!!
+                } else {
+                    effectiveHomeOnlyItems
+                }
+
                 when (mode) {
                     LauncherMode.APP_DRAWER -> {
                         HomeWithDrawerScreen(
-                            homeItems = uiState.homeItems,
+                            homeItems = displayedHomeItems,
                             dockSlots = effectiveDockSlots,
                             gridSize = uiState.homeGridSize,
                             iconSizeOption = uiState.appIconSizeOption,
@@ -702,6 +920,8 @@ fun RepixelLauncherRoot(
                             drawerProgress = { drawerProgress.value },
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
+                            activeDraggingItemId = activeDraggingItemId,
+                            dropImpactEvent = dropImpactEvent,
                             pagerResetTrigger = uiState.pagerResetTrigger,
                             homeNavigationState = localNavState,
                             defaultHomePage = localDefaultHomePage,
@@ -717,27 +937,45 @@ fun RepixelLauncherRoot(
                             onRegisterDockBounds = { bounds -> dockBounds = bounds },
                             onRegisterDockSlotBounds = { index, bounds -> dockSlotBounds[index] = bounds },
                             onStartHomeItemDrag = { item, rootPos ->
-                                homeContextMenuState = null
-                                dragState = DragState(
-                                    isDragging = true,
-                                    draggedApp = item.app,
-                                    source = DragSource.HOME,
-                                    sourceHomeItem = item.placement,
-                                    fingerPosition = rootPos,
-                                )
+                                Snapshot.withMutableSnapshot {
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    activeDraggingItemId = item.id
+                                    workingItems = uiState.homeItems
+                                    initialWorkingItems = uiState.homeItems
+                                    lastAppliedHoverCell = DropTarget.HomeCell(
+                                        page = item.placement.page,
+                                        column = item.placement.column,
+                                        row = item.placement.row,
+                                    )
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = item.app,
+                                        source = DragSource.HOME,
+                                        sourceHomeItem = item.placement,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
                             },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
-                                homeContextMenuState = null
-                                dragState = DragState(
-                                    isDragging = true,
-                                    draggedApp = app,
-                                    source = DragSource.DOCK,
-                                    sourceDockIndex = slotIdx,
-                                    fingerPosition = rootPos,
-                                )
+                                Snapshot.withMutableSnapshot {
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                                    workingItems = uiState.homeItems
+                                    initialWorkingItems = uiState.homeItems
+                                    lastAppliedHoverCell = null
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = app,
+                                        source = DragSource.DOCK,
+                                        sourceDockIndex = slotIdx,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
                             },
                             onShowHomeContextMenu = { item, anchorBounds ->
-                                if (!dragState.isDragging) {
+                                if (!dragState.isDragging && landingOverlayState == null) {
                                     homeContextMenuState = HomeContextMenuState(
                                         app = item.app,
                                         placement = item.placement,
@@ -819,7 +1057,7 @@ fun RepixelLauncherRoot(
 
                     LauncherMode.HOME_ONLY -> {
                         HomeOnlyScreen(
-                            homeOnlyItems = effectiveHomeOnlyItems,
+                            homeOnlyItems = displayedHomeOnlyItems,
                             dockSlots = effectiveDockSlots,
                             gridSize = uiState.homeGridSize,
                             iconSizeOption = uiState.appIconSizeOption,
@@ -827,6 +1065,8 @@ fun RepixelLauncherRoot(
                             showDockBackground = uiState.showDockBackground,
                             dragState = dragState,
                             activeDropTarget = activeDropTarget,
+                            activeDraggingItemId = activeDraggingItemId,
+                            dropImpactEvent = dropImpactEvent,
                             isLoading = uiState.isLoading,
                             pagerResetTrigger = uiState.pagerResetTrigger,
                             homeNavigationState = localNavState,
@@ -843,27 +1083,45 @@ fun RepixelLauncherRoot(
                             onRegisterDockBounds = { bounds -> dockBounds = bounds },
                             onRegisterDockSlotBounds = { index, bounds -> dockSlotBounds[index] = bounds },
                             onStartHomeItemDrag = { item, rootPos ->
-                                homeContextMenuState = null
-                                dragState = DragState(
-                                    isDragging = true,
-                                    draggedApp = item.app,
-                                    source = DragSource.HOME,
-                                    sourceHomeItem = item.placement,
-                                    fingerPosition = rootPos,
-                                )
+                                Snapshot.withMutableSnapshot {
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    activeDraggingItemId = item.id
+                                    workingItems = effectiveHomeOnlyItems
+                                    initialWorkingItems = effectiveHomeOnlyItems
+                                    lastAppliedHoverCell = DropTarget.HomeCell(
+                                        page = item.placement.page,
+                                        column = item.placement.column,
+                                        row = item.placement.row,
+                                    )
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = item.app,
+                                        source = DragSource.HOME,
+                                        sourceHomeItem = item.placement,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
                             },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
-                                homeContextMenuState = null
-                                dragState = DragState(
-                                    isDragging = true,
-                                    draggedApp = app,
-                                    source = DragSource.DOCK,
-                                    sourceDockIndex = slotIdx,
-                                    fingerPosition = rootPos,
-                                )
+                                Snapshot.withMutableSnapshot {
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                                    workingItems = effectiveHomeOnlyItems
+                                    initialWorkingItems = effectiveHomeOnlyItems
+                                    lastAppliedHoverCell = null
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = app,
+                                        source = DragSource.DOCK,
+                                        sourceDockIndex = slotIdx,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
                             },
                             onShowHomeContextMenu = { item, anchorBounds ->
-                                if (!dragState.isDragging) {
+                                if (!dragState.isDragging && landingOverlayState == null) {
                                     homeContextMenuState = HomeContextMenuState(
                                         app = item.app,
                                         placement = item.placement,
@@ -921,13 +1179,20 @@ fun RepixelLauncherRoot(
                 onAppClick = launchWithFeedback,
                 onAppLongClick = onAppLongClick,
                 onStartAppDrag = { app, rootPos ->
-                    dragState = DragState(
-                        isDragging = true,
-                        draggedApp = app,
-                        source = DragSource.DRAWER,
-                        fingerPosition = rootPos,
-                    )
-                    isDrawerInteractivelyDragging = false
+                    Snapshot.withMutableSnapshot {
+                        landingOverlayState = null
+                        activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                        workingItems = uiState.homeItems
+                        initialWorkingItems = uiState.homeItems
+                        lastAppliedHoverCell = null
+                        dragState = DragState(
+                            isDragging = true,
+                            draggedApp = app,
+                            source = DragSource.DRAWER,
+                            fingerPosition = rootPos,
+                        )
+                        isDrawerInteractivelyDragging = false
+                    }
                     onCloseDrawer()
                 },
                 onInteractiveDrawerDraggingChanged = { isDragging ->
@@ -1209,21 +1474,70 @@ fun RepixelLauncherRoot(
             )
         }
 
+        val ghostSize = if (uiState.homeGridSize == HomeGridSize.GRID_5X6 &&
+            uiState.appIconSizeOption == AppIconSizeOption.LARGE
+        ) {
+            62.dp
+        } else {
+            uiState.appIconSizeOption.sizeDp.dp
+        }
+
         val draggedApp = dragState.draggedApp
+        val activeLanding = landingOverlayState
         if (dragState.isDragging && draggedApp != null) {
-            val ghostSize = if (uiState.homeGridSize == HomeGridSize.GRID_5X6 &&
-                uiState.appIconSizeOption == AppIconSizeOption.LARGE
-            ) {
-                62.dp
-            } else {
-                uiState.appIconSizeOption.sizeDp.dp
-            }
             FloatingDragGhost(
                 app = draggedApp,
                 fingerPosition = dragState.fingerPosition,
                 iconSize = ghostSize,
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,
+                horizontalVelocityPxPerSec = dragState.horizontalVelocityPxPerSec,
+                showLabel = uiState.showHomeAppLabels,
+            )
+        } else if (activeLanding != null) {
+            LandingDragOverlay(
+                landingState = activeLanding,
+                iconSize = ghostSize,
+                showLabel = uiState.showHomeAppLabels,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                onImpactTouchdown = {
+                    dropImpactNonce += 1L
+                    dropImpactEvent = HomeDropImpactEvent(
+                        eventId = dropImpactNonce,
+                        droppedItemId = activeLanding.itemId,
+                        droppedAppComponentKey = activeLanding.app.componentKey,
+                        page = activeLanding.targetPage,
+                        targetColumn = activeLanding.targetColumn,
+                        targetRow = activeLanding.targetRow,
+                    )
+                },
+                onLandingComplete = {
+                    Snapshot.withMutableSnapshot {
+                        if (onCommitHomePlacements != null) {
+                            onCommitHomePlacements(
+                                activeLanding.committedItems.map { it.placement },
+                                activeLanding.source,
+                                activeLanding.sourceDockIndex,
+                            )
+                        } else {
+                            onDropOnHomeCell(
+                                activeLanding.app,
+                                activeLanding.source,
+                                activeLanding.sourceHomeItem,
+                                activeLanding.sourceDockIndex,
+                                activeLanding.targetPage,
+                                activeLanding.targetColumn,
+                                activeLanding.targetRow,
+                            )
+                        }
+                        activeDraggingItemId = null
+                        landingOverlayState = null
+                        workingItems = null
+                        initialWorkingItems = null
+                        lastAppliedHoverCell = null
+                    }
+                },
             )
         }
 

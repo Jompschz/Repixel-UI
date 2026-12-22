@@ -90,12 +90,16 @@
     <string name="settings_dynamic_color_title">Dynamic color</string>
     <string name="settings_dynamic_color_desc">Match launcher surfaces to your wallpaper palette.</string>
     <string name="settings_wallpaper_blur_title">Frosted glass wallpaper</string>
-    <string name="settings_wallpaper_blur_status_system">Using your static system wallpaper for the dock and app drawer blur.</string>
-    <string name="settings_wallpaper_blur_status_custom">Using your chosen image for the frosted dock and app drawer blur.</string>
-    <string name="settings_wallpaper_blur_status_live">Live wallpaper detected. Using translucent tint fallback unless you pick an image.</string>
-    <string name="settings_wallpaper_blur_status_unavailable">Direct wallpaper access is restricted. Pick your wallpaper image to enable frosted blur.</string>
+    <string name="settings_wallpaper_blur_status_system">Using your active static system wallpaper for the dock, search bar, and app drawer.</string>
+    <string name="settings_wallpaper_blur_status_custom">Using your custom override image for the frosted dock, search bar, and drawer.</string>
+    <string name="settings_wallpaper_blur_status_live">Live wallpaper detected. Using translucent Monet tint fallback.</string>
+    <string name="settings_wallpaper_blur_status_permission">Permission required to read your static system wallpaper for frosted blur.</string>
+    <string name="settings_wallpaper_blur_status_unavailable">System wallpaper unavailable. Using translucent tint fallback.</string>
+    <string name="settings_wallpaper_blur_allow_button">Allow wallpaper access for blur</string>
+    <string name="settings_wallpaper_blur_override_title">Custom wallpaper override</string>
+    <string name="settings_wallpaper_blur_override_desc">Optional. Pick a manual image instead of reading your system wallpaper.</string>
     <string name="settings_wallpaper_blur_pick_button">Choose wallpaper image</string>
-    <string name="settings_wallpaper_blur_reset_button">Use system wallpaper</string>
+    <string name="settings_wallpaper_blur_reset_button">Clear custom image</string>
 
     <!-- Settings: Dock & Search -->
     <string name="settings_section_dock">Bottom dock</string>

@@ -59,7 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.WallpaperBlurSource
+import com.example.data.WallpaperAccessState
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
@@ -116,8 +116,11 @@ fun SettingsScreen(
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
-    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasCustomBlurWallpaper: Boolean = false,
+    customWallpaperOverrideEnabled: Boolean = false,
+    onWallpaperPermissionGranted: () -> Unit = {},
+    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -244,8 +247,9 @@ fun SettingsScreen(
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
                                 currentThemeMode = currentThemeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
-                                wallpaperBlurSource = wallpaperBlurSource,
+                                wallpaperAccessState = wallpaperAccessState,
                                 hasCustomBlurWallpaper = hasCustomBlurWallpaper,
+                                customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -286,6 +290,16 @@ fun SettingsScreen(
                                     if (dynamicColorEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleDynamicColor(enabled)
+                                    }
+                                },
+                                onWallpaperPermissionGranted = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onWallpaperPermissionGranted()
+                                },
+                                onToggleCustomWallpaperOverride = { enabled ->
+                                    if (customWallpaperOverrideEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleCustomWallpaperOverride(enabled)
                                     }
                                 },
                                 onPickCustomBlurWallpaper = { uri ->

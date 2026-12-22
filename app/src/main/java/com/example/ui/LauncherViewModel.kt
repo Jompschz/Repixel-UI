@@ -39,6 +39,8 @@ class LauncherViewModel(
     private val preferencesRepository = LauncherPreferencesRepository(application)
     private val wallpaperBlurCache = WallpaperBlurCache(application)
 
+    private val customWallpaperOverrideFlow = MutableStateFlow(false)
+
     val wallpaperBlurState: StateFlow<WallpaperBlurSnapshot> = wallpaperBlurCache.snapshot
 
     private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -52,6 +54,8 @@ class LauncherViewModel(
     private val pagerResetTriggerFlow = MutableStateFlow(0)
     private val homeNavigationStateFlow = MutableStateFlow(HomeNavigationState.Home)
     private val explicitEmptyPagesFlow = MutableStateFlow<Set<Int>>(emptySet())
+    private val pendingHomePlacementsFlow =
+        MutableStateFlow<Pair<LauncherMode, List<HomeItemPlacement>>?>(null)
 
     private data class NavigationFlags(
         val isDrawerOpen: Boolean,
@@ -205,6 +209,7 @@ class LauncherViewModel(
         searchQueryFlow,
         preferencesSnapshotFlow,
         navigationFlagsFlow,
+        pendingHomePlacementsFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -214,6 +219,8 @@ class LauncherViewModel(
         val query = values[3] as String
         val prefs = values[4] as PreferencesSnapshot
         val nav = values[5] as NavigationFlags
+        @Suppress("UNCHECKED_CAST")
+        val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
 
         val filtered = if (query.isBlank()) {
             allApps
@@ -227,13 +234,23 @@ class LauncherViewModel(
         val dockSlots = resolveDockSlots(allApps, defaultDockApps, prefs.savedDockSlots)
         val dockApps = dockSlots.filterNotNull()
         val dockComponentKeys = dockApps.mapTo(mutableSetOf()) { it.componentKey }
+        val effectiveRawHomeItems = if (pendingPlacements?.first == LauncherMode.APP_DRAWER) {
+            pendingPlacements.second
+        } else {
+            prefs.homeItems
+        }
+        val effectiveRawHomeOnlyItems = if (pendingPlacements?.first == LauncherMode.HOME_ONLY) {
+            pendingPlacements.second
+        } else {
+            prefs.homeOnlyItems
+        }
         val resolvedHomeItems = LauncherLayoutEngine.resolveHomeItems(
-            placements = prefs.homeItems,
+            placements = effectiveRawHomeItems,
             allApps = allApps,
             gridSize = prefs.gridSize,
         )
         val resolvedHomeOnlyItems = LauncherLayoutEngine.resolveHomeOnlyItems(
-            savedPlacements = prefs.homeOnlyItems,
+            savedPlacements = effectiveRawHomeOnlyItems,
             allApps = allApps,
             gridSize = prefs.gridSize,
             dockComponentKeys = dockComponentKeys,
@@ -292,7 +309,15 @@ class LauncherViewModel(
     init {
         refreshInstalledApps()
         refreshDefaultLauncherStatus()
-        refreshWallpaperBlur()
+        viewModelScope.launch {
+            preferencesRepository.customWallpaperBlurOverride.collect { overrideEnabled ->
+                customWallpaperOverrideFlow.value = overrideEnabled
+                wallpaperBlurCache.refreshIfNeeded(
+                    useCustomOverride = overrideEnabled,
+                    force = true,
+                )
+            }
+        }
         viewModelScope.launch {
             appsRepository.observePackageChanges().collect {
                 refreshInstalledApps()
@@ -301,7 +326,10 @@ class LauncherViewModel(
         }
         viewModelScope.launch {
             wallpaperBlurCache.observeWallpaperChanges().collect {
-                wallpaperBlurCache.refreshIfNeeded(force = true)
+                wallpaperBlurCache.refreshIfNeeded(
+                    useCustomOverride = customWallpaperOverrideFlow.value,
+                    force = true,
+                )
             }
         }
     }
@@ -348,23 +376,45 @@ class LauncherViewModel(
         isDefaultLauncherFlow.value = appsRepository.isDefaultLauncher()
     }
 
-    fun refreshWallpaperBlur(screenWidthPx: Int = 0, screenHeightPx: Int = 0) {
+    fun refreshWallpaperBlur(
+        screenWidthPx: Int = 0,
+        screenHeightPx: Int = 0,
+        force: Boolean = false,
+    ) {
         viewModelScope.launch {
             wallpaperBlurCache.refreshIfNeeded(
+                useCustomOverride = customWallpaperOverrideFlow.value,
                 screenWidthPx = screenWidthPx,
                 screenHeightPx = screenHeightPx,
+                force = force,
             )
         }
     }
 
-    fun setCustomBlurWallpaper(uri: Uri) {
+    fun onWallpaperPermissionGranted() {
+        refreshWallpaperBlur(force = true)
+    }
+
+    fun setCustomWallpaperBlurOverride(enabled: Boolean) {
+        customWallpaperOverrideFlow.value = enabled
         viewModelScope.launch {
-            wallpaperBlurCache.setCustomWallpaperUri(uri)
+            preferencesRepository.setCustomWallpaperBlurOverride(enabled)
+            wallpaperBlurCache.refreshIfNeeded(useCustomOverride = enabled, force = true)
+        }
+    }
+
+    fun setCustomBlurWallpaper(uri: Uri) {
+        customWallpaperOverrideFlow.value = true
+        viewModelScope.launch {
+            preferencesRepository.setCustomWallpaperBlurOverride(true)
+            wallpaperBlurCache.setCustomWallpaperUri(uri, enableOverride = true)
         }
     }
 
     fun clearCustomBlurWallpaper() {
+        customWallpaperOverrideFlow.value = false
         viewModelScope.launch {
+            preferencesRepository.setCustomWallpaperBlurOverride(false)
             wallpaperBlurCache.clearCustomWallpaper()
         }
     }
@@ -637,6 +687,39 @@ class LauncherViewModel(
     fun resetDock() {
         viewModelScope.launch {
             preferencesRepository.resetDock()
+        }
+    }
+
+    fun commitWorkingHomePlacements(
+        committedPlacements: List<HomeItemPlacement>,
+        source: DragSource,
+        sourceDockIndex: Int?,
+    ) {
+        val state = uiState.value
+        val mode = state.launcherMode
+        val finalizedPlacements = if (mode == LauncherMode.HOME_ONLY) {
+            LauncherLayoutEngine.compactHomeOnlyPlacements(committedPlacements, state.homeGridSize)
+        } else {
+            LauncherLayoutEngine.removeEmptyPages(committedPlacements)
+        }
+
+        // Apply immediately so the atomic drag->grid handoff never flashes stale DataStore positions
+        pendingHomePlacementsFlow.value = mode to finalizedPlacements
+
+        viewModelScope.launch {
+            explicitEmptyPagesFlow.update { emptySet ->
+                emptySet.filter { pageIdx -> finalizedPlacements.none { it.page == pageIdx } }.toSet()
+            }
+            saveActiveHomePlacements(mode, finalizedPlacements)
+            if (source == DragSource.DOCK && sourceDockIndex != null) {
+                val updatedDock = currentDockSlotKeys().toMutableList()
+                val safeIdx = sourceDockIndex.coerceIn(0, LauncherPreferencesRepository.MAX_DOCK_APPS - 1)
+                updatedDock[safeIdx] = null
+                preferencesRepository.setDockSlots(updatedDock)
+            }
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === finalizedPlacements) null else current
+            }
         }
     }
 

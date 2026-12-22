@@ -65,6 +65,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -73,7 +74,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
-import com.example.data.WallpaperBlurSource
+import com.example.data.WallpaperAccessState
+import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
@@ -132,8 +134,9 @@ internal fun IconsAppearanceSettingsContent(
     bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
-    wallpaperBlurSource: WallpaperBlurSource = WallpaperBlurSource.UNAVAILABLE,
+    wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasCustomBlurWallpaper: Boolean = false,
+    customWallpaperOverrideEnabled: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleEnhancedIcons: (Boolean) -> Unit,
@@ -141,6 +144,8 @@ internal fun IconsAppearanceSettingsContent(
     onToggleBevelSoftGlow: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
+    onWallpaperPermissionGranted: () -> Unit = {},
+    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
 ) {
@@ -191,8 +196,11 @@ internal fun IconsAppearanceSettingsContent(
     }
 
     WallpaperBlurFallbackCard(
-        source = wallpaperBlurSource,
+        accessState = wallpaperAccessState,
         hasCustomImage = hasCustomBlurWallpaper,
+        customOverrideEnabled = customWallpaperOverrideEnabled,
+        onPermissionGranted = onWallpaperPermissionGranted,
+        onToggleCustomOverride = onToggleCustomWallpaperOverride,
         onPickImage = onPickCustomBlurWallpaper,
         onClearCustomImage = onClearCustomBlurWallpaper,
     )
@@ -200,11 +208,23 @@ internal fun IconsAppearanceSettingsContent(
 
 @Composable
 private fun WallpaperBlurFallbackCard(
-    source: WallpaperBlurSource,
+    accessState: WallpaperAccessState,
     hasCustomImage: Boolean,
+    customOverrideEnabled: Boolean,
+    onPermissionGranted: () -> Unit,
+    onToggleCustomOverride: (Boolean) -> Unit,
     onPickImage: (Uri) -> Unit,
     onClearCustomImage: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                onPermissionGranted()
+            }
+        },
+    )
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
         onResult = { uri ->
@@ -214,11 +234,18 @@ private fun WallpaperBlurFallbackCard(
         },
     )
 
-    val statusDescription = when (source) {
-        WallpaperBlurSource.SYSTEM_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_system)
-        WallpaperBlurSource.CUSTOM_IMAGE -> stringResource(R.string.settings_wallpaper_blur_status_custom)
-        WallpaperBlurSource.LIVE_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_live)
-        WallpaperBlurSource.UNAVAILABLE -> stringResource(R.string.settings_wallpaper_blur_status_unavailable)
+    val needsPermission = accessState == WallpaperAccessState.PERMISSION_REQUIRED ||
+        (!customOverrideEnabled &&
+            accessState != WallpaperAccessState.SYSTEM_WALLPAPER &&
+            accessState != WallpaperAccessState.LIVE_WALLPAPER &&
+            !WallpaperBlurCache.hasWallpaperReadPermission(context))
+
+    val statusDescription = when (accessState) {
+        WallpaperAccessState.SYSTEM_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_system)
+        WallpaperAccessState.CUSTOM_OVERRIDE -> stringResource(R.string.settings_wallpaper_blur_status_custom)
+        WallpaperAccessState.LIVE_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_live)
+        WallpaperAccessState.PERMISSION_REQUIRED -> stringResource(R.string.settings_wallpaper_blur_status_permission)
+        WallpaperAccessState.UNAVAILABLE -> stringResource(R.string.settings_wallpaper_blur_status_unavailable)
     }
 
     Surface(
@@ -254,51 +281,135 @@ private fun WallpaperBlurFallbackCard(
                 }
             }
 
-            OutlinedButton(
-                onClick = {
-                    photoPickerLauncher.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                    )
-                },
-                shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("wallpaper_blur_pick_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoLibrary,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.size(8.dp))
-                Text(
-                    text = stringResource(R.string.settings_wallpaper_blur_pick_button),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-
-            if (hasCustomImage) {
-                OutlinedButton(
-                    onClick = onClearCustomImage,
+            if (needsPermission) {
+                Button(
+                    onClick = {
+                        permissionLauncher.launch(WallpaperBlurCache.requiredWallpaperPermission())
+                    },
                     shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("wallpaper_blur_reset_button"),
+                        .testTag("wallpaper_blur_permission_button"),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.RestartAlt,
+                        imageVector = Icons.Rounded.Security,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = stringResource(R.string.settings_wallpaper_blur_reset_button),
+                        text = stringResource(R.string.settings_wallpaper_blur_allow_button),
                         style = MaterialTheme.typography.labelLarge,
                     )
+                }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+
+            val overrideTitle = stringResource(R.string.settings_wallpaper_blur_override_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleCustomOverride(!customOverrideEnabled) }
+                    .padding(vertical = 2.dp)
+                    .testTag("wallpaper_blur_custom_override_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = overrideTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_wallpaper_blur_override_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = customOverrideEnabled,
+                    onCheckedChange = onToggleCustomOverride,
+                    modifier = Modifier
+                        .semantics { contentDescription = overrideTitle }
+                        .testTag("wallpaper_blur_custom_override_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = customOverrideEnabled,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("wallpaper_blur_pick_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = stringResource(R.string.settings_wallpaper_blur_pick_button),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+
+                    if (hasCustomImage) {
+                        OutlinedButton(
+                            onClick = onClearCustomImage,
+                            shape = RoundedCornerShape(24.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("wallpaper_blur_reset_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                text = stringResource(R.string.settings_wallpaper_blur_reset_button),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
                 }
             }
         }

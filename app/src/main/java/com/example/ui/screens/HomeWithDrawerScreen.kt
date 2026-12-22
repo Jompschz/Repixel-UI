@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
@@ -44,15 +46,19 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
+import com.example.model.HomeDropImpactEvent
 import com.example.model.HomeGridSize
 import com.example.model.HomeNavigationState
 import com.example.model.ProcessedAppIcon
@@ -63,9 +69,11 @@ import com.example.ui.components.DockBar
 import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
+import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
+import com.example.ui.components.homeGridItemMotion
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveDockIconSize
@@ -86,6 +94,8 @@ fun HomeWithDrawerScreen(
     dragState: DragState,
     activeDropTarget: DropTarget,
     pagerResetTrigger: Int,
+    activeDraggingItemId: String? = null,
+    dropImpactEvent: HomeDropImpactEvent? = null,
     homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
     defaultHomePage: Int = 0,
     explicitEmptyPages: Set<Int> = emptySet(),
@@ -399,6 +409,17 @@ fun HomeWithDrawerScreen(
                                     .fillMaxSize()
                                     .testTag("home_pager"),
                             ) { pageIndex ->
+                                val pageItems = remember(homeItems, pageIndex) {
+                                    homeItems.filter { it.placement.page == pageIndex }
+                                }
+                                val occupiedOnPage = remember(pageItems, activeDraggingItemId) {
+                                    pageItems
+                                        .asSequence()
+                                        .filter { it.id != activeDraggingItemId }
+                                        .map { it.placement.column to it.placement.row }
+                                        .toSet()
+                                }
+                                val density = LocalDensity.current
                                 Box(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
@@ -415,7 +436,7 @@ fun HomeWithDrawerScreen(
                                     } else {
                                         Modifier
                                     }
-                                    Column(
+                                    BoxWithConstraints(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .padding(
@@ -425,82 +446,117 @@ fun HomeWithDrawerScreen(
                                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                                             .fillMaxWidth()
                                             .then(editGridOutlineModifier),
-                                        verticalArrangement = Arrangement.Center,
                                     ) {
-                                    for (rowIndex in 0 until rows) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .weight(1f),
-                                            horizontalArrangement = Arrangement.spacedBy(columnSpacing),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            for (colIndex in 0 until columns) {
-                                                val item = itemsByCell[Triple(pageIndex, colIndex, rowIndex)]
-                                                val isHighlighted = dragState.isDragging &&
-                                                    highlightedCell?.page == pageIndex &&
-                                                    highlightedCell.column == colIndex &&
-                                                    highlightedCell.row == rowIndex
+                                        val actualCellWidth = ((maxWidth - columnSpacing * (columns - 1)) / columns)
+                                            .coerceAtLeast(1.dp)
+                                        val actualRowHeight = (maxHeight / rows).coerceAtLeast(1.dp)
+                                        val cellStepX = actualCellWidth + columnSpacing
+                                        val cellStepY = actualRowHeight
 
-                                                if (item != null) {
-                                                    key(item.id) {
-                                                        val isDragged = dragState.isDragging &&
-                                                            dragState.source == DragSource.HOME &&
-                                                            dragState.sourceHomeItem?.id == item.id
-                                                        AppGridItem(
-                                                            app = item.app,
-                                                            loadIcon = loadIcon,
-                                                            getCachedIcon = getCachedIcon,
-                                                            onClick = { onAppClick(item.app) },
-                                                            onLongClick = { onAppLongClick(item.app) },
-                                                            iconSize = resolvedIconSize,
-                                                            showLabel = showHomeAppLabels,
-                                                            useWallpaperTextShadow = true,
-                                                            verticalPadding = adaptedVerticalPadding,
-                                                            labelSpacing = adaptedLabelSpacing,
-                                                            isDraggedSource = isDragged,
-                                                            isDropTargetHighlighted = isHighlighted,
-                                                            requireDragMovement = true,
-                                                            rootCoordinates = rootCoordinates,
-                                                            onDragStart = { rootPos ->
-                                                                onStartHomeItemDrag(item, rootPos)
-                                                            },
-                                                            onShowContextMenu = { anchorBounds ->
-                                                                onShowHomeContextMenu(item, anchorBounds)
-                                                            },
-                                                            onDismissContextMenu = onDismissHomeContextMenu,
+                                        // Underlay: empty cell anchors and active drop slot highlight
+                                        Column(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.Center,
+                                        ) {
+                                            for (rowIndex in 0 until rows) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .weight(1f),
+                                                    horizontalArrangement = Arrangement.spacedBy(columnSpacing),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    for (colIndex in 0 until columns) {
+                                                        val isOccupiedByVisible = (colIndex to rowIndex) in occupiedOnPage
+                                                        val isHighlighted = dragState.isDragging &&
+                                                            highlightedCell?.page == pageIndex &&
+                                                            highlightedCell.column == colIndex &&
+                                                            highlightedCell.row == rowIndex
+                                                        val emptyHighlightMod = if (isHighlighted) {
+                                                            Modifier
+                                                                .clip(RoundedCornerShape(22.dp))
+                                                                .background(
+                                                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                                                )
+                                                                .border(
+                                                                    width = 1.5.dp,
+                                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                                                                    shape = RoundedCornerShape(22.dp),
+                                                                )
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                        val cellTagMod = if (!isOccupiedByVisible && itemsByCell[Triple(pageIndex, colIndex, rowIndex)] == null) {
+                                                            Modifier.testTag("home_empty_cell_${pageIndex}_${colIndex}_$rowIndex")
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                        Box(
                                                             modifier = Modifier
                                                                 .weight(1f)
                                                                 .fillMaxHeight()
-                                                                .testTag("home_cell_${pageIndex}_${colIndex}_$rowIndex"),
+                                                                .then(emptyHighlightMod)
+                                                                .then(cellTagMod),
                                                         )
                                                     }
-                                                } else {
-                                                    val emptyHighlightMod = if (isHighlighted) {
-                                                        Modifier
-                                                            .clip(RoundedCornerShape(22.dp))
-                                                            .background(
-                                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                                            )
-                                                            .border(
-                                                                width = 1.5.dp,
-                                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                                                                shape = RoundedCornerShape(22.dp),
-                                                            )
-                                                    } else {
-                                                        Modifier
-                                                    }
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .weight(1f)
-                                                            .fillMaxHeight()
-                                                            .then(emptyHighlightMod)
-                                                            .testTag("home_empty_cell_${pageIndex}_${colIndex}_$rowIndex"),
-                                                    )
                                                 }
                                             }
                                         }
-                                    }
+
+                                        // Foreground items keyed strictly by item.id so moving across rows/cols
+                                        // never unmounts composables and glides smoothly via GPU FLIP springs.
+                                        pageItems.forEach { item ->
+                                            key(item.id) {
+                                                val col = item.placement.column
+                                                val row = item.placement.row
+                                                val targetOffsetXPx = with(density) { (cellStepX * col).toPx() }
+                                                val targetOffsetYPx = with(density) { (cellStepY * row).toPx() }
+                                                val isHiddenForActiveDrag = activeDraggingItemId != null &&
+                                                    item.id == activeDraggingItemId
+                                                AppGridItem(
+                                                    app = item.app,
+                                                    loadIcon = loadIcon,
+                                                    getCachedIcon = getCachedIcon,
+                                                    onClick = { onAppClick(item.app) },
+                                                    onLongClick = { onAppLongClick(item.app) },
+                                                    iconSize = resolvedIconSize,
+                                                    showLabel = showHomeAppLabels,
+                                                    useWallpaperTextShadow = true,
+                                                    verticalPadding = adaptedVerticalPadding,
+                                                    labelSpacing = adaptedLabelSpacing,
+                                                    isDraggedSource = false,
+                                                    isDropTargetHighlighted = false,
+                                                    requireDragMovement = true,
+                                                    rootCoordinates = rootCoordinates,
+                                                    onDragStart = { rootPos ->
+                                                        onStartHomeItemDrag(item, rootPos)
+                                                    },
+                                                    onShowContextMenu = { anchorBounds ->
+                                                        onShowHomeContextMenu(item, anchorBounds)
+                                                    },
+                                                    onDismissContextMenu = onDismissHomeContextMenu,
+                                                    modifier = Modifier
+                                                        .offset {
+                                                            IntOffset(
+                                                                x = targetOffsetXPx.roundToInt(),
+                                                                y = targetOffsetYPx.roundToInt(),
+                                                            )
+                                                        }
+                                                        .size(width = actualCellWidth, height = actualRowHeight)
+                                                        .homeGridItemMotion(
+                                                            itemId = item.id,
+                                                            page = pageIndex,
+                                                            column = col,
+                                                            row = row,
+                                                            targetOffsetXPx = targetOffsetXPx,
+                                                            targetOffsetYPx = targetOffsetYPx,
+                                                            isHiddenForActiveDrag = isHiddenForActiveDrag,
+                                                            dropImpactEvent = dropImpactEvent,
+                                                        )
+                                                        .testTag("home_cell_${pageIndex}_${col}_$row"),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
