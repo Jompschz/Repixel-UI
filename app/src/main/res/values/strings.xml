@@ -77,9 +77,8 @@
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
     <string name="settings_bevel_strength_title">Bevel strength</string>
-    <string name="bevel_strength_low_label">Low</string>
-    <string name="bevel_strength_medium_label">Medium</string>
-    <string name="bevel_strength_high_label">High</string>
+    <string name="bevel_strength_low_label">Soft</string>
+    <string name="bevel_strength_medium_label">Hard</string>
     <string name="settings_bevel_soft_glow_title">Soft bevel glow</string>
     <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
 
@@ -102,6 +101,10 @@
     <string name="settings_wallpaper_blur_override_desc">Optional. Pick a manual image instead of reading your system wallpaper.</string>
     <string name="settings_wallpaper_blur_pick_button">Choose wallpaper image</string>
     <string name="settings_wallpaper_blur_reset_button">Clear custom image</string>
+    <string name="settings_native_drawer_blur_title">Native cross-window blur (Test)</string>
+    <string name="settings_native_drawer_blur_desc_active">Uses Android\'s live WindowManager background blur behind the app drawer.</string>
+    <string name="settings_native_drawer_blur_desc_disabled_system">Cross-window blur is turned off by the system (e.g. Battery Saver). Using dense Monet tint fallback.</string>
+    <string name="settings_native_drawer_blur_desc_unsupported">Requires Android 12 or newer for native cross-window blur.</string>
 
     <!-- Settings: Dock & Search -->
     <string name="settings_section_dock">Bottom dock</string>

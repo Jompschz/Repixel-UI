@@ -112,7 +112,7 @@ fun SettingsScreen(
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     enhancedIconsEnabled: Boolean = false,
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
-    iconBevelStrength: IconBevelStrength = IconBevelStrength.MEDIUM,
+    iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
@@ -125,6 +125,9 @@ fun SettingsScreen(
     onClearCustomBlurWallpaper: () -> Unit = {},
     showDrawerAppLabels: Boolean = true,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
+    nativeDrawerBlurEnabled: Boolean = false,
+    isCrossWindowBlurSupportedBySystem: Boolean = false,
+    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var currentRoute by rememberSaveable { mutableStateOf(SettingsRoute.MAIN) }
@@ -253,6 +256,8 @@ fun SettingsScreen(
                                 wallpaperAccessState = wallpaperAccessState,
                                 hasCustomBlurWallpaper = hasCustomBlurWallpaper,
                                 customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
+                                nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
+                                isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -318,6 +323,12 @@ fun SettingsScreen(
                                 onClearCustomBlurWallpaper = {
                                     RepixelHaptics.performModeSwitch(view, haptic)
                                     onClearCustomBlurWallpaper()
+                                },
+                                onToggleNativeDrawerBlur = { enabled ->
+                                    if (nativeDrawerBlurEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleNativeDrawerBlur(enabled)
+                                    }
                                 },
                             )
                         }

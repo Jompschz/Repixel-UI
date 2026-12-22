@@ -88,6 +88,7 @@ class LauncherViewModel(
         val defaultHomePage: Int,
         val invocationHaloEnabled: Boolean,
         val invocationHaloStyle: InvocationHaloStyle,
+        val nativeDrawerBlurEnabled: Boolean,
     )
 
     private val navigationFlagsFlow = combine(
@@ -119,9 +120,21 @@ class LauncherViewModel(
         preferencesRepository.themeMode,
         preferencesRepository.dynamicColorEnabled,
         preferencesRepository.invocationHaloEnabled,
-        preferencesRepository.invocationHaloStyle,
-    ) { pixelEdgeEnabled, themeMode, dynamicColorEnabled, haloEnabled, haloStyle ->
-        listOf(pixelEdgeEnabled, themeMode, dynamicColorEnabled, haloEnabled, haloStyle)
+        combine(
+            preferencesRepository.invocationHaloStyle,
+            preferencesRepository.nativeDrawerBlurEnabled,
+        ) { haloStyle, nativeDrawerBlur ->
+            haloStyle to nativeDrawerBlur
+        },
+    ) { pixelEdgeEnabled, themeMode, dynamicColorEnabled, haloEnabled, haloAndBlur ->
+        listOf(
+            pixelEdgeEnabled,
+            themeMode,
+            dynamicColorEnabled,
+            haloEnabled,
+            haloAndBlur.first,
+            haloAndBlur.second,
+        )
     }
 
     private val displayPrefsFlow = combine(
@@ -207,6 +220,7 @@ class LauncherViewModel(
             defaultHomePage = layout[3] as Int,
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
+            nativeDrawerBlurEnabled = extra[5] as Boolean,
         )
     }
 
@@ -308,6 +322,7 @@ class LauncherViewModel(
             explicitEmptyPages = nav.explicitEmptyPages,
             invocationHaloEnabled = prefs.invocationHaloEnabled,
             invocationHaloStyle = prefs.invocationHaloStyle,
+            nativeDrawerBlurEnabled = prefs.nativeDrawerBlurEnabled,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -652,6 +667,12 @@ class LauncherViewModel(
     fun setInvocationHaloStyle(style: InvocationHaloStyle) {
         viewModelScope.launch {
             preferencesRepository.setInvocationHaloStyle(style)
+        }
+    }
+
+    fun setNativeDrawerBlurEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setNativeDrawerBlurEnabled(enabled)
         }
     }
 

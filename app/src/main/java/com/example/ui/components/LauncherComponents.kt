@@ -79,9 +79,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
@@ -256,16 +259,18 @@ private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
 val LocalEnhancedIconsEnabled = compositionLocalOf { false }
 val LocalIconBevelDarkTheme = compositionLocalOf { false }
-val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.MEDIUM }
+val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.LOW }
 val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
 val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
 val LocalRootLayoutSize = compositionLocalOf { IntSize.Zero }
 
 internal object FrostedGlassTokens {
-    const val HOME_SURFACE_TINT_ALPHA_LIGHT = 0.60f
-    const val HOME_SURFACE_TINT_ALPHA_DARK = 0.65f
-    const val HOME_SURFACE_FALLBACK_ALPHA_LIGHT = 0.72f
-    const val HOME_SURFACE_FALLBACK_ALPHA_DARK = 0.76f
+    val HOME_SURFACE_BLUR_RADIUS = 24.dp
+
+    const val HOME_SURFACE_TINT_ALPHA_LIGHT = 0.84f
+    const val HOME_SURFACE_TINT_ALPHA_DARK = 0.78f
+    const val HOME_SURFACE_FALLBACK_ALPHA_LIGHT = 0.84f
+    const val HOME_SURFACE_FALLBACK_ALPHA_DARK = 0.78f
 
     const val DRAWER_SEARCH_TINT_ALPHA_LIGHT = 0.90f
     const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.92f
@@ -275,6 +280,8 @@ internal object FrostedGlassTokens {
     const val DRAWER_SCRIM_ALPHA_DARK = 0.78f
     const val DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT = 0.90f
     const val DRAWER_FALLBACK_SCRIM_ALPHA_DARK = 0.92f
+    const val NATIVE_BLUR_SCRIM_ALPHA_LIGHT = 0.68f
+    const val NATIVE_BLUR_SCRIM_ALPHA_DARK = 0.74f
 
     fun homeSurfaceTintAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) HOME_SURFACE_TINT_ALPHA_DARK else HOME_SURFACE_TINT_ALPHA_LIGHT
@@ -290,6 +297,9 @@ internal object FrostedGlassTokens {
 
     fun drawerFallbackScrimAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) DRAWER_FALLBACK_SCRIM_ALPHA_DARK else DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT
+
+    fun nativeBlurScrimAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) NATIVE_BLUR_SCRIM_ALPHA_DARK else NATIVE_BLUR_SCRIM_ALPHA_LIGHT
 
     fun interpolateSearchSurfaceTint(
         homeTintColor: Color,
@@ -457,7 +467,40 @@ fun DrawerProgressiveBlurBackdrop(
     }
 }
 
-private fun Modifier.frostedWallpaperGlassSurface(
+@Composable
+fun NativeDrawerBlurScrimOverlay(
+    isCrossWindowBlurActive: Boolean,
+    drawerProgress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
+    val targetAlpha = if (isCrossWindowBlurActive) {
+        FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme)
+    } else {
+        FrostedGlassTokens.drawerFallbackScrimAlpha(isDarkTheme)
+    }
+    val overlayTag = if (isCrossWindowBlurActive) {
+        "drawer_native_blur_scrim_overlay"
+    } else {
+        "drawer_fallback_tint_overlay"
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = (drawerProgress().coerceIn(0f, 1f) * targetAlpha).coerceIn(0f, 1f)
+                }
+                .background(surfaceTint)
+                .testTag(overlayTag),
+        )
+    }
+}
+
+@Composable
+private fun FrostedWallpaperGlassBackdrop(
     enabled: Boolean,
     blurredWallpaper: ImageBitmap?,
     boundsInRoot: Rect?,
@@ -471,10 +514,11 @@ private fun Modifier.frostedWallpaperGlassSurface(
     surfaceProgress: (() -> Float)? = null,
     isPressed: Boolean = false,
     pressedColor: Color = Color.Transparent,
-): Modifier {
-    if (!enabled) return this
-    return this.drawWithCache {
-        val cropRegion = if (!isPressed &&
+    blurRadius: Dp = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+    modifier: Modifier = Modifier,
+) {
+    val cropRegion = remember(enabled, blurredWallpaper, boundsInRoot, rootSize) {
+        if (enabled &&
             blurredWallpaper != null &&
             boundsInRoot != null &&
             rootSize.width > 0 &&
@@ -490,37 +534,68 @@ private fun Modifier.frostedWallpaperGlassSurface(
         } else {
             null
         }
+    }
 
-        onDrawBehind {
-            val p = surfaceProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
-            val resolvedTintColor = if (p > 0.001f) {
-                lerp(tintColor, expandedTintColor, p)
-            } else {
-                tintColor
-            }
-            val resolvedBlurAlpha = floatLerp(tintAlphaWhenBlurred, expandedTintAlphaWhenBlurred, p)
-            val resolvedFallbackAlpha = floatLerp(tintAlphaFallback, expandedTintAlphaFallback, p)
-
-            if (isPressed) {
-                drawRect(color = pressedColor)
-            } else if (blurredWallpaper != null && cropRegion != null) {
-                val (srcOffset, srcSize) = cropRegion
-                drawImage(
-                    image = blurredWallpaper,
-                    srcOffset = srcOffset,
-                    srcSize = srcSize,
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(
-                        width = size.width.roundToInt().coerceAtLeast(1),
-                        height = size.height.roundToInt().coerceAtLeast(1),
-                    ),
-                    filterQuality = FilterQuality.Medium,
-                )
-                drawRect(color = resolvedTintColor.copy(alpha = resolvedBlurAlpha))
-            } else {
-                drawRect(color = resolvedTintColor.copy(alpha = resolvedFallbackAlpha))
-            }
+    Box(modifier = modifier) {
+        val activeBlurRadius = if (enabled && !isPressed && blurredWallpaper != null && cropRegion != null) {
+            blurRadius
+        } else {
+            0.dp
         }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (activeBlurRadius > 0.dp) {
+                        Modifier.blur(
+                            radius = activeBlurRadius,
+                            edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+                .drawBehind {
+                    if (enabled && !isPressed && blurredWallpaper != null && cropRegion != null) {
+                        val (srcOffset, srcSize) = cropRegion
+                        drawImage(
+                            image = blurredWallpaper,
+                            srcOffset = srcOffset,
+                            srcSize = srcSize,
+                            dstOffset = IntOffset.Zero,
+                            dstSize = IntSize(
+                                width = size.width.roundToInt().coerceAtLeast(1),
+                                height = size.height.roundToInt().coerceAtLeast(1),
+                            ),
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
+                },
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    if (!enabled) return@drawBehind
+                    val p = surfaceProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
+                    val resolvedTintColor = if (p > 0.001f) {
+                        lerp(tintColor, expandedTintColor, p)
+                    } else {
+                        tintColor
+                    }
+                    val resolvedBlurAlpha = floatLerp(tintAlphaWhenBlurred, expandedTintAlphaWhenBlurred, p)
+                    val resolvedFallbackAlpha = floatLerp(tintAlphaFallback, expandedTintAlphaFallback, p)
+
+                    if (isPressed) {
+                        drawRect(color = pressedColor)
+                    } else if (blurredWallpaper != null && cropRegion != null) {
+                        drawRect(color = resolvedTintColor.copy(alpha = resolvedBlurAlpha))
+                    } else {
+                        drawRect(color = resolvedTintColor.copy(alpha = resolvedFallbackAlpha))
+                    }
+                },
+        )
     }
 }
 
@@ -538,7 +613,6 @@ private fun Modifier.circularIconBevelOverlay(
         val (topHighlightAlpha, bottomShadowAlpha) = when (strength) {
             IconBevelStrength.LOW -> if (isDarkTheme) 0.24f to 0.28f else 0.28f to 0.22f
             IconBevelStrength.MEDIUM -> if (isDarkTheme) 0.42f to 0.46f else 0.50f to 0.38f
-            IconBevelStrength.HIGH -> if (isDarkTheme) 0.66f to 0.68f else 0.76f to 0.58f
         }
 
         val topPoint = Offset(center.x, 0f)
@@ -575,7 +649,6 @@ private fun Modifier.circularIconBevelOverlay(
             val glowScale = when (strength) {
                 IconBevelStrength.LOW -> 0.62f
                 IconBevelStrength.MEDIUM -> 1.0f
-                IconBevelStrength.HIGH -> 1.35f
             }
             val sheenTopAlpha = ((if (isDarkTheme) 0.14f else 0.18f) * glowScale).coerceAtMost(0.32f)
             val sheenBottomAlpha = ((if (isDarkTheme) 0.12f else 0.08f) * glowScale).coerceAtMost(0.22f)
@@ -1059,7 +1132,16 @@ fun DockBar(
                 onRegisterDockBounds?.invoke(bounds)
             }
             .clip(CircleShape)
-            .frostedWallpaperGlassSurface(
+            .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
+            .testTag("dock_container"),
+        shape = CircleShape,
+        color = Color.Transparent,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = null,
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            FrostedWallpaperGlassBackdrop(
                 enabled = showSolidPill,
                 blurredWallpaper = blurredWallpaper,
                 boundsInRoot = dockBoundsInRoot,
@@ -1067,14 +1149,10 @@ fun DockBar(
                 tintColor = fallbackTintColor,
                 tintAlphaWhenBlurred = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme),
                 tintAlphaFallback = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme),
+                blurRadius = if (showSolidPill) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp,
+                modifier = Modifier.matchParentSize(),
             )
-            .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
-            .testTag("dock_container"),
-        shape = CircleShape,
-        color = Color.Transparent,
-        tonalElevation = 0.dp,
-    ) {
-        if (!hasAnyApp && !isDragging) {
+            if (!hasAnyApp && !isDragging) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1214,6 +1292,7 @@ fun DockBar(
                 }
             }
         }
+        }
     }
 }
 
@@ -1314,21 +1393,6 @@ fun UnifiedSearchBar(
                     scaleY = webScale
                 }
                 .clip(CircleShape)
-                .frostedWallpaperGlassSurface(
-                    enabled = true,
-                    blurredWallpaper = blurredWallpaper,
-                    boundsInRoot = sphereBoundsInRoot,
-                    rootSize = rootLayoutSize,
-                    tintColor = homeBarTintColor,
-                    tintAlphaWhenBlurred = homeBlurTintAlpha,
-                    tintAlphaFallback = homeFallbackTintAlpha,
-                    expandedTintColor = expandedBarTintColor,
-                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
-                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
-                    surfaceProgress = searchSurfaceProgress,
-                    isPressed = isWebPressed,
-                    pressedColor = pressedContainerColor,
-                )
                 .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
                 .clickable(
                     enabled = !isDragging && isInteractionEnabled,
@@ -1343,6 +1407,23 @@ fun UnifiedSearchBar(
                 .semantics { contentDescription = webSearchCd }
                 .testTag("web_search_circle_button"),
         ) {
+            FrostedWallpaperGlassBackdrop(
+                enabled = true,
+                blurredWallpaper = blurredWallpaper,
+                boundsInRoot = sphereBoundsInRoot,
+                rootSize = rootLayoutSize,
+                tintColor = homeBarTintColor,
+                tintAlphaWhenBlurred = homeBlurTintAlpha,
+                tintAlphaFallback = homeFallbackTintAlpha,
+                expandedTintColor = expandedBarTintColor,
+                expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                surfaceProgress = searchSurfaceProgress,
+                isPressed = isWebPressed,
+                pressedColor = pressedContainerColor,
+                blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                modifier = Modifier.matchParentSize(),
+            )
             BoldSearchIcon(
                 tint = if (isWebPressed) {
                     MaterialTheme.colorScheme.onSecondaryContainer
@@ -1372,21 +1453,6 @@ fun UnifiedSearchBar(
                         scaleY = pillScale
                     }
                     .clip(CircleShape)
-                    .frostedWallpaperGlassSurface(
-                        enabled = true,
-                        blurredWallpaper = blurredWallpaper,
-                        boundsInRoot = pillBoundsInRoot,
-                        rootSize = rootLayoutSize,
-                        tintColor = homeBarTintColor,
-                        tintAlphaWhenBlurred = homeBlurTintAlpha,
-                        tintAlphaFallback = homeFallbackTintAlpha,
-                        expandedTintColor = expandedBarTintColor,
-                        expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
-                        expandedTintAlphaFallback = expandedFallbackTintAlpha,
-                        surfaceProgress = searchSurfaceProgress,
-                        isPressed = isPillPressed,
-                        pressedColor = pressedContainerColor,
-                    )
                     .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
                     .clickable(
                         enabled = !isDragging && isInteractionEnabled,
@@ -1398,19 +1464,42 @@ fun UnifiedSearchBar(
                             onOpenDrawerAndFocusSearch()
                         },
                     )
-                    .padding(horizontal = 24.dp)
                     .semantics { contentDescription = openDrawerCd }
                     .testTag("open_drawer_button"),
             ) {
-                Text(
-                    text = stringResource(R.string.search_bar_short_placeholder),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                    color = if (isPillPressed) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
+                FrostedWallpaperGlassBackdrop(
+                    enabled = true,
+                    blurredWallpaper = blurredWallpaper,
+                    boundsInRoot = pillBoundsInRoot,
+                    rootSize = rootLayoutSize,
+                    tintColor = homeBarTintColor,
+                    tintAlphaWhenBlurred = homeBlurTintAlpha,
+                    tintAlphaFallback = homeFallbackTintAlpha,
+                    expandedTintColor = expandedBarTintColor,
+                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                    surfaceProgress = searchSurfaceProgress,
+                    isPressed = isPillPressed,
+                    pressedColor = pressedContainerColor,
+                    blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                    modifier = Modifier.matchParentSize(),
                 )
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 24.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.search_bar_short_placeholder),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        color = if (isPillPressed) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
             }
         } else {
             Box(
@@ -1425,21 +1514,23 @@ fun UnifiedSearchBar(
                         onPillPositioned(coords)
                     }
                     .clip(CircleShape)
-                    .frostedWallpaperGlassSurface(
-                        enabled = true,
-                        blurredWallpaper = blurredWallpaper,
-                        boundsInRoot = pillBoundsInRoot,
-                        rootSize = rootLayoutSize,
-                        tintColor = homeBarTintColor,
-                        tintAlphaWhenBlurred = homeBlurTintAlpha,
-                        tintAlphaFallback = homeFallbackTintAlpha,
-                        expandedTintColor = expandedBarTintColor,
-                        expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
-                        expandedTintAlphaFallback = expandedFallbackTintAlpha,
-                        surfaceProgress = searchSurfaceProgress,
-                    )
                     .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape),
             ) {
+                FrostedWallpaperGlassBackdrop(
+                    enabled = true,
+                    blurredWallpaper = blurredWallpaper,
+                    boundsInRoot = pillBoundsInRoot,
+                    rootSize = rootLayoutSize,
+                    tintColor = homeBarTintColor,
+                    tintAlphaWhenBlurred = homeBlurTintAlpha,
+                    tintAlphaFallback = homeFallbackTintAlpha,
+                    expandedTintColor = expandedBarTintColor,
+                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                    surfaceProgress = searchSurfaceProgress,
+                    blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                    modifier = Modifier.matchParentSize(),
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxSize()

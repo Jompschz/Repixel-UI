@@ -120,6 +120,7 @@ fun AppDrawerOverlay(
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
+    useNativeCrossWindowBlur: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -365,16 +366,18 @@ fun AppDrawerOverlay(
             tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                DrawerProgressiveBlurBackdrop(
-                    blurredWallpaper = blurredWallpaper,
-                    drawerProgress = { drawerProgress.value },
-                    containerBoundsInRoot = containerBoundsInRoot,
-                    rootSize = rootLayoutSize,
-                    sheetTranslationY = currentSheetTranslationY,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("drawer_wallpaper_scrim"),
-                )
+                if (!useNativeCrossWindowBlur) {
+                    DrawerProgressiveBlurBackdrop(
+                        blurredWallpaper = blurredWallpaper,
+                        drawerProgress = { drawerProgress.value },
+                        containerBoundsInRoot = containerBoundsInRoot,
+                        rootSize = rootLayoutSize,
+                        sheetTranslationY = currentSheetTranslationY,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("drawer_wallpaper_scrim"),
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxSize()

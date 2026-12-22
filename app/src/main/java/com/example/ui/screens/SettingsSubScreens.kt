@@ -138,6 +138,8 @@ internal fun IconsAppearanceSettingsContent(
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasCustomBlurWallpaper: Boolean = false,
     customWallpaperOverrideEnabled: Boolean = false,
+    nativeDrawerBlurEnabled: Boolean = false,
+    isCrossWindowBlurSupportedBySystem: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
@@ -150,6 +152,7 @@ internal fun IconsAppearanceSettingsContent(
     onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
+    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -211,10 +214,13 @@ internal fun IconsAppearanceSettingsContent(
         accessState = wallpaperAccessState,
         hasCustomImage = hasCustomBlurWallpaper,
         customOverrideEnabled = customWallpaperOverrideEnabled,
+        nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
+        isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
         onPermissionGranted = onWallpaperPermissionGranted,
         onToggleCustomOverride = onToggleCustomWallpaperOverride,
         onPickImage = onPickCustomBlurWallpaper,
         onClearCustomImage = onClearCustomBlurWallpaper,
+        onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
     )
 }
 
@@ -223,10 +229,13 @@ private fun WallpaperBlurFallbackCard(
     accessState: WallpaperAccessState,
     hasCustomImage: Boolean,
     customOverrideEnabled: Boolean,
+    nativeDrawerBlurEnabled: Boolean,
+    isCrossWindowBlurSupportedBySystem: Boolean,
     onPermissionGranted: () -> Unit,
     onToggleCustomOverride: (Boolean) -> Unit,
     onPickImage: (Uri) -> Unit,
     onClearCustomImage: () -> Unit,
+    onToggleNativeDrawerBlur: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -319,6 +328,65 @@ private fun WallpaperBlurFallbackCard(
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+
+            val nativeBlurTitle = stringResource(R.string.settings_native_drawer_blur_title)
+            val isPlatformSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val nativeBlurDesc = when {
+                !isPlatformSupported -> stringResource(R.string.settings_native_drawer_blur_desc_unsupported)
+                isCrossWindowBlurSupportedBySystem -> stringResource(R.string.settings_native_drawer_blur_desc_active)
+                else -> stringResource(R.string.settings_native_drawer_blur_desc_disabled_system)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = isPlatformSupported) {
+                        onToggleNativeDrawerBlur(!nativeDrawerBlurEnabled)
+                    }
+                    .padding(vertical = 2.dp)
+                    .testTag("native_drawer_blur_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = nativeBlurTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isPlatformSupported) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f)
+                        },
+                    )
+                    Text(
+                        text = nativeBlurDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = nativeDrawerBlurEnabled && isPlatformSupported,
+                    onCheckedChange = onToggleNativeDrawerBlur,
+                    enabled = isPlatformSupported,
+                    modifier = Modifier
+                        .semantics { contentDescription = nativeBlurTitle }
+                        .testTag("native_drawer_blur_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
             }
 
             HorizontalDivider(
@@ -441,7 +509,6 @@ private fun EnhancedIconsCard(
     val options = listOf(
         Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
         Triple(IconBevelStrength.MEDIUM, stringResource(R.string.bevel_strength_medium_label), "bevel_strength_medium_option"),
-        Triple(IconBevelStrength.HIGH, stringResource(R.string.bevel_strength_high_label), "bevel_strength_high_option"),
     )
     val currentLabel = options.first { it.first == currentBevelStrength }.second
     val sliderCd = "${stringResource(R.string.settings_bevel_strength_title)}: $currentLabel"
@@ -543,8 +610,8 @@ private fun EnhancedIconsCard(
                                 onSelectBevelStrength(newStrength)
                             }
                         },
-                        valueRange = 0f..2f,
-                        steps = 1,
+                        valueRange = 0f..1f,
+                        steps = 0,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
                             activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -563,16 +630,8 @@ private fun EnhancedIconsCard(
                     ) {
                         options.forEachIndexed { index, (strength, label, tag) ->
                             val selected = currentBevelStrength == strength
-                            val stepAlignment = when (index) {
-                                0 -> Alignment.CenterStart
-                                1 -> Alignment.Center
-                                else -> Alignment.CenterEnd
-                            }
-                            val textAlign = when (index) {
-                                0 -> TextAlign.Start
-                                1 -> TextAlign.Center
-                                else -> TextAlign.End
-                            }
+                            val stepAlignment = if (index == 0) Alignment.CenterStart else Alignment.CenterEnd
+                            val textAlign = if (index == 0) TextAlign.Start else TextAlign.End
                             Box(
                                 modifier = Modifier
                                     .weight(1f)

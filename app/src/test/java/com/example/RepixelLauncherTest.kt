@@ -1,6 +1,9 @@
 package com.example
 
+import android.app.Activity
+import android.app.WallpaperColors
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -34,12 +37,14 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
@@ -3400,11 +3405,11 @@ class RepixelLauncherTest {
     @Test
     fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
         assertFalse(LauncherUiState().enhancedIconsEnabled)
-        assertEquals(IconBevelStrength.MEDIUM, LauncherUiState().iconBevelStrength)
+        assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
         var enhancedState by mutableStateOf(false)
-        var bevelStrengthState by mutableStateOf(IconBevelStrength.MEDIUM)
+        var bevelStrengthState by mutableStateOf(IconBevelStrength.LOW)
         var bevelSoftGlowState by mutableStateOf(false)
         var loadIconCalls = 0
         val sampleBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
@@ -3477,22 +3482,27 @@ class RepixelLauncherTest {
         slider.assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_strength_low_option").assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_strength_medium_option").assertIsDisplayed()
-        composeRule.onNodeWithTag("bevel_strength_high_option").assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_high_option").assertDoesNotExist()
+        composeRule.onNodeWithText("Soft").assertIsDisplayed()
+        composeRule.onNodeWithText("Hard").assertIsDisplayed()
 
-        // Step 0 -> Low
+        // Default is Low (Soft / Suave) -> move to Step 1 (Hard / Duro) -> Step 0 (Soft / Suave)
+        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
 
-        // Step 2 -> High
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
-        composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
-
-        // Tap Medium label -> Medium
+        // Tap Medium then Low option labels
         composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_low_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
 
         // Soft bevel glow toggle with Experimental badge (OFF by default -> toggles ON)
         composeRule.onNodeWithTag("bevel_soft_glow_row").performScrollTo().assertIsDisplayed()
@@ -4128,9 +4138,12 @@ class RepixelLauncherTest {
 
     @Test
     fun frostedGlassTokens_matchMilkyPixelSurfaceSpecInLightAndDarkModes() {
-        // Home Screen Dock & Split Search Bar surface tint over blurred wallpaper
-        assertEquals(0.60f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = false), 0.0001f)
-        assertEquals(0.65f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = true), 0.0001f)
+        // Home Screen Dock & Split Search Bar dense frosted glass surface tint (0.84f Light / 0.78f Dark) and 24.dp blur
+        assertEquals(24.dp, FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS)
+        assertEquals(0.84f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = false), 0.0001f)
+        assertEquals(0.78f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = true), 0.0001f)
+        assertEquals(0.84f, FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme = false), 0.0001f)
+        assertEquals(0.78f, FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme = true), 0.0001f)
 
         // Expanded App Drawer search bar scrim alpha (high-contrast elevated Monet surface)
         assertEquals(0.90f, FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme = false), 0.0001f)
@@ -4139,7 +4152,7 @@ class RepixelLauncherTest {
 
         // Smooth interpolation across drawerProgress (0f closed -> 0.5f mid -> 1f open)
         assertEquals(
-            0.75f,
+            0.87f,
             FrostedGlassTokens.interpolateSearchTintAlpha(
                 isDarkTheme = false,
                 isFallbackSolid = false,
@@ -4860,5 +4873,428 @@ class RepixelLauncherTest {
         // Dock stays visible behind the rising drawer sheet
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
     }
-}
 
+    @Test
+    fun nativeCrossWindowBlurHelper_computesRadiusAndResetsToZeroWhenClosedOrUnsupported() {
+        assertEquals(65, NativeCrossWindowBlurHelper.MAX_DRAWER_BLUR_RADIUS_PX)
+        assertEquals(
+            0,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 0f,
+                nativeBlurToggleEnabled = true,
+                crossWindowBlurSupportedBySystem = true,
+            ),
+        )
+        assertEquals(
+            32,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 0.5f,
+                nativeBlurToggleEnabled = true,
+                crossWindowBlurSupportedBySystem = true,
+            ),
+        )
+        assertEquals(
+            65,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 1f,
+                nativeBlurToggleEnabled = true,
+                crossWindowBlurSupportedBySystem = true,
+            ),
+        )
+        assertEquals(
+            0,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 1f,
+                nativeBlurToggleEnabled = false,
+                crossWindowBlurSupportedBySystem = true,
+            ),
+        )
+        assertEquals(
+            0,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 1f,
+                nativeBlurToggleEnabled = true,
+                crossWindowBlurSupportedBySystem = false,
+            ),
+        )
+        assertEquals(
+            0,
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = 1f,
+                nativeBlurToggleEnabled = true,
+                crossWindowBlurSupportedBySystem = true,
+                isDrawerActive = false,
+            ),
+        )
+
+        val lightNativeScrim = FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme = false)
+        val darkNativeScrim = FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme = true)
+        assertTrue(lightNativeScrim in 0.65f..0.75f)
+        assertTrue(darkNativeScrim in 0.65f..0.75f)
+    }
+
+    @Test
+    fun nativeCrossWindowBlur_showsMonetScrimWhenEnabledAndFallsBackWhenSystemBlurDisabled() {
+        var systemBlurEnabled by mutableStateOf(true)
+        val sampleBmp = Bitmap.createBitmap(108, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(66, 133, 244))
+        }.asImageBitmap()
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        nativeDrawerBlurEnabled = true,
+                        isDrawerOpen = true,
+                    ),
+                    blurredWallpaper = sampleBmp,
+                    wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
+                    isCrossWindowBlurEnabledOverride = systemBlurEnabled,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Active cross-window blur: no bitmap backdrop drawn; Monet scrim overlay renders on top
+        composeRule.onNodeWithTag("drawer_native_blur_scrim_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
+
+        // Battery Saver / system cross-window blur disabled -> graceful dense Monet tint fallback
+        systemBlurEnabled = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_native_blur_scrim_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+    }
+
+    @Test
+    fun settings_nativeDrawerBlurToggle_persistsViaCallback() {
+        var toggledValue: Boolean? = null
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        nativeDrawerBlurEnabled = false,
+                        isSettingsOpen = true,
+                    ),
+                    isCrossWindowBlurEnabledOverride = true,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleNativeDrawerBlur = { toggledValue = it },
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("native_drawer_blur_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(true, toggledValue)
+    }
+
+    @Test
+    fun statusBarAppearanceHelper_detectsWallpaperDarkTextHintAndRespectsOverlaySurfaces() {
+        val lightWallpaperColors = WallpaperColors(
+            AndroidColor.valueOf(AndroidColor.WHITE),
+            null,
+            null,
+            WallpaperColors.HINT_SUPPORTS_DARK_TEXT,
+        )
+        val darkWallpaperColors = WallpaperColors(
+            AndroidColor.valueOf(AndroidColor.BLACK),
+            null,
+            null,
+            0,
+        )
+
+        assertEquals(true, StatusBarAppearanceHelper.supportsDarkStatusBarText(lightWallpaperColors))
+        assertEquals(false, StatusBarAppearanceHelper.supportsDarkStatusBarText(darkWallpaperColors))
+        assertNull(StatusBarAppearanceHelper.supportsDarkStatusBarText(null))
+
+        // On Home over light wallpaper, dark icons are enabled even in Dark Mode
+        assertTrue(
+            StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                isDarkTheme = true,
+                isSettingsOpen = false,
+                launcherMode = LauncherMode.APP_DRAWER,
+                isDrawerOpen = false,
+                drawerProgress = 0f,
+                wallpaperSupportsDarkText = true,
+            ),
+        )
+        // On Home over dark wallpaper, light icons are enabled even in Light Mode
+        assertFalse(
+            StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                isDarkTheme = false,
+                isSettingsOpen = false,
+                launcherMode = LauncherMode.APP_DRAWER,
+                isDrawerOpen = false,
+                drawerProgress = 0f,
+                wallpaperSupportsDarkText = false,
+            ),
+        )
+        // When App Drawer is open in Dark Mode, use dark surface contrast (light icons = false)
+        assertFalse(
+            StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                isDarkTheme = true,
+                isSettingsOpen = false,
+                launcherMode = LauncherMode.APP_DRAWER,
+                isDrawerOpen = true,
+                drawerProgress = 1f,
+                wallpaperSupportsDarkText = true,
+            ),
+        )
+        // When Settings is open in Light Mode over dark wallpaper, use light surface contrast (dark icons = true)
+        assertTrue(
+            StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                isDarkTheme = false,
+                isSettingsOpen = true,
+                launcherMode = LauncherMode.APP_DRAWER,
+                isDrawerOpen = false,
+                drawerProgress = 0f,
+                wallpaperSupportsDarkText = false,
+            ),
+        )
+    }
+
+    @Test
+    fun statusBarAppearance_adaptsLiveWindowInsetsControllerBetweenWallpaperDrawerAndSettings() {
+        var isDarkTheme by mutableStateOf(true)
+        var isDrawerOpen by mutableStateOf(false)
+        var isSettingsOpen by mutableStateOf(false)
+        var wallpaperSupportsDarkText by mutableStateOf(true)
+        var hostWindow: android.view.Window? = null
+        var hostView: android.view.View? = null
+
+        composeRule.setContent {
+            val ctx = LocalContext.current
+            val view = LocalView.current
+            hostView = view
+            hostWindow = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }
+                .filterIsInstance<Activity>()
+                .firstOrNull()
+                ?.window
+
+            RepixelTheme(darkTheme = isDarkTheme, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        isDrawerOpen = isDrawerOpen,
+                        isSettingsOpen = isSettingsOpen,
+                    ),
+                    wallpaperSupportsDarkTextOverride = wallpaperSupportsDarkText,
+                    isDarkTheme = isDarkTheme,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val window = hostWindow
+        val view = hostView
+        assertNotNull(window)
+        assertNotNull(view)
+        val controller = WindowInsetsControllerCompat(window!!, view!!)
+
+        // Home + light wallpaper + Dark Mode -> dark status bar icons (true)
+        assertTrue(controller.isAppearanceLightStatusBars)
+
+        // Open App Drawer in Dark Mode -> light status bar icons (false)
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+        assertFalse(controller.isAppearanceLightStatusBars)
+
+        // Close App Drawer back to Home over light wallpaper -> dark status bar icons (true)
+        isDrawerOpen = false
+        composeRule.waitForIdle()
+        assertTrue(controller.isAppearanceLightStatusBars)
+
+        // Switch to Light Mode + dark wallpaper -> Home shows light icons (false)
+        isDarkTheme = false
+        wallpaperSupportsDarkText = false
+        composeRule.waitForIdle()
+        assertFalse(controller.isAppearanceLightStatusBars)
+
+        // Open Settings in Light Mode over dark wallpaper -> dark icons (true)
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        assertTrue(controller.isAppearanceLightStatusBars)
+    }
+
+    @Test
+    fun dockBackgroundToggle_preservesExactZeroPixelGeometryAcrossDockSlotsSearchBarIndicatorAndGrid() {
+        val sampleBmp = Bitmap.createBitmap(32, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(80, 120, 180))
+        }.asImageBitmap()
+
+        val page0Item = HomeItemPlacement(
+            packageName = sampleApps[4].packageName,
+            componentKey = sampleApps[4].componentKey,
+            page = 0,
+            column = 0,
+            row = 0,
+        )
+        val page1Item = HomeItemPlacement(
+            packageName = sampleApps[5].packageName,
+            componentKey = sampleApps[5].componentKey,
+            page = 1,
+            column = 0,
+            row = 0,
+        )
+
+        var showDockBg by mutableStateOf(true)
+        var modeState by mutableStateOf(LauncherMode.APP_DRAWER)
+        var gridSizeState by mutableStateOf(HomeGridSize.GRID_5X6)
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        homeItems = listOf(
+                            ResolvedHomeItem(sampleApps[4], page0Item),
+                            ResolvedHomeItem(sampleApps[5], page1Item),
+                        ),
+                        homeOnlyItems = listOf(
+                            ResolvedHomeItem(sampleApps[4], page0Item),
+                            ResolvedHomeItem(sampleApps[5], page1Item),
+                        ),
+                        launcherMode = modeState,
+                        homeGridSize = gridSizeState,
+                        showDockBackground = showDockBg,
+                    ),
+                    blurredWallpaper = sampleBmp,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val tagsToVerify = listOf(
+            "dock_container",
+            "dock_slot_0",
+            "dock_slot_1",
+            "dock_slot_2",
+            "dock_slot_3",
+            "unified_search_bar",
+            "web_search_circle_button",
+            "open_drawer_button",
+            "page_indicator",
+            "home_cell_0_0_0",
+        )
+
+        for (mode in listOf(LauncherMode.APP_DRAWER, LauncherMode.HOME_ONLY)) {
+            modeState = mode
+            for (gridSize in listOf(HomeGridSize.GRID_5X6, HomeGridSize.GRID_4X7)) {
+                gridSizeState = gridSize
+                showDockBg = true
+                composeRule.waitForIdle()
+                val visibleBounds = tagsToVerify.associateWith { tag ->
+                    composeRule.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
+                }
+
+                showDockBg = false
+                composeRule.waitForIdle()
+                val hiddenBounds = tagsToVerify.associateWith { tag ->
+                    composeRule.onNodeWithTag(tag, useUnmergedTree = true).getBoundsInRoot()
+                }
+
+                tagsToVerify.forEach { tag ->
+                    val bTrue = visibleBounds.getValue(tag)
+                    val bFalse = hiddenBounds.getValue(tag)
+                    assertEquals("$mode/$gridSize $tag left shifted", bTrue.left.value, bFalse.left.value, 0.01f)
+                    assertEquals("$mode/$gridSize $tag top shifted", bTrue.top.value, bFalse.top.value, 0.01f)
+                    assertEquals("$mode/$gridSize $tag right shifted", bTrue.right.value, bFalse.right.value, 0.01f)
+                    assertEquals("$mode/$gridSize $tag bottom shifted", bTrue.bottom.value, bFalse.bottom.value, 0.01f)
+                }
+            }
+        }
+    }
+}

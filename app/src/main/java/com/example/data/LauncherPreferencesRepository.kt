@@ -52,6 +52,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val INVOCATION_HALO_ENABLED = booleanPreferencesKey("invocation_halo_enabled")
         val INVOCATION_HALO_STYLE = stringPreferencesKey("invocation_halo_style")
         val CUSTOM_WALLPAPER_BLUR_OVERRIDE = booleanPreferencesKey("custom_wallpaper_blur_override")
+        val NATIVE_DRAWER_BLUR_ENABLED = booleanPreferencesKey("native_drawer_blur_enabled")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -83,7 +84,7 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
         val raw = prefs[Keys.ICON_BEVEL_STRENGTH]
-        IconBevelStrength.entries.firstOrNull { it.name == raw } ?: IconBevelStrength.MEDIUM
+        IconBevelStrength.entries.firstOrNull { it.name == raw } ?: IconBevelStrength.LOW
     }
 
     val iconBevelSoftGlowEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -161,6 +162,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val customWallpaperBlurOverride: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] ?: false
+    }
+
+    val nativeDrawerBlurEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] ?: false
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -299,6 +304,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setCustomWallpaperBlurOverride(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] = enabled
+        }
+    }
+
+    suspend fun setNativeDrawerBlurEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] = enabled
         }
     }
 

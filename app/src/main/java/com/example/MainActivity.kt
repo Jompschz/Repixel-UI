@@ -1,6 +1,8 @@
 package com.example
 
 import android.app.Activity
+import android.app.WallpaperColors
+import android.app.WallpaperManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -10,7 +12,12 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.Window
 import android.view.WindowManager
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -55,6 +62,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -91,6 +99,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
 import com.example.data.WallpaperAccessState
@@ -128,6 +139,7 @@ import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.LocalRootLayoutSize
+import com.example.ui.components.NativeDrawerBlurScrimOverlay
 import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
@@ -225,6 +237,7 @@ class MainActivity : ComponentActivity() {
                     onToggleCustomWallpaperOverride = viewModel::setCustomWallpaperBlurOverride,
                     onPickCustomBlurWallpaper = viewModel::setCustomBlurWallpaper,
                     onClearCustomBlurWallpaper = viewModel::clearCustomBlurWallpaper,
+                    onToggleNativeDrawerBlur = viewModel::setNativeDrawerBlurEnabled,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -257,6 +270,88 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshDefaultLauncherStatus()
         viewModel.refreshWallpaperBlur()
     }
+
+    override fun onDestroy() {
+        NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(this, 0)
+        super.onDestroy()
+    }
+}
+
+internal object NativeCrossWindowBlurHelper {
+    const val MAX_DRAWER_BLUR_RADIUS_PX = 65
+
+    fun isSupportedPlatform(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+    fun isCrossWindowBlurEnabled(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val wm = context.getSystemService(WindowManager::class.java) ?: return false
+        return runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+    }
+
+    fun computeBlurRadiusPx(
+        drawerProgress: Float,
+        nativeBlurToggleEnabled: Boolean,
+        crossWindowBlurSupportedBySystem: Boolean,
+        isDrawerActive: Boolean = true,
+        maxBlurPx: Int = MAX_DRAWER_BLUR_RADIUS_PX,
+    ): Int {
+        if (!nativeBlurToggleEnabled || !crossWindowBlurSupportedBySystem || !isDrawerActive) {
+            return 0
+        }
+        val clamped = drawerProgress.coerceIn(0f, 1f)
+        if (clamped <= 0.001f) return 0
+        return (clamped * maxBlurPx).toInt().coerceIn(0, maxBlurPx)
+    }
+
+    fun applyWindowBackgroundBlurRadius(activity: Activity?, radiusPx: Int) {
+        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        runCatching {
+            activity.window.setBackgroundBlurRadius(radiusPx.coerceAtLeast(0))
+        }
+    }
+}
+
+internal object StatusBarAppearanceHelper {
+    fun supportsDarkStatusBarText(colors: WallpaperColors?): Boolean? {
+        if (colors == null) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            colors.primaryColor.luminance() >= 0.55f
+        } else {
+            null
+        }
+    }
+
+    fun shouldUseLightStatusBars(
+        isDarkTheme: Boolean,
+        isSettingsOpen: Boolean,
+        launcherMode: LauncherMode,
+        isDrawerOpen: Boolean,
+        drawerProgress: Float,
+        wallpaperSupportsDarkText: Boolean?,
+    ): Boolean {
+        val useThemeSurfaceContrast = isSettingsOpen || (
+            launcherMode == LauncherMode.APP_DRAWER &&
+                (isDrawerOpen || drawerProgress >= 0.5f)
+            )
+        return if (useThemeSurfaceContrast) {
+            !isDarkTheme
+        } else {
+            wallpaperSupportsDarkText ?: !isDarkTheme
+        }
+    }
+
+    fun applyLightStatusBars(window: Window?, view: View, isLightStatusBars: Boolean) {
+        if (window == null) return
+        WindowInsetsControllerCompat(window, view).isAppearanceLightStatusBars = isLightStatusBars
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -311,6 +406,9 @@ fun RepixelLauncherRoot(
     onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
     onPickCustomBlurWallpaper: (Uri) -> Unit = {},
     onClearCustomBlurWallpaper: () -> Unit = {},
+    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
+    isCrossWindowBlurEnabledOverride: Boolean? = null,
+    wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
@@ -402,6 +500,187 @@ fun RepixelLauncherRoot(
     var isDrawerInteractivelyDragging by remember { mutableStateOf(false) }
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
+
+    val hostActivity = remember(context) { context.findActivity() }
+    var systemCrossWindowBlurEnabled by remember(context, isCrossWindowBlurEnabledOverride) {
+        mutableStateOf(
+            isCrossWindowBlurEnabledOverride
+                ?: NativeCrossWindowBlurHelper.isCrossWindowBlurEnabled(context)
+        )
+    }
+    if (isCrossWindowBlurEnabledOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        DisposableEffect(context) {
+            val wm = context.getSystemService(WindowManager::class.java)
+            if (wm == null) {
+                onDispose {}
+            } else {
+                systemCrossWindowBlurEnabled =
+                    runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
+                val listener = java.util.function.Consumer<Boolean> { enabled ->
+                    systemCrossWindowBlurEnabled = enabled
+                }
+                runCatching { wm.addCrossWindowBlurEnabledListener(listener) }
+                onDispose {
+                    runCatching { wm.removeCrossWindowBlurEnabledListener(listener) }
+                }
+            }
+        }
+    } else {
+        LaunchedEffect(isCrossWindowBlurEnabledOverride) {
+            if (isCrossWindowBlurEnabledOverride != null) {
+                systemCrossWindowBlurEnabled = isCrossWindowBlurEnabledOverride
+            }
+        }
+    }
+
+    DisposableEffect(
+        hostActivity,
+        uiState.nativeDrawerBlurEnabled,
+        systemCrossWindowBlurEnabled,
+        uiState.isSettingsOpen,
+        uiState.launcherMode,
+    ) {
+        onDispose {
+            NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(hostActivity, 0)
+        }
+    }
+
+    LaunchedEffect(
+        hostActivity,
+        drawerProgress,
+        uiState.nativeDrawerBlurEnabled,
+        systemCrossWindowBlurEnabled,
+        uiState.isSettingsOpen,
+        uiState.launcherMode,
+    ) {
+        val isDrawerContextActive = !uiState.isSettingsOpen &&
+            uiState.launcherMode == LauncherMode.APP_DRAWER
+        var lastAppliedRadius = -1
+        snapshotFlow {
+            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
+                drawerProgress = drawerProgress.value,
+                nativeBlurToggleEnabled = uiState.nativeDrawerBlurEnabled,
+                crossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
+                isDrawerActive = isDrawerContextActive,
+            )
+        }
+            .distinctUntilChanged()
+            .collect { radiusPx ->
+                if (radiusPx != lastAppliedRadius) {
+                    lastAppliedRadius = radiusPx
+                    NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(hostActivity, radiusPx)
+                }
+            }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var wallpaperSupportsDarkText by remember(context, wallpaperSupportsDarkTextOverride) {
+        mutableStateOf(
+            wallpaperSupportsDarkTextOverride ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+                val initialColors = runCatching {
+                    wm?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                }.getOrNull()
+                StatusBarAppearanceHelper.supportsDarkStatusBarText(initialColors)
+            } else {
+                null
+            }
+        )
+    }
+
+    val latestIsDarkTheme by rememberUpdatedState(isDarkTheme)
+    val latestUiState by rememberUpdatedState(uiState)
+
+    if (wallpaperSupportsDarkTextOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        DisposableEffect(context, lifecycleOwner, hostActivity, view) {
+            val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+            fun refreshWallpaperColors(explicitColors: WallpaperColors? = null) {
+                val resolvedColors = explicitColors ?: runCatching {
+                    wm?.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                }.getOrNull()
+                wallpaperSupportsDarkText = StatusBarAppearanceHelper.supportsDarkStatusBarText(resolvedColors)
+            }
+
+            refreshWallpaperColors()
+
+            val colorsListener = if (wm != null) {
+                WallpaperManager.OnColorsChangedListener { colors: WallpaperColors?, which: Int ->
+                    if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                        refreshWallpaperColors(colors)
+                    }
+                }.also { listener ->
+                    runCatching {
+                        wm.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+                    }
+                }
+            } else {
+                null
+            }
+
+            val lifecycleObserver = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    refreshWallpaperColors()
+                    val shouldLight = StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                        isDarkTheme = latestIsDarkTheme,
+                        isSettingsOpen = latestUiState.isSettingsOpen,
+                        launcherMode = latestUiState.launcherMode,
+                        isDrawerOpen = latestUiState.isDrawerOpen,
+                        drawerProgress = drawerProgress.value,
+                        wallpaperSupportsDarkText = wallpaperSupportsDarkText,
+                    )
+                    StatusBarAppearanceHelper.applyLightStatusBars(
+                        window = hostActivity?.window,
+                        view = view,
+                        isLightStatusBars = shouldLight,
+                    )
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+                if (wm != null && colorsListener != null) {
+                    runCatching { wm.removeOnColorsChangedListener(colorsListener) }
+                }
+            }
+        }
+    } else {
+        LaunchedEffect(wallpaperSupportsDarkTextOverride) {
+            if (wallpaperSupportsDarkTextOverride != null) {
+                wallpaperSupportsDarkText = wallpaperSupportsDarkTextOverride
+            }
+        }
+    }
+
+    LaunchedEffect(
+        hostActivity,
+        view,
+        isDarkTheme,
+        uiState.isSettingsOpen,
+        uiState.launcherMode,
+        uiState.isDrawerOpen,
+        drawerProgress,
+        wallpaperSupportsDarkText,
+    ) {
+        snapshotFlow {
+            StatusBarAppearanceHelper.shouldUseLightStatusBars(
+                isDarkTheme = isDarkTheme,
+                isSettingsOpen = uiState.isSettingsOpen,
+                launcherMode = uiState.launcherMode,
+                isDrawerOpen = uiState.isDrawerOpen,
+                drawerProgress = drawerProgress.value,
+                wallpaperSupportsDarkText = wallpaperSupportsDarkText,
+            )
+        }
+            .distinctUntilChanged()
+            .collect { isLightStatusBars ->
+                StatusBarAppearanceHelper.applyLightStatusBars(
+                    window = hostActivity?.window,
+                    view = view,
+                    isLightStatusBars = isLightStatusBars,
+                )
+            }
+    }
 
     val isOverviewVisible = !uiState.isSettingsOpen &&
         !uiState.isDrawerOpen &&
@@ -931,10 +1210,13 @@ fun RepixelLauncherRoot(
                     wallpaperAccessState = wallpaperAccessState,
                     hasCustomBlurWallpaper = hasCustomBlurWallpaper,
                     customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
+                    nativeDrawerBlurEnabled = uiState.nativeDrawerBlurEnabled,
+                    isCrossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
                     onWallpaperPermissionGranted = onWallpaperPermissionGranted,
                     onToggleCustomWallpaperOverride = onToggleCustomWallpaperOverride,
                     onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
                     onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
+                    onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
                 )
             } else {
                 val clampedOverview = overviewProgress.coerceIn(0f, 1f)
@@ -1212,6 +1494,16 @@ fun RepixelLauncherRoot(
             (uiState.isDrawerOpen || isDrawerProgressVisible)
 
         if (showDrawerOverlay) {
+            if (uiState.nativeDrawerBlurEnabled) {
+                NativeDrawerBlurScrimOverlay(
+                    isCrossWindowBlurActive = NativeCrossWindowBlurHelper.isSupportedPlatform() &&
+                        systemCrossWindowBlurEnabled,
+                    drawerProgress = { drawerProgress.value },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("drawer_wallpaper_scrim"),
+                )
+            }
             AppDrawerOverlay(
                 apps = uiState.filteredApps,
                 gridSize = uiState.homeGridSize,
@@ -1220,6 +1512,7 @@ fun RepixelLauncherRoot(
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
                 showAppLabels = uiState.showDrawerAppLabels,
+                useNativeCrossWindowBlur = uiState.nativeDrawerBlurEnabled,
                 drawerProgress = drawerProgress,
                 containerHeightPx = rootHeightPx,
                 loadIcon = loadIcon,

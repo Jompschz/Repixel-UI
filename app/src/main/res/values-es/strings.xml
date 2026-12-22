@@ -77,9 +77,8 @@
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
     <string name="settings_bevel_strength_title">Fuerza del bisel</string>
-    <string name="bevel_strength_low_label">Bajo</string>
-    <string name="bevel_strength_medium_label">Medio</string>
-    <string name="bevel_strength_high_label">Alto</string>
+    <string name="bevel_strength_low_label">Suave</string>
+    <string name="bevel_strength_medium_label">Duro</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
 
@@ -102,6 +101,10 @@
     <string name="settings_wallpaper_blur_override_desc">Opcional. Elige una imagen manual en lugar de leer el fondo del sistema.</string>
     <string name="settings_wallpaper_blur_pick_button">Elegir imagen de fondo</string>
     <string name="settings_wallpaper_blur_reset_button">Borrar imagen manual</string>
+    <string name="settings_native_drawer_blur_title">Desenfoque nativo de ventana (Prueba)</string>
+    <string name="settings_native_drawer_blur_desc_active">Usa el desenfoque nativo de WindowManager en tiempo real para el cajón de apps.</string>
+    <string name="settings_native_drawer_blur_desc_disabled_system">El sistema desactivó el desenfoque (p. ej. Ahorro de batería). Usando tinte Monet denso.</string>
+    <string name="settings_native_drawer_blur_desc_unsupported">Requiere Android 12 o superior para el desenfoque nativo de ventana.</string>
 
     <!-- Ajustes: Dock y búsqueda -->
     <string name="settings_section_dock">Dock inferior</string>

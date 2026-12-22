@@ -56,7 +56,6 @@ enum class AppIconSizeOption(val sizeDp: Int) {
 enum class IconBevelStrength {
     LOW,
     MEDIUM,
-    HIGH,
 }
 
 enum class IconType {
@@ -174,7 +173,7 @@ data class LauncherUiState(
     val showHomeAppLabels: Boolean = true,
     val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = false,
-    val iconBevelStrength: IconBevelStrength = IconBevelStrength.MEDIUM,
+    val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = true,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
@@ -192,4 +191,5 @@ data class LauncherUiState(
     val explicitEmptyPages: Set<Int> = emptySet(),
     val invocationHaloEnabled: Boolean = false,
     val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
+    val nativeDrawerBlurEnabled: Boolean = false,
 )
