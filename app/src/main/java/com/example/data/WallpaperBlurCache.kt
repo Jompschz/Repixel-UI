@@ -45,7 +45,6 @@ import kotlin.math.roundToInt
 
 enum class WallpaperAccessState {
     SYSTEM_WALLPAPER,
-    CUSTOM_OVERRIDE,
     LIVE_WALLPAPER,
     PERMISSION_REQUIRED,
     UNAVAILABLE,
@@ -55,8 +54,6 @@ enum class WallpaperAccessState {
 data class WallpaperBlurSnapshot(
     val bitmap: ImageBitmap? = null,
     val accessState: WallpaperAccessState = WallpaperAccessState.UNAVAILABLE,
-    val hasCustomImage: Boolean = false,
-    val customOverrideEnabled: Boolean = false,
     val hasBlurWallpaper: Boolean = false,
     val realBlurEnabled: Boolean = false,
 )
@@ -64,11 +61,11 @@ data class WallpaperBlurSnapshot(
 /**
  * Off-main-thread static wallpaper blur cache ("baked blur").
  *
- * Prioritizes reading the active static system wallpaper via [WallpaperManager.getWallpaperFile]
+ * Uses the saved clean wallpaper screenshot (`blur_wallpaper.jpg`) when Real Blur is enabled,
+ * or falls back to reading the active static system wallpaper via [WallpaperManager.getWallpaperFile]
  * (with fallback to [WallpaperManager.getDrawable]), downscales it to ~15% of screen size,
  * applies a fast O(N) software StackBlur once, and caches the resulting [ImageBitmap] in memory
- * until the wallpaper changes. A user-picked custom image is only used when the explicit manual
- * override toggle is enabled.
+ * until the wallpaper changes.
  */
 class WallpaperBlurCache(
     private val context: Context,
@@ -79,8 +76,6 @@ class WallpaperBlurCache(
         val hasPermission: Boolean,
         val realBlurEnabled: Boolean,
         val blurFileModifiedMs: Long,
-        val useCustomOverride: Boolean,
-        val customFileModifiedMs: Long,
         val targetLongSidePx: Int,
     )
 
@@ -101,8 +96,6 @@ class WallpaperBlurCache(
             } else {
                 WallpaperAccessState.PERMISSION_REQUIRED
             },
-            hasCustomImage = customWallpaperFile().exists(),
-            customOverrideEnabled = false,
             hasBlurWallpaper = blurWallpaperFile().let { it.exists() && it.length() > 0L },
             realBlurEnabled = false,
         )
@@ -113,14 +106,11 @@ class WallpaperBlurCache(
 
     fun hasSavedBlurWallpaper(): Boolean = blurWallpaperFile().let { it.exists() && it.length() > 0L }
 
-    private fun customWallpaperFile(): File = File(context.filesDir, CUSTOM_WALLPAPER_FILENAME)
-
     /**
-     * Checks whether the system wallpaper, permission state, or custom override has changed and,
-     * only when needed, downscales and blurs the wallpaper off the main thread.
+     * Checks whether the system wallpaper, permission state, or saved blur screenshot has changed
+     * and, only when needed, downscales and blurs the wallpaper off the main thread.
      */
     suspend fun refreshIfNeeded(
-        useCustomOverride: Boolean = _snapshot.value.customOverrideEnabled,
         screenWidthPx: Int = 0,
         screenHeightPx: Int = 0,
         force: Boolean = false,
@@ -137,10 +127,6 @@ class WallpaperBlurCache(
             val blurFile = blurWallpaperFile()
             val hasBlurFile = blurFile.exists() && blurFile.length() > 0L
             val blurFileModified = if (hasBlurFile) blurFile.lastModified() else 0L
-
-            val customFile = customWallpaperFile()
-            val hasCustom = customFile.exists() && customFile.length() > 0L
-            val customModified = if (hasCustom) customFile.lastModified() else 0L
             val hasPermission = hasWallpaperReadPermission(context)
 
             val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
@@ -155,8 +141,6 @@ class WallpaperBlurCache(
                 hasPermission = hasPermission,
                 realBlurEnabled = realBlurEnabled,
                 blurFileModifiedMs = blurFileModified,
-                useCustomOverride = useCustomOverride,
-                customFileModifiedMs = customModified,
                 targetLongSidePx = targetLongSide,
             )
 
@@ -173,8 +157,6 @@ class WallpaperBlurCache(
                         WallpaperBlurSnapshot(
                             bitmap = blurred.asImageBitmap(),
                             accessState = WallpaperAccessState.SYSTEM_WALLPAPER,
-                            hasCustomImage = hasCustom,
-                            customOverrideEnabled = useCustomOverride,
                             hasBlurWallpaper = true,
                             realBlurEnabled = true,
                         )
@@ -186,39 +168,8 @@ class WallpaperBlurCache(
                             refW = refW,
                             refH = refH,
                             targetLongSide = targetLongSide,
-                            hasCustom = hasCustom,
-                            customOverrideEnabled = useCustomOverride,
                             hasBlurWallpaper = false,
                             realBlurEnabled = true,
-                        )
-                    }
-                }
-
-                useCustomOverride && hasCustom -> {
-                    val decoded = decodeDownscaledFile(customFile, targetLongSide)
-                    if (decoded != null) {
-                        val blurred = stackBlur(decoded, BLUR_RADIUS)
-                        if (blurred !== decoded) decoded.recycle()
-                        WallpaperBlurSnapshot(
-                            bitmap = blurred.asImageBitmap(),
-                            accessState = WallpaperAccessState.CUSTOM_OVERRIDE,
-                            hasCustomImage = true,
-                            customOverrideEnabled = true,
-                            hasBlurWallpaper = hasBlurFile,
-                            realBlurEnabled = realBlurEnabled,
-                        )
-                    } else {
-                        loadSystemWallpaperSnapshot(
-                            wm = wm,
-                            isLive = isLive,
-                            hasPermission = hasPermission,
-                            refW = refW,
-                            refH = refH,
-                            targetLongSide = targetLongSide,
-                            hasCustom = false,
-                            customOverrideEnabled = useCustomOverride,
-                            hasBlurWallpaper = hasBlurFile,
-                            realBlurEnabled = realBlurEnabled,
                         )
                     }
                 }
@@ -231,8 +182,6 @@ class WallpaperBlurCache(
                         refW = refW,
                         refH = refH,
                         targetLongSide = targetLongSide,
-                        hasCustom = hasCustom,
-                        customOverrideEnabled = useCustomOverride,
                         hasBlurWallpaper = hasBlurFile,
                         realBlurEnabled = realBlurEnabled,
                     )
@@ -251,8 +200,6 @@ class WallpaperBlurCache(
         refW: Int,
         refH: Int,
         targetLongSide: Int,
-        hasCustom: Boolean,
-        customOverrideEnabled: Boolean,
         hasBlurWallpaper: Boolean = false,
         realBlurEnabled: Boolean = false,
     ): WallpaperBlurSnapshot {
@@ -260,8 +207,6 @@ class WallpaperBlurCache(
             return WallpaperBlurSnapshot(
                 bitmap = null,
                 accessState = WallpaperAccessState.LIVE_WALLPAPER,
-                hasCustomImage = hasCustom,
-                customOverrideEnabled = customOverrideEnabled,
                 hasBlurWallpaper = hasBlurWallpaper,
                 realBlurEnabled = realBlurEnabled,
             )
@@ -282,8 +227,6 @@ class WallpaperBlurCache(
                 WallpaperBlurSnapshot(
                     bitmap = blurred.asImageBitmap(),
                     accessState = WallpaperAccessState.SYSTEM_WALLPAPER,
-                    hasCustomImage = hasCustom,
-                    customOverrideEnabled = customOverrideEnabled,
                     hasBlurWallpaper = hasBlurWallpaper,
                     realBlurEnabled = realBlurEnabled,
                 )
@@ -293,8 +236,6 @@ class WallpaperBlurCache(
                 WallpaperBlurSnapshot(
                     bitmap = null,
                     accessState = WallpaperAccessState.PERMISSION_REQUIRED,
-                    hasCustomImage = hasCustom,
-                    customOverrideEnabled = customOverrideEnabled,
                     hasBlurWallpaper = hasBlurWallpaper,
                     realBlurEnabled = realBlurEnabled,
                 )
@@ -304,8 +245,6 @@ class WallpaperBlurCache(
                 WallpaperBlurSnapshot(
                     bitmap = null,
                     accessState = WallpaperAccessState.UNAVAILABLE,
-                    hasCustomImage = hasCustom,
-                    customOverrideEnabled = customOverrideEnabled,
                     hasBlurWallpaper = hasBlurWallpaper,
                     realBlurEnabled = realBlurEnabled,
                 )
@@ -437,22 +376,6 @@ class WallpaperBlurCache(
         saved
     }
 
-    /**
-     * Copies a downscaled version of a user-selected Photo Picker [uri] into app-internal storage
-     * and refreshes the cache (using custom override when [enableOverride] is true).
-     */
-    suspend fun setCustomWallpaperUri(uri: Uri, enableOverride: Boolean = true): Boolean = withContext(Dispatchers.IO) {
-        val saved = saveUriToInternalFile(
-            uri = uri,
-            targetFile = customWallpaperFile(),
-            maxLongSidePx = CUSTOM_SAVED_MAX_SIDE_PX,
-        )
-        if (saved) {
-            refreshIfNeeded(useCustomOverride = enableOverride, force = true)
-        }
-        saved
-    }
-
     private fun saveUriToInternalFile(
         uri: Uri,
         targetFile: File,
@@ -485,16 +408,6 @@ class WallpaperBlurCache(
         if (targetFile.exists()) targetFile.delete()
         tempFile.renameTo(targetFile)
     }.getOrDefault(false)
-
-    /**
-     * Removes any user-picked custom fallback wallpaper image and restores system wallpaper reading.
-     */
-    suspend fun clearCustomWallpaper() {
-        withContext(Dispatchers.IO) {
-            runCatching { customWallpaperFile().delete() }
-        }
-        refreshIfNeeded(useCustomOverride = false, force = true)
-    }
 
     /**
      * Emits whenever the system reports a wallpaper change via [Intent.ACTION_WALLPAPER_CHANGED]
@@ -562,11 +475,9 @@ class WallpaperBlurCache(
     companion object {
         private const val TAG = "WallpaperBlurCache"
         const val BLUR_WALLPAPER_FILENAME = "blur_wallpaper.jpg"
-        private const val CUSTOM_WALLPAPER_FILENAME = "custom_blur_wallpaper.jpg"
         private const val DOWNSCALE_FRACTION = 0.15f
         private const val MIN_BLUR_LONG_SIDE_PX = 144
         private const val MAX_BLUR_LONG_SIDE_PX = 320
-        private const val CUSTOM_SAVED_MAX_SIDE_PX = 512
         private const val CAPTURED_WALLPAPER_MAX_SIDE_PX = 1080
         private const val BLUR_RADIUS = 14
 
@@ -583,6 +494,33 @@ class WallpaperBlurCache(
                 context,
                 requiredWallpaperPermission(),
             ) == PackageManager.PERMISSION_GRANTED
+        }
+
+        fun computeColorSignature(
+            colors: WallpaperColors?,
+            wallpaperId: Int = -1,
+        ): String? {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && colors != null) {
+                val primary = colors.primaryColor.toArgb()
+                val secondary = colors.secondaryColor?.toArgb()?.toString() ?: "none"
+                val tertiary = colors.tertiaryColor?.toArgb()?.toString() ?: "none"
+                val hints = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) colors.colorHints else 0
+                return "$primary:$secondary:$tertiary:$hints"
+            }
+            return if (wallpaperId >= 0) "id=$wallpaperId" else null
+        }
+
+        fun computeWallpaperColorSignature(context: Context): String? {
+            val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull() ?: return null
+            val wallpaperId = runCatching {
+                wm.getWallpaperId(WallpaperManager.FLAG_SYSTEM)
+            }.getOrDefault(-1)
+            val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                runCatching { wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM) }.getOrNull()
+            } else {
+                null
+            }
+            return computeColorSignature(colors = colors, wallpaperId = wallpaperId)
         }
 
         private fun computeInSampleSize(srcW: Int, srcH: Int, targetLongSide: Int): Int {

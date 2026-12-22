@@ -35,6 +35,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val SHOW_HOME_LABELS = booleanPreferencesKey("show_home_labels")
         val SHOW_DRAWER_LABELS = booleanPreferencesKey("show_drawer_labels")
         val ENHANCED_ICONS_ENABLED = booleanPreferencesKey("enhanced_icons_enabled")
+        val THEMED_ICONS_ENABLED = booleanPreferencesKey("themed_icons_enabled")
         val ICON_BEVEL_STRENGTH = stringPreferencesKey("icon_bevel_strength")
         val ICON_BEVEL_SOFT_GLOW = booleanPreferencesKey("icon_bevel_soft_glow")
         val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
@@ -51,9 +52,10 @@ class LauncherPreferencesRepository(private val context: Context) {
         val DEFAULT_HOME_PAGE = intPreferencesKey("default_home_page")
         val INVOCATION_HALO_ENABLED = booleanPreferencesKey("invocation_halo_enabled")
         val INVOCATION_HALO_STYLE = stringPreferencesKey("invocation_halo_style")
-        val CUSTOM_WALLPAPER_BLUR_OVERRIDE = booleanPreferencesKey("custom_wallpaper_blur_override")
-        val NATIVE_DRAWER_BLUR_ENABLED = booleanPreferencesKey("native_drawer_blur_enabled")
         val REAL_BLUR_ENABLED = booleanPreferencesKey("real_blur_enabled")
+        val IS_BLUR_WALLPAPER_OUTDATED = booleanPreferencesKey("is_blur_wallpaper_outdated")
+        val SHOW_HOME_BLUR_PROMPT = booleanPreferencesKey("show_home_blur_prompt")
+        val BLUR_WALLPAPER_COLOR_SIGNATURE = stringPreferencesKey("blur_wallpaper_color_signature")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -81,6 +83,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val enhancedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.ENHANCED_ICONS_ENABLED] ?: false
+    }
+
+    val themedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.THEMED_ICONS_ENABLED] ?: false
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
@@ -161,16 +167,20 @@ class LauncherPreferencesRepository(private val context: Context) {
         InvocationHaloStyle.entries.firstOrNull { it.name == raw } ?: InvocationHaloStyle.MONET
     }
 
-    val customWallpaperBlurOverride: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] ?: false
-    }
-
-    val nativeDrawerBlurEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] ?: false
-    }
-
     val realBlurEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.REAL_BLUR_ENABLED] ?: false
+    }
+
+    val isBlurWallpaperOutdated: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] ?: false
+    }
+
+    val showHomeBlurPrompt: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.SHOW_HOME_BLUR_PROMPT] ?: false
+    }
+
+    val blurWallpaperColorSignature: Flow<String?> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE]
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -206,6 +216,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setEnhancedIconsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.ENHANCED_ICONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setThemedIconsEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.THEMED_ICONS_ENABLED] = enabled
         }
     }
 
@@ -306,21 +322,62 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setCustomWallpaperBlurOverride(enabled: Boolean) {
-        context.repixelDataStore.edit { prefs ->
-            prefs[Keys.CUSTOM_WALLPAPER_BLUR_OVERRIDE] = enabled
-        }
-    }
-
-    suspend fun setNativeDrawerBlurEnabled(enabled: Boolean) {
-        context.repixelDataStore.edit { prefs ->
-            prefs[Keys.NATIVE_DRAWER_BLUR_ENABLED] = enabled
-        }
-    }
-
     suspend fun setRealBlurEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.REAL_BLUR_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setBlurWallpaperOutdated(outdated: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] = outdated
+        }
+    }
+
+    suspend fun setShowHomeBlurPrompt(show: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SHOW_HOME_BLUR_PROMPT] = show
+        }
+    }
+
+    suspend fun setBlurWallpaperColorSignature(signature: String) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE] = signature
+        }
+    }
+
+    suspend fun markBlurWallpaperOutdated() {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] = true
+            prefs[Keys.SHOW_HOME_BLUR_PROMPT] = true
+        }
+    }
+
+    suspend fun postponeHomeBlurPrompt() {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.SHOW_HOME_BLUR_PROMPT] = false
+            prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] = true
+        }
+    }
+
+    suspend fun dismissBlurWallpaperOutdated(validColorSignature: String?) {
+        context.repixelDataStore.edit { prefs ->
+            if (validColorSignature != null) {
+                prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE] = validColorSignature
+            }
+            prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] = false
+            prefs[Keys.SHOW_HOME_BLUR_PROMPT] = false
+        }
+    }
+
+    suspend fun recordSuccessfulBlurCapture(colorSignature: String?) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.REAL_BLUR_ENABLED] = true
+            prefs[Keys.IS_BLUR_WALLPAPER_OUTDATED] = false
+            prefs[Keys.SHOW_HOME_BLUR_PROMPT] = false
+            if (colorSignature != null) {
+                prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE] = colorSignature
+            }
         }
     }
 

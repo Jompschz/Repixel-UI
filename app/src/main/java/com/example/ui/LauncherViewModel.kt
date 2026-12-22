@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,7 @@ import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.HomeNavigationState
 import com.example.model.IconBevelStrength
+import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -26,7 +28,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,10 +43,91 @@ class LauncherViewModel(
     private val preferencesRepository = LauncherPreferencesRepository(application)
     private val wallpaperBlurCache = WallpaperBlurCache(application)
 
-    private val customWallpaperOverrideFlow = MutableStateFlow(false)
     private val realBlurEnabledFlow = MutableStateFlow(false)
+    private val hasBlurWallpaperFlow = MutableStateFlow(wallpaperBlurCache.hasSavedBlurWallpaper())
+    private var colorSignatureProvider: () -> String? = {
+        WallpaperBlurCache.computeWallpaperColorSignature(application)
+    }
+    private var lastPromptedSignature: String? = null
+
+    val useBlurredSurfaces: StateFlow<Boolean> = combine(
+        realBlurEnabledFlow,
+        hasBlurWallpaperFlow,
+    ) { enabled, hasFile ->
+        enabled && hasFile
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
+    private val uiBlurPrefs = application.getSharedPreferences(UI_BLUR_PREFS_NAME, Context.MODE_PRIVATE)
+    private val _blurGlobalWallpaperInDrawerMode = MutableStateFlow(
+        uiBlurPrefs.getBoolean(KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE, false)
+    )
+    val blurGlobalWallpaperInDrawerMode: StateFlow<Boolean> =
+        _blurGlobalWallpaperInDrawerMode.asStateFlow()
 
     val wallpaperBlurState: StateFlow<WallpaperBlurSnapshot> = wallpaperBlurCache.snapshot
+
+    fun setBlurGlobalWallpaperInDrawerMode(enabled: Boolean) {
+        if (_blurGlobalWallpaperInDrawerMode.value == enabled) return
+        _blurGlobalWallpaperInDrawerMode.value = enabled
+        uiBlurPrefs.edit()
+            .putBoolean(KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE, enabled)
+            .apply()
+    }
+
+    private val uiShapePrefs = application.getSharedPreferences(UI_SHAPE_PREFS_NAME, Context.MODE_PRIVATE)
+    private val _globalIconShape = MutableStateFlow(IconShape.CIRCLE)
+    val globalIconShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
+
+    private val _customIconShapes = MutableStateFlow(loadSavedCustomIconShapes())
+    val customIconShapes: StateFlow<Map<String, IconShape>> = _customIconShapes.asStateFlow()
+
+    fun setCustomIconShape(componentKey: String, shape: IconShape) {
+        if (componentKey.isBlank()) return
+        if (shape == _globalIconShape.value) {
+            resetCustomIconShape(componentKey)
+            return
+        }
+        val current = _customIconShapes.value
+        if (current[componentKey] == shape) return
+        val updated = current.toMutableMap().apply {
+            put(componentKey, shape)
+        }
+        _customIconShapes.value = updated
+        uiShapePrefs.edit()
+            .putString(KEY_CUSTOM_SHAPE_PREFIX + componentKey, shape.name)
+            .apply()
+    }
+
+    fun resetCustomIconShape(componentKey: String) {
+        if (componentKey.isBlank()) return
+        val current = _customIconShapes.value
+        if (!current.containsKey(componentKey)) return
+        val updated = current.toMutableMap().apply {
+            remove(componentKey)
+        }
+        _customIconShapes.value = updated
+        uiShapePrefs.edit()
+            .remove(KEY_CUSTOM_SHAPE_PREFIX + componentKey)
+            .apply()
+    }
+
+    private fun loadSavedCustomIconShapes(): Map<String, IconShape> {
+        val result = LinkedHashMap<String, IconShape>()
+        uiShapePrefs.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_CUSTOM_SHAPE_PREFIX) && value is String) {
+                val componentKey = key.removePrefix(KEY_CUSTOM_SHAPE_PREFIX)
+                val parsed = IconShape.fromPersistedName(value)
+                if (componentKey.isNotEmpty() && parsed != _globalIconShape.value) {
+                    result[componentKey] = parsed
+                }
+            }
+        }
+        return result
+    }
 
     private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
     private val defaultDockAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -68,6 +153,7 @@ class LauncherViewModel(
         val pagerResetTrigger: Int,
         val homeNavigationState: HomeNavigationState,
         val explicitEmptyPages: Set<Int>,
+        val hasBlurWallpaper: Boolean,
     )
 
     private data class PreferencesSnapshot(
@@ -77,6 +163,7 @@ class LauncherViewModel(
         val showHomeAppLabels: Boolean,
         val showDrawerAppLabels: Boolean,
         val enhancedIconsEnabled: Boolean,
+        val themedIconsEnabled: Boolean,
         val iconBevelStrength: IconBevelStrength,
         val iconBevelSoftGlowEnabled: Boolean,
         val showDockBackground: Boolean,
@@ -91,8 +178,9 @@ class LauncherViewModel(
         val defaultHomePage: Int,
         val invocationHaloEnabled: Boolean,
         val invocationHaloStyle: InvocationHaloStyle,
-        val nativeDrawerBlurEnabled: Boolean,
         val realBlurEnabled: Boolean,
+        val isBlurWallpaperOutdated: Boolean,
+        val showHomeBlurPrompt: Boolean,
     )
 
     private val navigationFlagsFlow = combine(
@@ -105,8 +193,9 @@ class LauncherViewModel(
             pagerResetTriggerFlow,
             homeNavigationStateFlow,
             explicitEmptyPagesFlow,
-        ) { selectedApp, pagerReset, navState, emptyPages ->
-            listOf(selectedApp, pagerReset, navState, emptyPages)
+            hasBlurWallpaperFlow,
+        ) { selectedApp, pagerReset, navState, emptyPages, hasBlurFile ->
+            listOf(selectedApp, pagerReset, navState, emptyPages, hasBlurFile)
         },
     ) { drawerOpen, settingsOpen, capturingBlur, defaultLauncher, extras ->
         @Suppress("UNCHECKED_CAST")
@@ -119,6 +208,7 @@ class LauncherViewModel(
             pagerResetTrigger = extras[1] as Int,
             homeNavigationState = extras[2] as HomeNavigationState,
             explicitEmptyPages = extras[3] as Set<Int>,
+            hasBlurWallpaper = extras[4] as Boolean,
         )
     }
 
@@ -129,10 +219,9 @@ class LauncherViewModel(
         preferencesRepository.invocationHaloEnabled,
         combine(
             preferencesRepository.invocationHaloStyle,
-            preferencesRepository.nativeDrawerBlurEnabled,
             preferencesRepository.realBlurEnabled,
-        ) { haloStyle, nativeDrawerBlur, realBlurEnabled ->
-            Triple(haloStyle, nativeDrawerBlur, realBlurEnabled)
+        ) { haloStyle, realBlurEnabled ->
+            haloStyle to realBlurEnabled
         },
     ) { pixelEdgeEnabled, themeMode, dynamicColorEnabled, haloEnabled, haloAndBlur ->
         listOf(
@@ -142,7 +231,6 @@ class LauncherViewModel(
             haloEnabled,
             haloAndBlur.first,
             haloAndBlur.second,
-            haloAndBlur.third,
         )
     }
 
@@ -164,17 +252,24 @@ class LauncherViewModel(
                 preferencesRepository.enhancedIconsEnabled,
                 preferencesRepository.iconBevelStrength,
                 preferencesRepository.iconBevelSoftGlowEnabled,
-            ) { enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled ->
-                Triple(enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled)
+                preferencesRepository.themedIconsEnabled,
+            ) { enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled, themedIconsEnabled ->
+                listOf(
+                    enhancedIconsEnabled,
+                    iconBevelStrength,
+                    iconBevelSoftGlowEnabled,
+                    themedIconsEnabled,
+                )
             },
         ) { showDockBackground, searchSpherePosition, hapticsEnabled, iconStyle ->
             listOf(
                 showDockBackground,
                 searchSpherePosition,
                 hapticsEnabled,
-                iconStyle.first,
-                iconStyle.second,
-                iconStyle.third,
+                iconStyle[0],
+                iconStyle[1],
+                iconStyle[2],
+                iconStyle[3],
             )
         },
     ) { mode, gridSize, iconSizeOption, labelPair, dockAndSearch ->
@@ -190,6 +285,7 @@ class LauncherViewModel(
             dockAndSearch[4],
             dockAndSearch[5],
             labelPair.second,
+            dockAndSearch[6],
         )
     }
 
@@ -202,12 +298,20 @@ class LauncherViewModel(
         listOf(savedDockSlots, homeItems, homeOnlyItems, defaultHomePage)
     }
 
+    private val blurStatusPrefsFlow = combine(
+        preferencesRepository.isBlurWallpaperOutdated,
+        preferencesRepository.showHomeBlurPrompt,
+    ) { outdated, showPrompt ->
+        outdated to showPrompt
+    }
+
     @Suppress("UNCHECKED_CAST")
     private val preferencesSnapshotFlow = combine(
         displayPrefsFlow,
         extraPrefsFlow,
         layoutPrefsFlow,
-    ) { display, extra, layout ->
+        blurStatusPrefsFlow,
+    ) { display, extra, layout, blurStatus ->
         PreferencesSnapshot(
             mode = display[0] as LauncherMode,
             gridSize = display[1] as HomeGridSize,
@@ -215,6 +319,7 @@ class LauncherViewModel(
             showHomeAppLabels = display[3] as Boolean,
             showDrawerAppLabels = display[10] as Boolean,
             enhancedIconsEnabled = display[7] as Boolean,
+            themedIconsEnabled = display[11] as Boolean,
             iconBevelStrength = display[8] as IconBevelStrength,
             iconBevelSoftGlowEnabled = display[9] as Boolean,
             showDockBackground = display[4] as Boolean,
@@ -229,8 +334,9 @@ class LauncherViewModel(
             defaultHomePage = layout[3] as Int,
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
-            nativeDrawerBlurEnabled = extra[5] as Boolean,
-            realBlurEnabled = extra[6] as Boolean,
+            realBlurEnabled = extra[5] as Boolean,
+            isBlurWallpaperOutdated = blurStatus.first,
+            showHomeBlurPrompt = blurStatus.second,
         )
     }
 
@@ -314,6 +420,7 @@ class LauncherViewModel(
             showHomeAppLabels = prefs.showHomeAppLabels,
             showDrawerAppLabels = prefs.showDrawerAppLabels,
             enhancedIconsEnabled = prefs.enhancedIconsEnabled,
+            themedIconsEnabled = prefs.themedIconsEnabled,
             iconBevelStrength = prefs.iconBevelStrength,
             iconBevelSoftGlowEnabled = prefs.iconBevelSoftGlowEnabled,
             showDockBackground = prefs.showDockBackground,
@@ -333,8 +440,10 @@ class LauncherViewModel(
             explicitEmptyPages = nav.explicitEmptyPages,
             invocationHaloEnabled = prefs.invocationHaloEnabled,
             invocationHaloStyle = prefs.invocationHaloStyle,
-            nativeDrawerBlurEnabled = prefs.nativeDrawerBlurEnabled,
             realBlurEnabled = prefs.realBlurEnabled,
+            hasBlurWallpaper = nav.hasBlurWallpaper,
+            isBlurWallpaperOutdated = prefs.isBlurWallpaperOutdated,
+            showHomeBlurPrompt = prefs.showHomeBlurPrompt,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -346,23 +455,15 @@ class LauncherViewModel(
         refreshInstalledApps()
         refreshDefaultLauncherStatus()
         viewModelScope.launch {
-            preferencesRepository.customWallpaperBlurOverride.collect { overrideEnabled ->
-                customWallpaperOverrideFlow.value = overrideEnabled
-                wallpaperBlurCache.refreshIfNeeded(
-                    useCustomOverride = overrideEnabled,
-                    realBlurEnabled = realBlurEnabledFlow.value,
-                    force = true,
-                )
-            }
-        }
-        viewModelScope.launch {
             preferencesRepository.realBlurEnabled.collect { enabled ->
                 realBlurEnabledFlow.value = enabled
                 wallpaperBlurCache.refreshIfNeeded(
-                    useCustomOverride = customWallpaperOverrideFlow.value,
                     realBlurEnabled = enabled,
                     force = true,
                 )
+                if (enabled) {
+                    evaluateWallpaperColorSignatureChange()
+                }
             }
         }
         viewModelScope.launch {
@@ -372,12 +473,17 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
+            wallpaperBlurCache.snapshot.collect { snap ->
+                hasBlurWallpaperFlow.value = snap.hasBlurWallpaper
+            }
+        }
+        viewModelScope.launch {
             wallpaperBlurCache.observeWallpaperChanges().collect {
                 wallpaperBlurCache.refreshIfNeeded(
-                    useCustomOverride = customWallpaperOverrideFlow.value,
                     realBlurEnabled = realBlurEnabledFlow.value,
                     force = true,
                 )
+                evaluateWallpaperColorSignatureChange()
             }
         }
     }
@@ -431,12 +537,12 @@ class LauncherViewModel(
     ) {
         viewModelScope.launch {
             wallpaperBlurCache.refreshIfNeeded(
-                useCustomOverride = customWallpaperOverrideFlow.value,
                 screenWidthPx = screenWidthPx,
                 screenHeightPx = screenHeightPx,
                 force = force,
                 realBlurEnabled = realBlurEnabledFlow.value,
             )
+            evaluateWallpaperColorSignatureChange()
         }
     }
 
@@ -446,13 +552,14 @@ class LauncherViewModel(
 
     fun setRealBlurEnabled(enabled: Boolean) {
         realBlurEnabledFlow.value = enabled
+        hasBlurWallpaperFlow.value = wallpaperBlurCache.hasSavedBlurWallpaper()
         viewModelScope.launch {
             preferencesRepository.setRealBlurEnabled(enabled)
             wallpaperBlurCache.refreshIfNeeded(
-                useCustomOverride = customWallpaperOverrideFlow.value,
                 force = true,
                 realBlurEnabled = enabled,
             )
+            hasBlurWallpaperFlow.value = wallpaperBlurCache.hasSavedBlurWallpaper()
         }
     }
 
@@ -464,14 +571,18 @@ class LauncherViewModel(
 
     fun cancelBlurWallpaperCapture() {
         isCapturingBlurWallpaperFlow.value = false
-        if (!wallpaperBlurCache.hasSavedBlurWallpaper()) {
+        val hasSavedFile = wallpaperBlurCache.hasSavedBlurWallpaper()
+        hasBlurWallpaperFlow.value = hasSavedFile
+        if (!hasSavedFile) {
             setRealBlurEnabled(false)
         }
     }
 
     fun onBlurPermissionDenied() {
         isCapturingBlurWallpaperFlow.value = false
-        if (!wallpaperBlurCache.hasSavedBlurWallpaper()) {
+        val hasSavedFile = wallpaperBlurCache.hasSavedBlurWallpaper()
+        hasBlurWallpaperFlow.value = hasSavedFile
+        if (!hasSavedFile) {
             setRealBlurEnabled(false)
         }
     }
@@ -482,38 +593,57 @@ class LauncherViewModel(
             enableRealBlur = true,
         )
         if (saved) {
+            hasBlurWallpaperFlow.value = true
             realBlurEnabledFlow.value = true
-            preferencesRepository.setRealBlurEnabled(true)
+            lastPromptedSignature = null
+            preferencesRepository.recordSuccessfulBlurCapture(
+                colorSignature = colorSignatureProvider(),
+            )
             isCapturingBlurWallpaperFlow.value = false
+        } else {
+            preferencesRepository.setBlurWallpaperOutdated(true)
         }
         return saved
     }
 
-    fun setCustomWallpaperBlurOverride(enabled: Boolean) {
-        customWallpaperOverrideFlow.value = enabled
+    fun postponeHomeBlurPrompt() {
         viewModelScope.launch {
-            preferencesRepository.setCustomWallpaperBlurOverride(enabled)
-            wallpaperBlurCache.refreshIfNeeded(
-                useCustomOverride = enabled,
-                force = true,
-                realBlurEnabled = realBlurEnabledFlow.value,
-            )
+            preferencesRepository.postponeHomeBlurPrompt()
         }
     }
 
-    fun setCustomBlurWallpaper(uri: Uri) {
-        customWallpaperOverrideFlow.value = true
+    fun dismissBlurWallpaperOutdated() {
+        lastPromptedSignature = null
+        val currentSignature = colorSignatureProvider()
         viewModelScope.launch {
-            preferencesRepository.setCustomWallpaperBlurOverride(true)
-            wallpaperBlurCache.setCustomWallpaperUri(uri, enableOverride = true)
+            preferencesRepository.dismissBlurWallpaperOutdated(validColorSignature = currentSignature)
         }
     }
 
-    fun clearCustomBlurWallpaper() {
-        customWallpaperOverrideFlow.value = false
-        viewModelScope.launch {
-            preferencesRepository.setCustomWallpaperBlurOverride(false)
-            wallpaperBlurCache.clearCustomWallpaper()
+    internal fun setWallpaperColorSignatureProviderForTest(provider: () -> String?) {
+        colorSignatureProvider = provider
+    }
+
+    internal suspend fun evaluateWallpaperColorSignatureChange(
+        currentSignature: String? = colorSignatureProvider(),
+    ) {
+        if (isCapturingBlurWallpaperFlow.value) return
+        val realBlurEnabled = preferencesRepository.realBlurEnabled.first()
+        val hasBlurFile = wallpaperBlurCache.hasSavedBlurWallpaper()
+        hasBlurWallpaperFlow.value = hasBlurFile
+        if (!realBlurEnabled || !hasBlurFile || currentSignature == null) return
+
+        val savedSignature = preferencesRepository.blurWallpaperColorSignature.first()
+        if (savedSignature == null) {
+            preferencesRepository.setBlurWallpaperColorSignature(currentSignature)
+        } else if (savedSignature != currentSignature) {
+            val alreadyOutdated = preferencesRepository.isBlurWallpaperOutdated.first()
+            if (!alreadyOutdated || (lastPromptedSignature != null && lastPromptedSignature != currentSignature)) {
+                lastPromptedSignature = currentSignature
+                preferencesRepository.markBlurWallpaperOutdated()
+            } else if (lastPromptedSignature == null) {
+                lastPromptedSignature = currentSignature
+            }
         }
     }
 
@@ -684,6 +814,12 @@ class LauncherViewModel(
         }
     }
 
+    fun setThemedIconsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setThemedIconsEnabled(enabled)
+        }
+    }
+
     fun setIconBevelStrength(strength: IconBevelStrength) {
         viewModelScope.launch {
             preferencesRepository.setIconBevelStrength(strength)
@@ -741,12 +877,6 @@ class LauncherViewModel(
     fun setInvocationHaloStyle(style: InvocationHaloStyle) {
         viewModelScope.launch {
             preferencesRepository.setInvocationHaloStyle(style)
-        }
-    }
-
-    fun setNativeDrawerBlurEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setNativeDrawerBlurEnabled(enabled)
         }
     }
 
@@ -1025,5 +1155,12 @@ class LauncherViewModel(
         return List(LauncherPreferencesRepository.MAX_DOCK_APPS) { index ->
             defaults.getOrNull(index)
         }
+    }
+
+    private companion object {
+        const val UI_BLUR_PREFS_NAME = "repixel_ui_blur_prefs"
+        const val KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE = "blur_global_wallpaper_in_drawer_mode"
+        const val UI_SHAPE_PREFS_NAME = "repixel_ui_shape_prefs"
+        const val KEY_CUSTOM_SHAPE_PREFIX = "custom_shape_"
     }
 }

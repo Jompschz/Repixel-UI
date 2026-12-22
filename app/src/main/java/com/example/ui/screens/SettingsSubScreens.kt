@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -44,7 +42,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -66,11 +63,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -91,6 +90,7 @@ import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.theme.HaloVibrantAzure
 import com.example.ui.theme.HaloVibrantCyan
 import com.example.ui.theme.HaloVibrantLavender
@@ -152,37 +152,36 @@ internal fun LayoutSettingsContent(
 
 @Composable
 internal fun IconsAppearanceSettingsContent(
+    currentMode: LauncherMode = LauncherMode.APP_DRAWER,
     currentIconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
     showDrawerAppLabels: Boolean = true,
     enhancedIconsEnabled: Boolean,
+    themedIconsEnabled: Boolean = false,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode,
     dynamicColorEnabled: Boolean,
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
-    hasCustomBlurWallpaper: Boolean = false,
-    customWallpaperOverrideEnabled: Boolean = false,
-    nativeDrawerBlurEnabled: Boolean = false,
-    isCrossWindowBlurSupportedBySystem: Boolean = false,
     realBlurEnabled: Boolean = false,
     hasBlurWallpaperFile: Boolean = false,
+    isBlurWallpaperOutdated: Boolean = false,
+    blurGlobalWallpaperInDrawerMode: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit,
+    onToggleThemedIcons: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onToggleDynamicColor: (Boolean) -> Unit,
     onWallpaperPermissionGranted: () -> Unit = {},
-    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
-    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
-    onClearCustomBlurWallpaper: () -> Unit = {},
-    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
     onToggleRealBlur: (Boolean) -> Unit = {},
+    onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
+    onDismissBlurWallpaperOutdated: () -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -220,6 +219,16 @@ internal fun IconsAppearanceSettingsContent(
         onToggleBevelSoftGlow = onToggleBevelSoftGlow,
     )
 
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_themed_icons_title),
+        description = stringResource(R.string.settings_themed_icons_desc),
+        icon = Icons.Rounded.ColorLens,
+        checked = themedIconsEnabled,
+        onCheckedChange = onToggleThemedIcons,
+        cardTestTag = "themed_icons_card",
+        switchTestTag = "themed_icons_switch",
+    )
+
     Spacer(modifier = Modifier.height(4.dp))
     SettingsSectionLabel(stringResource(R.string.settings_section_appearance))
 
@@ -241,41 +250,132 @@ internal fun IconsAppearanceSettingsContent(
     }
 
     WallpaperBlurFallbackCard(
+        currentMode = currentMode,
         accessState = wallpaperAccessState,
-        hasCustomImage = hasCustomBlurWallpaper,
-        customOverrideEnabled = customWallpaperOverrideEnabled,
-        nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
-        isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
         realBlurEnabled = realBlurEnabled,
         hasBlurWallpaperFile = hasBlurWallpaperFile,
+        isBlurWallpaperOutdated = isBlurWallpaperOutdated,
+        blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
         onPermissionGranted = onWallpaperPermissionGranted,
-        onToggleCustomOverride = onToggleCustomWallpaperOverride,
-        onPickImage = onPickCustomBlurWallpaper,
-        onClearCustomImage = onClearCustomBlurWallpaper,
-        onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
         onToggleRealBlur = onToggleRealBlur,
+        onToggleBlurGlobalWallpaperInDrawerMode = onToggleBlurGlobalWallpaperInDrawerMode,
         onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
         onBlurPermissionDenied = onBlurPermissionDenied,
+        onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
     )
 }
 
 @Composable
+internal fun BlurWallpaperOutdatedBanner(
+    onUpdateClick: () -> Unit,
+    onDismissClick: () -> Unit,
+    tagPrefix: String = "blur_outdated_settings",
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("${tagPrefix}_banner"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_settings_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.blur_outdated_settings_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onDismissClick,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${tagPrefix}_dismiss_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_dismiss_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+
+                Button(
+                    onClick = onUpdateClick,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${tagPrefix}_update_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_update_action),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun WallpaperBlurFallbackCard(
+    currentMode: LauncherMode = LauncherMode.APP_DRAWER,
     accessState: WallpaperAccessState,
-    hasCustomImage: Boolean,
-    customOverrideEnabled: Boolean,
-    nativeDrawerBlurEnabled: Boolean,
-    isCrossWindowBlurSupportedBySystem: Boolean,
     realBlurEnabled: Boolean = false,
     hasBlurWallpaperFile: Boolean = false,
+    isBlurWallpaperOutdated: Boolean = false,
+    blurGlobalWallpaperInDrawerMode: Boolean = false,
     onPermissionGranted: () -> Unit,
-    onToggleCustomOverride: (Boolean) -> Unit,
-    onPickImage: (Uri) -> Unit,
-    onClearCustomImage: () -> Unit,
-    onToggleNativeDrawerBlur: (Boolean) -> Unit,
     onToggleRealBlur: (Boolean) -> Unit = {},
+    onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
+    onDismissBlurWallpaperOutdated: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val capturePermissionLauncher = rememberLauncherForActivityResult(
@@ -297,24 +397,14 @@ private fun WallpaperBlurFallbackCard(
             }
         },
     )
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-        onResult = { uri ->
-            if (uri != null) {
-                onPickImage(uri)
-            }
-        },
-    )
 
     val needsPermission = accessState == WallpaperAccessState.PERMISSION_REQUIRED ||
-        (!customOverrideEnabled &&
-            accessState != WallpaperAccessState.SYSTEM_WALLPAPER &&
+        (accessState != WallpaperAccessState.SYSTEM_WALLPAPER &&
             accessState != WallpaperAccessState.LIVE_WALLPAPER &&
             !WallpaperBlurCache.hasWallpaperReadPermission(context))
 
     val statusDescription = when (accessState) {
         WallpaperAccessState.SYSTEM_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_system)
-        WallpaperAccessState.CUSTOM_OVERRIDE -> stringResource(R.string.settings_wallpaper_blur_status_custom)
         WallpaperAccessState.LIVE_WALLPAPER -> stringResource(R.string.settings_wallpaper_blur_status_live)
         WallpaperAccessState.PERMISSION_REQUIRED -> stringResource(R.string.settings_wallpaper_blur_status_permission)
         WallpaperAccessState.UNAVAILABLE -> stringResource(R.string.settings_wallpaper_blur_status_unavailable)
@@ -388,11 +478,22 @@ private fun WallpaperBlurFallbackCard(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        text = realBlurTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = realBlurTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        AnimatedExpressiveMorphBadge(
+                            visible = realBlurEnabled && isBlurWallpaperOutdated,
+                            size = 11.dp,
+                            contentDescription = stringResource(R.string.cd_attention_badge),
+                            badgeModifier = Modifier.testTag("real_blur_attention_badge"),
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.settings_real_blur_desc),
                         style = MaterialTheme.typography.bodySmall,
@@ -413,6 +514,78 @@ private fun WallpaperBlurFallbackCard(
                         uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                     ),
                 )
+            }
+
+            if (realBlurEnabled && isBlurWallpaperOutdated) {
+                BlurWallpaperOutdatedBanner(
+                    onUpdateClick = launchCaptureFlow,
+                    onDismissClick = onDismissBlurWallpaperOutdated,
+                    tagPrefix = "blur_outdated_settings",
+                )
+            }
+
+            val showGlobalDrawerBlurOption =
+                currentMode == LauncherMode.APP_DRAWER && hasBlurWallpaperFile
+            AnimatedVisibility(
+                visible = showGlobalDrawerBlurOption,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    val globalDrawerBlurTitle = stringResource(R.string.settings_blur_global_drawer_title)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable(enabled = realBlurEnabled) {
+                                onToggleBlurGlobalWallpaperInDrawerMode(!blurGlobalWallpaperInDrawerMode)
+                            }
+                            .padding(vertical = 2.dp)
+                            .testTag("blur_global_drawer_mode_row"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = globalDrawerBlurTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (realBlurEnabled) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                },
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_blur_global_drawer_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = blurGlobalWallpaperInDrawerMode,
+                            onCheckedChange = onToggleBlurGlobalWallpaperInDrawerMode,
+                            enabled = realBlurEnabled,
+                            modifier = Modifier
+                                .semantics { contentDescription = globalDrawerBlurTitle }
+                                .testTag("blur_global_drawer_mode_switch"),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        )
+                    }
+                }
             }
 
             OutlinedButton(
@@ -464,168 +637,6 @@ private fun WallpaperBlurFallbackCard(
                 }
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            )
-
-            val nativeBlurTitle = stringResource(R.string.settings_native_drawer_blur_title)
-            val isPlatformSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val nativeBlurDesc = when {
-                !isPlatformSupported -> stringResource(R.string.settings_native_drawer_blur_desc_unsupported)
-                isCrossWindowBlurSupportedBySystem -> stringResource(R.string.settings_native_drawer_blur_desc_active)
-                else -> stringResource(R.string.settings_native_drawer_blur_desc_disabled_system)
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable(enabled = isPlatformSupported) {
-                        onToggleNativeDrawerBlur(!nativeDrawerBlurEnabled)
-                    }
-                    .padding(vertical = 2.dp)
-                    .testTag("native_drawer_blur_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = nativeBlurTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (isPlatformSupported) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.48f)
-                        },
-                    )
-                    Text(
-                        text = nativeBlurDesc,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = nativeDrawerBlurEnabled && isPlatformSupported,
-                    onCheckedChange = onToggleNativeDrawerBlur,
-                    enabled = isPlatformSupported,
-                    modifier = Modifier
-                        .semantics { contentDescription = nativeBlurTitle }
-                        .testTag("native_drawer_blur_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                )
-            }
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            )
-
-            val overrideTitle = stringResource(R.string.settings_wallpaper_blur_override_title)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onToggleCustomOverride(!customOverrideEnabled) }
-                    .padding(vertical = 2.dp)
-                    .testTag("wallpaper_blur_custom_override_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = overrideTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_wallpaper_blur_override_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = customOverrideEnabled,
-                    onCheckedChange = onToggleCustomOverride,
-                    modifier = Modifier
-                        .semantics { contentDescription = overrideTitle }
-                        .testTag("wallpaper_blur_custom_override_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = customOverrideEnabled,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("wallpaper_blur_pick_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            text = stringResource(R.string.settings_wallpaper_blur_pick_button),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-
-                    if (hasCustomImage) {
-                        OutlinedButton(
-                            onClick = onClearCustomImage,
-                            shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("wallpaper_blur_reset_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RestartAlt,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                text = stringResource(R.string.settings_wallpaper_blur_reset_button),
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -643,6 +654,7 @@ private fun EnhancedIconsCard(
     val options = listOf(
         Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
         Triple(IconBevelStrength.MEDIUM, stringResource(R.string.bevel_strength_medium_label), "bevel_strength_medium_option"),
+        Triple(IconBevelStrength.HIGH, stringResource(R.string.bevel_strength_high_label), "bevel_strength_high_option"),
     )
     val currentLabel = options.first { it.first == currentBevelStrength }.second
     val sliderCd = "${stringResource(R.string.settings_bevel_strength_title)}: $currentLabel"
@@ -744,8 +756,8 @@ private fun EnhancedIconsCard(
                                 onSelectBevelStrength(newStrength)
                             }
                         },
-                        valueRange = 0f..1f,
-                        steps = 0,
+                        valueRange = 0f..2f,
+                        steps = 1,
                         colors = SliderDefaults.colors(
                             thumbColor = MaterialTheme.colorScheme.primary,
                             activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -764,8 +776,16 @@ private fun EnhancedIconsCard(
                     ) {
                         options.forEachIndexed { index, (strength, label, tag) ->
                             val selected = currentBevelStrength == strength
-                            val stepAlignment = if (index == 0) Alignment.CenterStart else Alignment.CenterEnd
-                            val textAlign = if (index == 0) TextAlign.Start else TextAlign.End
+                            val stepAlignment = when (index) {
+                                0 -> Alignment.CenterStart
+                                options.lastIndex -> Alignment.CenterEnd
+                                else -> Alignment.Center
+                            }
+                            val textAlign = when (index) {
+                                0 -> TextAlign.Start
+                                options.lastIndex -> TextAlign.End
+                                else -> TextAlign.Center
+                            }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -1124,6 +1144,9 @@ private fun SettingsToggleCard(
     enabled: Boolean = true,
     badgeText: String? = null,
     badgeTestTag: String? = null,
+    showAttentionBadge: Boolean = false,
+    attentionBadgeColor: Color = MaterialTheme.colorScheme.tertiary,
+    attentionBadgeTestTag: String? = null,
 ) {
     Surface(
         onClick = { if (enabled) onCheckedChange(!checked) },
@@ -1159,6 +1182,17 @@ private fun SettingsToggleCard(
                             MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                         },
                         modifier = Modifier.weight(1f, fill = false),
+                    )
+                    AnimatedExpressiveMorphBadge(
+                        visible = showAttentionBadge,
+                        size = 11.dp,
+                        color = attentionBadgeColor,
+                        contentDescription = stringResource(R.string.cd_attention_badge),
+                        badgeModifier = if (attentionBadgeTestTag != null) {
+                            Modifier.testTag(attentionBadgeTestTag)
+                        } else {
+                            Modifier
+                        },
                     )
                     if (badgeText != null) {
                         Surface(

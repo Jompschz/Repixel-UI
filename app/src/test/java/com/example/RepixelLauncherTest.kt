@@ -39,6 +39,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
@@ -77,12 +78,15 @@ import com.example.model.SearchSpherePosition
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.resolveDrawerContainerColor
+import com.example.ui.LauncherViewModel
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.theme.RepixelTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -1784,11 +1788,13 @@ class RepixelLauncherTest {
         var useDarkTheme by mutableStateOf(false)
         var capturedDrawerColor by mutableStateOf(Color.Unspecified)
         var capturedSurfaceContainer by mutableStateOf(Color.Unspecified)
+        var capturedPrimaryContainer by mutableStateOf(Color.Unspecified)
 
         composeRule.setContent {
             RepixelTheme(darkTheme = useDarkTheme, dynamicColor = false) {
-                capturedDrawerColor = resolveDrawerContainerColor()
+                capturedDrawerColor = resolveDrawerContainerColor(isDarkTheme = useDarkTheme)
                 capturedSurfaceContainer = MaterialTheme.colorScheme.surfaceContainer
+                capturedPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
                 RepixelLauncherRoot(
                     uiState = LauncherUiState(
                         isLoading = false,
@@ -1798,6 +1804,7 @@ class RepixelLauncherTest {
                         launcherMode = LauncherMode.APP_DRAWER,
                         isDrawerOpen = true,
                     ),
+                    isDarkTheme = useDarkTheme,
                     loadIcon = { null },
                     getCachedIcon = { null },
                     onAppClick = { true },
@@ -1820,14 +1827,24 @@ class RepixelLauncherTest {
             }
         }
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
+        val expectedLightDrawer = FrostedGlassTokens.resolveDrawerTintedBaseColor(
+            surfaceContainer = capturedSurfaceContainer,
+            primaryContainer = capturedPrimaryContainer,
+            isDarkTheme = false,
+        ).copy(alpha = 1f)
+        assertEquals(expectedLightDrawer, capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
 
         useDarkTheme = true
         composeRule.waitForIdle()
 
-        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
+        val expectedDarkDrawer = FrostedGlassTokens.resolveDrawerTintedBaseColor(
+            surfaceContainer = capturedSurfaceContainer,
+            primaryContainer = capturedPrimaryContainer,
+            isDarkTheme = true,
+        ).copy(alpha = 1f)
+        assertEquals(expectedDarkDrawer, capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
     }
@@ -3492,26 +3509,38 @@ class RepixelLauncherTest {
 
         val slider = composeRule.onNodeWithTag("icon_bevel_strength_slider").performScrollTo()
         slider.assertIsDisplayed()
-        composeRule.onNodeWithTag("bevel_strength_low_option").assertIsDisplayed()
-        composeRule.onNodeWithTag("bevel_strength_medium_option").assertIsDisplayed()
-        composeRule.onNodeWithTag("bevel_strength_high_option").assertDoesNotExist()
-        composeRule.onNodeWithText("Soft").assertIsDisplayed()
-        composeRule.onNodeWithText("Hard").assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_low_option") and hasText("Soft"))
+            .assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_medium_option") and hasText("Medium"))
+            .assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_high_option") and hasText("High"))
+            .assertIsDisplayed()
 
-        // Default is Low (Soft / Suave) -> move to Step 1 (Hard / Duro) -> Step 0 (Soft / Suave)
+        // Thickness increases strictly across Soft -> Medium -> High
+        assertTrue(IconBevelStrength.LOW.strokeWidthDp < IconBevelStrength.MEDIUM.strokeWidthDp)
+        assertTrue(IconBevelStrength.MEDIUM.strokeWidthDp < IconBevelStrength.HIGH.strokeWidthDp)
+
+        // Default is Low (Soft / Suave) -> move across Step 1 (Medium / Medio) -> Step 2 (High / Alto) -> Step 0 (Soft / Suave)
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
 
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
+
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
 
-        // Tap Medium then Low option labels
+        // Tap Medium, High, then Low option labels
         composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_high_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
         composeRule.onNodeWithTag("bevel_strength_low_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
@@ -3578,7 +3607,7 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun bakedWallpaperBlur_powersDockAndProgressiveAppDrawerWithSafeFallbackAndSettingsPicker() {
+    fun bakedWallpaperBlur_powersDockAndProgressiveAppDrawerWithSafeFallbackAndSettingsControls() {
         val sampleBmp = Bitmap.createBitmap(32, 64, Bitmap.Config.ARGB_8888).apply {
             eraseColor(AndroidColor.rgb(64, 118, 196))
         }.asImageBitmap()
@@ -3587,9 +3616,6 @@ class RepixelLauncherTest {
         var accessState by mutableStateOf(WallpaperAccessState.SYSTEM_WALLPAPER)
         var isDrawerOpen by mutableStateOf(true)
         var isSettingsOpen by mutableStateOf(false)
-        var hasCustom by mutableStateOf(true)
-        var customOverrideEnabled by mutableStateOf(false)
-        var clearedCustom = false
 
         composeRule.setContent {
             RepixelTheme(darkTheme = true, dynamicColor = false) {
@@ -3604,7 +3630,10 @@ class RepixelLauncherTest {
                         showDockBackground = true,
                         isDrawerOpen = isDrawerOpen,
                         isSettingsOpen = isSettingsOpen,
+                        realBlurEnabled = true,
+                        hasBlurWallpaper = true,
                     ),
+                    hasBlurWallpaperFile = true,
                     loadIcon = { null },
                     getCachedIcon = { null },
                     onAppClick = { true },
@@ -3625,22 +3654,6 @@ class RepixelLauncherTest {
                     onResetDock = {},
                     blurredWallpaper = activeBlurBitmap,
                     wallpaperAccessState = accessState,
-                    hasCustomBlurWallpaper = hasCustom,
-                    customWallpaperOverrideEnabled = customOverrideEnabled,
-                    onToggleCustomWallpaperOverride = { enabled ->
-                        customOverrideEnabled = enabled
-                        accessState = if (enabled && hasCustom) {
-                            WallpaperAccessState.CUSTOM_OVERRIDE
-                        } else {
-                            WallpaperAccessState.PERMISSION_REQUIRED
-                        }
-                    },
-                    onClearCustomBlurWallpaper = {
-                        clearedCustom = true
-                        hasCustom = false
-                        activeBlurBitmap = null
-                        accessState = WallpaperAccessState.PERMISSION_REQUIRED
-                    },
                     isDarkTheme = true,
                 )
             }
@@ -3675,22 +3688,19 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
         composeRule.onNodeWithTag("open_drawer_button").assertIsDisplayed()
 
-        // Open Settings -> Icons & appearance -> Permission banner & opt-in Custom Override switch
+        // Open Settings -> Icons & appearance -> Screenshot blur controls remain, removed options do not exist
         isSettingsOpen = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("wallpaper_blur_fallback_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("real_blur_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("real_blur_refresh_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("wallpaper_blur_permission_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("native_drawer_blur_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("wallpaper_blur_custom_override_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("wallpaper_blur_pick_button").assertDoesNotExist()
-
-        composeRule.onNodeWithTag("wallpaper_blur_custom_override_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("wallpaper_blur_pick_button").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("wallpaper_blur_reset_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assertTrue(clearedCustom)
         composeRule.onNodeWithTag("wallpaper_blur_reset_button").assertDoesNotExist()
     }
 
@@ -4840,8 +4850,11 @@ class RepixelLauncherTest {
                         launcherMode = LauncherMode.APP_DRAWER,
                         homeGridSize = HomeGridSize.GRID_4X6,
                         isDrawerOpen = false,
+                        realBlurEnabled = true,
+                        hasBlurWallpaper = true,
                     ),
                     blurredWallpaper = sampleBmp,
+                    hasBlurWallpaperFile = true,
                     wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -4884,171 +4897,6 @@ class RepixelLauncherTest {
         assertTrue("Expected sliding sheet top (${sheetBounds.top}) to start partway down screen", sheetBounds.top > 100.dp)
         // Dock stays visible behind the rising drawer sheet
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
-    }
-
-    @Test
-    fun nativeCrossWindowBlurHelper_computesRadiusAndResetsToZeroWhenClosedOrUnsupported() {
-        assertEquals(65, NativeCrossWindowBlurHelper.MAX_DRAWER_BLUR_RADIUS_PX)
-        assertEquals(
-            0,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 0f,
-                nativeBlurToggleEnabled = true,
-                crossWindowBlurSupportedBySystem = true,
-            ),
-        )
-        assertEquals(
-            32,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 0.5f,
-                nativeBlurToggleEnabled = true,
-                crossWindowBlurSupportedBySystem = true,
-            ),
-        )
-        assertEquals(
-            65,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 1f,
-                nativeBlurToggleEnabled = true,
-                crossWindowBlurSupportedBySystem = true,
-            ),
-        )
-        assertEquals(
-            0,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 1f,
-                nativeBlurToggleEnabled = false,
-                crossWindowBlurSupportedBySystem = true,
-            ),
-        )
-        assertEquals(
-            0,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 1f,
-                nativeBlurToggleEnabled = true,
-                crossWindowBlurSupportedBySystem = false,
-            ),
-        )
-        assertEquals(
-            0,
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = 1f,
-                nativeBlurToggleEnabled = true,
-                crossWindowBlurSupportedBySystem = true,
-                isDrawerActive = false,
-            ),
-        )
-
-        val lightNativeScrim = FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme = false)
-        val darkNativeScrim = FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme = true)
-        assertTrue(lightNativeScrim in 0.65f..0.75f)
-        assertTrue(darkNativeScrim in 0.65f..0.75f)
-    }
-
-    @Test
-    fun nativeCrossWindowBlur_showsMonetScrimWhenEnabledAndFallsBackWhenSystemBlurDisabled() {
-        var systemBlurEnabled by mutableStateOf(true)
-        val sampleBmp = Bitmap.createBitmap(108, 240, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(AndroidColor.rgb(66, 133, 244))
-        }.asImageBitmap()
-
-        composeRule.setContent {
-            RepixelTheme(darkTheme = true, dynamicColor = false) {
-                RepixelLauncherRoot(
-                    uiState = LauncherUiState(
-                        isLoading = false,
-                        allApps = sampleApps,
-                        filteredApps = sampleApps,
-                        dockSlots = sampleApps.take(4),
-                        launcherMode = LauncherMode.APP_DRAWER,
-                        homeGridSize = HomeGridSize.GRID_4X6,
-                        nativeDrawerBlurEnabled = true,
-                        isDrawerOpen = true,
-                    ),
-                    blurredWallpaper = sampleBmp,
-                    wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
-                    isCrossWindowBlurEnabledOverride = systemBlurEnabled,
-                    loadIcon = { null },
-                    getCachedIcon = { null },
-                    onAppClick = { true },
-                    onAppLongClick = {},
-                    onOpenDrawer = {},
-                    onCloseDrawer = {},
-                    onSearchQueryChanged = {},
-                    onOpenSettings = {},
-                    onCloseSettings = {},
-                    onSelectMode = {},
-                    onSelectGridSize = {},
-                    onSelectIconSize = {},
-                    onToggleShowHomeLabels = {},
-                    onOpenDefaultLauncherSettings = { true },
-                    onToggleDockPin = { true },
-                    onOpenAppInfo = { true },
-                    onDismissAppActions = {},
-                    onResetDock = {},
-                )
-            }
-        }
-        composeRule.waitForIdle()
-
-        // Active cross-window blur: no bitmap backdrop drawn; Monet scrim overlay renders on top
-        composeRule.onNodeWithTag("drawer_native_blur_scrim_overlay").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
-
-        // Battery Saver / system cross-window blur disabled -> graceful dense Monet tint fallback
-        systemBlurEnabled = false
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_native_blur_scrim_overlay").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
-    }
-
-    @Test
-    fun settings_nativeDrawerBlurToggle_persistsViaCallback() {
-        var toggledValue: Boolean? = null
-
-        composeRule.setContent {
-            RepixelTheme(darkTheme = false, dynamicColor = false) {
-                RepixelLauncherRoot(
-                    uiState = LauncherUiState(
-                        isLoading = false,
-                        allApps = sampleApps,
-                        filteredApps = sampleApps,
-                        dockApps = sampleApps.take(4),
-                        launcherMode = LauncherMode.APP_DRAWER,
-                        nativeDrawerBlurEnabled = false,
-                        isSettingsOpen = true,
-                    ),
-                    isCrossWindowBlurEnabledOverride = true,
-                    loadIcon = { null },
-                    getCachedIcon = { null },
-                    onAppClick = { true },
-                    onAppLongClick = {},
-                    onOpenDrawer = {},
-                    onCloseDrawer = {},
-                    onSearchQueryChanged = {},
-                    onOpenSettings = {},
-                    onCloseSettings = {},
-                    onSelectMode = {},
-                    onSelectGridSize = {},
-                    onSelectIconSize = {},
-                    onToggleShowHomeLabels = {},
-                    onToggleNativeDrawerBlur = { toggledValue = it },
-                    onOpenDefaultLauncherSettings = { true },
-                    onToggleDockPin = { true },
-                    onOpenAppInfo = { true },
-                    onDismissAppActions = {},
-                    onResetDock = {},
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("native_drawer_blur_switch").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        assertEquals(true, toggledValue)
     }
 
     @Test
@@ -5520,6 +5368,7 @@ class RepixelLauncherTest {
                         homeGridSize = HomeGridSize.GRID_4X6,
                         isSettingsOpen = isSettingsOpen,
                         realBlurEnabled = realBlurEnabled,
+                        hasBlurWallpaper = hasBlurFile,
                         isCapturingBlurWallpaper = isCapturingBlur,
                     ),
                     blurredWallpaper = activeBlurBitmap,
@@ -5654,5 +5503,658 @@ class RepixelLauncherTest {
 
         cache.blurWallpaperFile().delete()
         tempSourceFile.delete()
+    }
+
+    @Test
+    fun useBlurredSurfaces_controlsSolidVsBlurredDockSearchBarAndAppDrawerWhilePreservingHiddenDockGeometry() {
+        // 1. Verify centralized derived condition in LauncherUiState across all truth-table combinations
+        assertFalse(LauncherUiState(realBlurEnabled = false, hasBlurWallpaper = false).useBlurredSurfaces)
+        assertFalse(LauncherUiState(realBlurEnabled = true, hasBlurWallpaper = false).useBlurredSurfaces)
+        assertFalse(LauncherUiState(realBlurEnabled = false, hasBlurWallpaper = true).useBlurredSurfaces)
+        assertTrue(LauncherUiState(realBlurEnabled = true, hasBlurWallpaper = true).useBlurredSurfaces)
+
+        // 2. Verify token helper outputs: solid alpha = 1f when false, translucent 0.84f/0.78f (home) & 0.72f/0.78f (drawer) when true
+        assertEquals(1f, FrostedGlassTokens.resolveHomeSurfaceContainerAlpha(useBlurredSurfaces = false, isDarkTheme = false), 0.0001f)
+        assertEquals(1f, FrostedGlassTokens.resolveHomeSurfaceContainerAlpha(useBlurredSurfaces = false, isDarkTheme = true), 0.0001f)
+        assertEquals(0.84f, FrostedGlassTokens.resolveHomeSurfaceContainerAlpha(useBlurredSurfaces = true, isDarkTheme = false), 0.0001f)
+        assertEquals(0.78f, FrostedGlassTokens.resolveHomeSurfaceContainerAlpha(useBlurredSurfaces = true, isDarkTheme = true), 0.0001f)
+        assertEquals(1f, FrostedGlassTokens.resolveDrawerSurfaceAlpha(useBlurredSurfaces = false, isDarkTheme = false), 0.0001f)
+        assertEquals(1f, FrostedGlassTokens.resolveDrawerSurfaceAlpha(useBlurredSurfaces = false, isDarkTheme = true), 0.0001f)
+        assertEquals(0.72f, FrostedGlassTokens.resolveDrawerSurfaceAlpha(useBlurredSurfaces = true, isDarkTheme = false), 0.0001f)
+        assertEquals(0.78f, FrostedGlassTokens.resolveDrawerSurfaceAlpha(useBlurredSurfaces = true, isDarkTheme = true), 0.0001f)
+
+        val sampleBmp = Bitmap.createBitmap(108, 240, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(88, 120, 195))
+        }.asImageBitmap()
+
+        var blurEnabled by mutableStateOf(false)
+        var hasBlurWallpaper by mutableStateOf(true)
+        var showDockBackground by mutableStateOf(true)
+        var isDrawerOpen by mutableStateOf(true)
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showDockBackground = showDockBackground,
+                        isDrawerOpen = isDrawerOpen,
+                        realBlurEnabled = blurEnabled,
+                        hasBlurWallpaper = hasBlurWallpaper,
+                    ),
+                    blurredWallpaper = sampleBmp,
+                    hasBlurWallpaperFile = hasBlurWallpaper,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // blurEnabled = false even when bitmap is present -> solid drawer (no blur canvas)
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+
+        // blurEnabled = true but hasBlurWallpaper = false -> still solid drawer (no blur canvas)
+        blurEnabled = true
+        hasBlurWallpaper = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+
+        // Both true -> blurred wallpaper + tint overlay enabled
+        hasBlurWallpaper = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
+
+        // Close drawer -> verify dock geometry stays identical when toggling showDockBackground under both states
+        isDrawerOpen = false
+        composeRule.waitForIdle()
+        val blurredDockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        val blurredSearchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+
+        showDockBackground = false
+        composeRule.waitForIdle()
+        val hiddenDockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        assertEquals(blurredDockBounds.left.value, hiddenDockBounds.left.value, 0.01f)
+        assertEquals(blurredDockBounds.top.value, hiddenDockBounds.top.value, 0.01f)
+        assertEquals(blurredDockBounds.right.value, hiddenDockBounds.right.value, 0.01f)
+        assertEquals(blurredDockBounds.bottom.value, hiddenDockBounds.bottom.value, 0.01f)
+
+        blurEnabled = false
+        showDockBackground = true
+        composeRule.waitForIdle()
+        val solidDockBounds = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        val solidSearchBounds = composeRule.onNodeWithTag("unified_search_bar").getBoundsInRoot()
+        assertEquals(
+            blurredDockBounds.bottom.value - blurredDockBounds.top.value,
+            solidDockBounds.bottom.value - solidDockBounds.top.value,
+            0.01f,
+        )
+        assertEquals(
+            blurredSearchBounds.bottom.value - blurredSearchBounds.top.value,
+            solidSearchBounds.bottom.value - solidSearchBounds.top.value,
+            0.01f,
+        )
+    }
+
+    @Test
+    fun blurOutdatedPrompt_dataStoreColorSignatureCaptureFailureAndViewModelActions() {
+        val colorsA = WallpaperColors(
+            android.graphics.Color.valueOf(AndroidColor.rgb(20, 40, 80)),
+            android.graphics.Color.valueOf(AndroidColor.rgb(40, 80, 120)),
+            null,
+            0,
+        )
+        val colorsB = WallpaperColors(
+            android.graphics.Color.valueOf(AndroidColor.rgb(220, 180, 60)),
+            android.graphics.Color.valueOf(AndroidColor.rgb(180, 120, 40)),
+            null,
+            WallpaperColors.HINT_SUPPORTS_DARK_TEXT,
+        )
+        val sigA = WallpaperBlurCache.computeColorSignature(colorsA)
+        val sigB = WallpaperBlurCache.computeColorSignature(colorsB)
+        assertNotNull(sigA)
+        assertNotNull(sigB)
+        assertNotEquals(sigA, sigB)
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val cache = WallpaperBlurCache(app)
+        cache.blurWallpaperFile().delete()
+
+        val tempSourceFile = File(app.cacheDir, "blur_outdated_vm_src.png")
+        val sampleBmp = Bitmap.createBitmap(80, 160, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(55, 110, 190))
+        }
+        FileOutputStream(tempSourceFile).use { out ->
+            sampleBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+
+        val prefsRepo = LauncherPreferencesRepository(app)
+        val viewModel = LauncherViewModel(app)
+        var currentSig: String? = sigA
+        viewModel.setWallpaperColorSignatureProviderForTest { currentSig }
+
+        runBlocking {
+            // 1. Successful capture clears both flags and persists signature A
+            val captured = viewModel.completeBlurWallpaperCapture(Uri.fromFile(tempSourceFile))
+            assertTrue(captured)
+            assertTrue(prefsRepo.realBlurEnabled.first())
+            assertFalse(prefsRepo.isBlurWallpaperOutdated.first())
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+            assertEquals(sigA, prefsRepo.blurWallpaperColorSignature.first())
+
+            // 2. Signature change A -> B triggers both isBlurWallpaperOutdated and showHomeBlurPrompt
+            currentSig = sigB
+            viewModel.evaluateWallpaperColorSignatureChange()
+            assertTrue(prefsRepo.isBlurWallpaperOutdated.first())
+            assertTrue(prefsRepo.showHomeBlurPrompt.first())
+
+            // 3. Tapping "Posponer" hides Home prompt while keeping isBlurWallpaperOutdated = true
+            prefsRepo.postponeHomeBlurPrompt()
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+            assertTrue(prefsRepo.isBlurWallpaperOutdated.first())
+
+            // Re-evaluating the same postponed signature B must not re-pop the Home prompt
+            viewModel.evaluateWallpaperColorSignatureChange()
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+            assertTrue(prefsRepo.isBlurWallpaperOutdated.first())
+
+            // 4. Tapping "Descartar" (false alarm) saves current signature B and clears isBlurWallpaperOutdated
+            prefsRepo.dismissBlurWallpaperOutdated(validColorSignature = currentSig)
+            assertFalse(prefsRepo.isBlurWallpaperOutdated.first())
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+            assertEquals(sigB, prefsRepo.blurWallpaperColorSignature.first())
+
+            // Evaluating with B again does not trigger outdated because B is now valid
+            viewModel.evaluateWallpaperColorSignatureChange()
+            assertFalse(prefsRepo.isBlurWallpaperOutdated.first())
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+
+            // 5. Failing to save a capture sets isBlurWallpaperOutdated = true
+            val missingUri = Uri.fromFile(File(app.cacheDir, "nonexistent_capture_12345.png"))
+            val failedCapture = viewModel.completeBlurWallpaperCapture(missingUri)
+            assertFalse(failedCapture)
+            assertTrue(prefsRepo.isBlurWallpaperOutdated.first())
+
+            // 6. Completing a valid capture again clears both outdated and home prompt flags
+            val recovered = viewModel.completeBlurWallpaperCapture(Uri.fromFile(tempSourceFile))
+            assertTrue(recovered)
+            assertFalse(prefsRepo.isBlurWallpaperOutdated.first())
+            assertFalse(prefsRepo.showHomeBlurPrompt.first())
+        }
+
+        cache.blurWallpaperFile().delete()
+        tempSourceFile.delete()
+    }
+
+    @Test
+    fun blurOutdatedPrompt_homePostponeAndPersistentSettingsBannerActions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Shadows.shadowOf(context as Application).grantPermissions(
+            WallpaperBlurCache.requiredWallpaperPermission()
+        )
+
+        var realBlurEnabled by mutableStateOf(true)
+        var isBlurWallpaperOutdated by mutableStateOf(true)
+        var showHomeBlurPrompt by mutableStateOf(true)
+        var isSettingsOpen by mutableStateOf(false)
+        var isCapturingBlur by mutableStateOf(false)
+        var dismissCount = 0
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isSettingsOpen = isSettingsOpen,
+                        realBlurEnabled = realBlurEnabled,
+                        hasBlurWallpaper = true,
+                        isCapturingBlurWallpaper = isCapturingBlur,
+                        isBlurWallpaperOutdated = isBlurWallpaperOutdated,
+                        showHomeBlurPrompt = showHomeBlurPrompt,
+                    ),
+                    hasBlurWallpaperFile = true,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { isSettingsOpen = true },
+                    onCloseSettings = { isSettingsOpen = false },
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onToggleRealBlur = { realBlurEnabled = it },
+                    onStartCaptureBlurWallpaper = { isCapturingBlur = true },
+                    onCancelCaptureBlurWallpaper = { isCapturingBlur = false },
+                    onPostponeHomeBlurPrompt = { showHomeBlurPrompt = false },
+                    onDismissBlurWallpaperOutdated = {
+                        dismissCount++
+                        isBlurWallpaperOutdated = false
+                        showHomeBlurPrompt = false
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. On Home, prompt is visible with Postpone and Update actions; Dock/Search remain untouched
+        composeRule.onNodeWithTag("home_blur_outdated_prompt").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_blur_postpone_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_blur_update_button").assertIsDisplayed()
+
+        // 2. Tapping "Posponer" hides the Home prompt while keeping isBlurWallpaperOutdated = true
+        composeRule.onNodeWithTag("home_blur_postpone_button").performClick()
+        composeRule.waitForIdle()
+        assertFalse(showHomeBlurPrompt)
+        assertTrue(isBlurWallpaperOutdated)
+        composeRule.onNodeWithTag("home_blur_outdated_prompt").assertDoesNotExist()
+
+        // 3. Opening Settings shows the persistent Material 3 banner and ExpressiveMorphBadge on Icons & appearance
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_outdated_main_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_outdated_main_update_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_outdated_main_dismiss_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo()
+        composeRule.onNodeWithTag("settings_category_icons_attention_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // 4. Navigating to Icons & appearance also shows the persistent banner and badge next to Desenfoque
+        composeRule.onNodeWithTag("settings_category_icons").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("real_blur_row").performScrollTo()
+        composeRule.onNodeWithTag("real_blur_attention_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_outdated_settings_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_outdated_settings_update_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("blur_outdated_settings_dismiss_button").performScrollTo().assertIsDisplayed()
+
+        // 5. Tapping "Actualizar" opens the empty "Capturar fondo" screen
+        composeRule.onNodeWithTag("blur_outdated_settings_update_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(isCapturingBlur)
+        composeRule.onNodeWithTag("capture_wallpaper_screen").assertIsDisplayed()
+
+        // Canceling capture returns to Settings with persistent banner and badge still visible
+        isCapturingBlur = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_outdated_settings_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("real_blur_row").performScrollTo()
+        composeRule.onNodeWithTag("real_blur_attention_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        // 6. Tapping "Descartar" clears isBlurWallpaperOutdated and hides the banner and badge
+        composeRule.onNodeWithTag("blur_outdated_settings_dismiss_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, dismissCount)
+        assertFalse(isBlurWallpaperOutdated)
+        composeRule.onNodeWithTag("blur_outdated_settings_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("real_blur_attention_badge", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun expressiveMorphBadge_rendersDefaultTertiaryAndCustomErrorColorWithAnimatedVisibility() {
+        var visible by mutableStateOf(true)
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                com.example.ui.components.AnimatedExpressiveMorphBadge(
+                    visible = visible,
+                    size = 12.dp,
+                    contentDescription = "Attention",
+                    badgeModifier = androidx.compose.ui.Modifier.testTag("test_morph_badge_default"),
+                )
+                com.example.ui.components.ExpressiveMorphBadge(
+                    size = 14.dp,
+                    color = MaterialTheme.colorScheme.error,
+                    contentDescription = "Critical",
+                    modifier = androidx.compose.ui.Modifier.testTag("test_morph_badge_error"),
+                )
+            }
+        }
+        composeRule.mainClock.autoAdvance = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("test_morph_badge_default").assertIsDisplayed()
+        composeRule.onNodeWithTag("test_morph_badge_error").assertIsDisplayed()
+
+        // Step through infinite morph cycle (~2000ms) cleanly without draw/path errors
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.waitForIdle()
+
+        visible = false
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(300L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("test_morph_badge_default").assertDoesNotExist()
+        composeRule.onNodeWithTag("test_morph_badge_error").assertIsDisplayed()
+        composeRule.mainClock.autoAdvance = true
+    }
+
+    @Test
+    fun appDrawerMonetColors_blendPrimaryContainerAndUseContrastingSearchBar() {
+        val surfaceContainer = Color(0xFFE9E6DF)
+        val primaryContainer = Color(0xFFD3E3FD)
+        val lightBlended = FrostedGlassTokens.resolveDrawerTintedBaseColor(
+            surfaceContainer = surfaceContainer,
+            primaryContainer = primaryContainer,
+            isDarkTheme = false,
+        )
+        assertTrue(lightBlended != surfaceContainer)
+        assertTrue(lightBlended != primaryContainer)
+        assertEquals(1f, lightBlended.alpha, 0.001f)
+
+        val lowest = Color(0xFFFFFFFF)
+        val low = Color(0xFF18181C)
+        assertEquals(
+            lowest,
+            FrostedGlassTokens.resolveDrawerSearchBarColor(
+                surfaceContainerLowest = lowest,
+                surfaceContainerLow = low,
+                isDarkTheme = false,
+            ),
+        )
+        assertEquals(
+            low,
+            FrostedGlassTokens.resolveDrawerSearchBarColor(
+                surfaceContainerLowest = lowest,
+                surfaceContainerLow = low,
+                isDarkTheme = true,
+            ),
+        )
+    }
+
+    @Test
+    fun globalBlurredWallpaperRule_homeOnlyMandatoryAndDrawerModeOptIn() {
+        // Pure rule truth table
+        assertFalse(
+            FrostedGlassTokens.shouldBlurGlobalWallpaper(
+                hasWallpaperScreenshot = false,
+                isHomeOnlyMode = true,
+                blurGlobalWallpaperInDrawerMode = true,
+            ),
+        )
+        assertTrue(
+            FrostedGlassTokens.shouldBlurGlobalWallpaper(
+                hasWallpaperScreenshot = true,
+                isHomeOnlyMode = true,
+                blurGlobalWallpaperInDrawerMode = false,
+            ),
+        )
+        assertFalse(
+            FrostedGlassTokens.shouldBlurGlobalWallpaper(
+                hasWallpaperScreenshot = true,
+                isHomeOnlyMode = false,
+                blurGlobalWallpaperInDrawerMode = false,
+            ),
+        )
+        assertTrue(
+            FrostedGlassTokens.shouldBlurGlobalWallpaper(
+                hasWallpaperScreenshot = true,
+                isHomeOnlyMode = false,
+                blurGlobalWallpaperInDrawerMode = true,
+            ),
+        )
+
+        val fakeWallpaper = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(66, 133, 244))
+        }.asImageBitmap()
+
+        var launcherMode by mutableStateOf(LauncherMode.HOME_ONLY)
+        var isDrawerOpen by mutableStateOf(false)
+        var isSettingsOpen by mutableStateOf(false)
+        var isCapturing by mutableStateOf(false)
+        var hasScreenshot by mutableStateOf(true)
+        var blurGlobalInDrawer by mutableStateOf(false)
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = launcherMode,
+                        isDrawerOpen = isDrawerOpen,
+                        isSettingsOpen = isSettingsOpen,
+                        isCapturingBlurWallpaper = isCapturing,
+                        realBlurEnabled = true,
+                        hasBlurWallpaper = hasScreenshot,
+                    ),
+                    blurredWallpaper = if (hasScreenshot) fakeWallpaper else null,
+                    hasBlurWallpaperFile = hasScreenshot,
+                    blurGlobalWallpaperInDrawerMode = blurGlobalInDrawer,
+                    onToggleBlurGlobalWallpaperInDrawerMode = { blurGlobalInDrawer = it },
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { isSettingsOpen = true },
+                    onCloseSettings = { isSettingsOpen = false },
+                    onSelectMode = { launcherMode = it },
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. HOME_ONLY with screenshot -> mandatory global root blur
+        composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
+
+        // Capture screen hides global root blur so screenshot stays 100% transparent
+        isCapturing = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertDoesNotExist()
+        isCapturing = false
+        composeRule.waitForIdle()
+
+        // HOME_ONLY Settings -> no global drawer blur toggle shown
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_global_drawer_mode_switch").assertDoesNotExist()
+
+        // 2. APP_DRAWER default (blurGlobalInDrawer = false) -> switch visible & unchecked, Home stays sharp
+        launcherMode = LauncherMode.APP_DRAWER
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_global_drawer_mode_switch").performScrollTo().assertIsDisplayed()
+        isSettingsOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertDoesNotExist()
+
+        // Opening drawer when global blur is OFF renders drawer's own blurred wallpaper layer
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+
+        // 3. Enabling global blur in APP_DRAWER mode via Settings switch blurs root behind both Home & Drawer without double canvas
+        isDrawerOpen = false
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_global_drawer_mode_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(blurGlobalInDrawer)
+
+        isSettingsOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
+
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+
+        // 4. Without saved screenshot -> global switch hidden in Settings
+        isDrawerOpen = false
+        hasScreenshot = false
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("blur_global_drawer_mode_switch").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeGridAndDockIcons_alignHorizontallyAndMatchExactSizeWhenDockBackgroundEnabled() {
+        val gridRowApps = (0 until 4).map { col ->
+            AppInfo(
+                label = "GridApp $col",
+                packageName = "com.example.gridapp$col",
+                activityName = "com.example.gridapp$col.MainActivity",
+            )
+        }
+        val rowItems = gridRowApps.mapIndexed { col, app ->
+            ResolvedHomeItem(
+                app = app,
+                placement = HomeItemPlacement(
+                    packageName = app.packageName,
+                    componentKey = app.componentKey,
+                    page = 0,
+                    column = col,
+                    row = 0,
+                ),
+            )
+        }
+        val dockApps = sampleApps.take(4)
+        val combinedApps = dockApps + gridRowApps
+
+        var modeState by mutableStateOf(LauncherMode.APP_DRAWER)
+        var iconSizeState by mutableStateOf(AppIconSizeOption.SMALL)
+        var gridSizeState by mutableStateOf(HomeGridSize.GRID_4X6)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = combinedApps,
+                        filteredApps = combinedApps,
+                        dockSlots = dockApps,
+                        homeItems = rowItems,
+                        homeOnlyItems = rowItems,
+                        launcherMode = modeState,
+                        homeGridSize = gridSizeState,
+                        appIconSizeOption = iconSizeState,
+                        showHomeAppLabels = true,
+                        showDockBackground = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        for (mode in listOf(LauncherMode.APP_DRAWER, LauncherMode.HOME_ONLY)) {
+            modeState = mode
+            for (gridSize in listOf(HomeGridSize.GRID_4X6, HomeGridSize.GRID_4X7)) {
+                gridSizeState = gridSize
+                for (option in listOf(AppIconSizeOption.SMALL, AppIconSizeOption.MEDIUM, AppIconSizeOption.LARGE)) {
+                    iconSizeState = option
+                    composeRule.waitForIdle()
+
+                    for (col in 0 until 4) {
+                        val gridIconBounds = composeRule
+                            .onNodeWithTag("grid_icon_${rowItems[col].app.packageName}", useUnmergedTree = true)
+                            .getBoundsInRoot()
+                        val dockIconBounds = composeRule
+                            .onNodeWithTag("dock_icon_${dockApps[col].packageName}", useUnmergedTree = true)
+                            .getBoundsInRoot()
+
+                        val gridCenterX = (gridIconBounds.left.value + gridIconBounds.right.value) / 2f
+                        val dockCenterX = (dockIconBounds.left.value + dockIconBounds.right.value) / 2f
+                        assertEquals(
+                            "Column $col horizontal center mismatch for $mode/$gridSize/$option",
+                            dockCenterX,
+                            gridCenterX,
+                            0.5f,
+                        )
+                        assertEquals(
+                            "Column $col icon width mismatch for $mode/$gridSize/$option",
+                            dockIconBounds.width.value,
+                            gridIconBounds.width.value,
+                            0.5f,
+                        )
+                        assertEquals(
+                            "Column $col icon height mismatch for $mode/$gridSize/$option",
+                            dockIconBounds.bottom.value - dockIconBounds.top.value,
+                            gridIconBounds.bottom.value - gridIconBounds.top.value,
+                            0.5f,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

@@ -53,9 +53,34 @@ enum class AppIconSizeOption(val sizeDp: Int) {
     LARGE(68),
 }
 
-enum class IconBevelStrength {
-    LOW,
-    MEDIUM,
+enum class IconBevelStrength(val strokeWidthDp: Float) {
+    LOW(0.95f),
+    MEDIUM(1.75f),
+    HIGH(2.65f),
+}
+
+enum class IconShape(val visualScale: Float) {
+    CIRCLE(visualScale = 1.00f),
+    SQUIRCLE(visualScale = 0.99f),
+    COOKIE_6_SIDED(visualScale = 1.09f),
+    COOKIE_4_SIDED(visualScale = 1.05f),
+    ROUNDED_HEXAGON(visualScale = 1.04f),
+    TEARDROP(visualScale = 1.02f),
+    ;
+
+    companion object {
+        /**
+         * Safely resolves a persisted [IconShape] name, migrating legacy shape identifiers
+         * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `CLOVER_4_LEAF` -> [COOKIE_4_SIDED]) and falling
+         * back to [CIRCLE] for unknown values instead of throwing.
+         */
+        fun fromPersistedName(rawName: String?): IconShape = when (rawName) {
+            "PILL_ARCH" -> ROUNDED_HEXAGON
+            "CLOVER_4_LEAF" -> COOKIE_4_SIDED
+            null -> CIRCLE
+            else -> entries.firstOrNull { it.name == rawName } ?: CIRCLE
+        }
+    }
 }
 
 enum class IconType {
@@ -173,6 +198,7 @@ data class LauncherUiState(
     val showHomeAppLabels: Boolean = true,
     val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = false,
+    val themedIconsEnabled: Boolean = false,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = true,
@@ -191,7 +217,15 @@ data class LauncherUiState(
     val explicitEmptyPages: Set<Int> = emptySet(),
     val invocationHaloEnabled: Boolean = false,
     val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
-    val nativeDrawerBlurEnabled: Boolean = false,
     val realBlurEnabled: Boolean = false,
+    val hasBlurWallpaper: Boolean = false,
     val isCapturingBlurWallpaper: Boolean = false,
-)
+    val isBlurWallpaperOutdated: Boolean = false,
+    val showHomeBlurPrompt: Boolean = false,
+) {
+    val blurEnabled: Boolean
+        get() = realBlurEnabled
+
+    val useBlurredSurfaces: Boolean
+        get() = realBlurEnabled && hasBlurWallpaper
+}

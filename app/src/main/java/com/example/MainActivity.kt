@@ -20,10 +20,12 @@ import android.view.WindowManager
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -42,24 +44,35 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -95,6 +108,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -106,6 +120,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.LauncherLayoutEngine
 import com.example.data.WallpaperAccessState
+import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
@@ -118,6 +133,7 @@ import com.example.model.HomeItemPlacement
 import com.example.model.HomeLandingOverlayState
 import com.example.model.HomeNavigationState
 import com.example.model.IconBevelStrength
+import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -129,18 +145,25 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.FrostedGlassTokens
+import com.example.ui.components.GlobalBlurredWallpaperBackdrop
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
+import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.LocalBlurredWallpaper
+import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalEnhancedIconsEnabled
+import com.example.ui.components.LocalGlobalIconShape
+import com.example.ui.components.LocalGlobalWallpaperBlurActive
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.LocalRootLayoutSize
-import com.example.ui.components.NativeDrawerBlurScrimOverlay
+import com.example.ui.components.LocalThemedIconsEnabled
+import com.example.ui.components.LocalUseBlurredSurfaces
 import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
@@ -180,6 +203,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val wallpaperBlurState by viewModel.wallpaperBlurState.collectAsStateWithLifecycle()
+            val blurGlobalWallpaperInDrawerMode by viewModel.blurGlobalWallpaperInDrawerMode.collectAsStateWithLifecycle()
+            val globalIconShape by viewModel.globalIconShape.collectAsStateWithLifecycle()
+            val customIconShapes by viewModel.customIconShapes.collectAsStateWithLifecycle()
             val darkTheme = when (uiState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -230,23 +256,26 @@ class MainActivity : ComponentActivity() {
                     onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
+                    onToggleThemedIcons = viewModel::setThemedIconsEnabled,
                     onSelectBevelStrength = viewModel::setIconBevelStrength,
                     onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
                     blurredWallpaper = wallpaperBlurState.bitmap,
                     wallpaperAccessState = wallpaperBlurState.accessState,
-                    hasCustomBlurWallpaper = wallpaperBlurState.hasCustomImage,
-                    customWallpaperOverrideEnabled = wallpaperBlurState.customOverrideEnabled,
                     hasBlurWallpaperFile = wallpaperBlurState.hasBlurWallpaper,
                     onWallpaperPermissionGranted = viewModel::onWallpaperPermissionGranted,
-                    onToggleCustomWallpaperOverride = viewModel::setCustomWallpaperBlurOverride,
-                    onPickCustomBlurWallpaper = viewModel::setCustomBlurWallpaper,
-                    onClearCustomBlurWallpaper = viewModel::clearCustomBlurWallpaper,
-                    onToggleNativeDrawerBlur = viewModel::setNativeDrawerBlurEnabled,
                     onToggleRealBlur = viewModel::setRealBlurEnabled,
                     onStartCaptureBlurWallpaper = viewModel::startBlurWallpaperCapture,
                     onBlurPermissionDenied = viewModel::onBlurPermissionDenied,
                     onCompleteCaptureBlurWallpaper = viewModel::completeBlurWallpaperCapture,
                     onCancelCaptureBlurWallpaper = viewModel::cancelBlurWallpaperCapture,
+                    onPostponeHomeBlurPrompt = viewModel::postponeHomeBlurPrompt,
+                    onDismissBlurWallpaperOutdated = viewModel::dismissBlurWallpaperOutdated,
+                    blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+                    onToggleBlurGlobalWallpaperInDrawerMode = viewModel::setBlurGlobalWallpaperInDrawerMode,
+                    globalIconShape = globalIconShape,
+                    customIconShapes = customIconShapes,
+                    onSelectCustomIconShape = viewModel::setCustomIconShape,
+                    onResetCustomIconShape = viewModel::resetCustomIconShape,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -280,44 +309,6 @@ class MainActivity : ComponentActivity() {
         viewModel.refreshWallpaperBlur()
     }
 
-    override fun onDestroy() {
-        NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(this, 0)
-        super.onDestroy()
-    }
-}
-
-internal object NativeCrossWindowBlurHelper {
-    const val MAX_DRAWER_BLUR_RADIUS_PX = 65
-
-    fun isSupportedPlatform(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-
-    fun isCrossWindowBlurEnabled(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-        val wm = context.getSystemService(WindowManager::class.java) ?: return false
-        return runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-    }
-
-    fun computeBlurRadiusPx(
-        drawerProgress: Float,
-        nativeBlurToggleEnabled: Boolean,
-        crossWindowBlurSupportedBySystem: Boolean,
-        isDrawerActive: Boolean = true,
-        maxBlurPx: Int = MAX_DRAWER_BLUR_RADIUS_PX,
-    ): Int {
-        if (!nativeBlurToggleEnabled || !crossWindowBlurSupportedBySystem || !isDrawerActive) {
-            return 0
-        }
-        val clamped = drawerProgress.coerceIn(0f, 1f)
-        if (clamped <= 0.001f) return 0
-        return (clamped * maxBlurPx).toInt().coerceIn(0, maxBlurPx)
-    }
-
-    fun applyWindowBackgroundBlurRadius(activity: Activity?, radiusPx: Int) {
-        if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        runCatching {
-            activity.window.setBackgroundBlurRadius(radiusPx.coerceAtLeast(0))
-        }
-    }
 }
 
 internal object StatusBarAppearanceHelper {
@@ -405,24 +396,26 @@ fun RepixelLauncherRoot(
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    onToggleThemedIcons: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     blurredWallpaper: ImageBitmap? = null,
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
-    hasCustomBlurWallpaper: Boolean = false,
-    customWallpaperOverrideEnabled: Boolean = false,
     hasBlurWallpaperFile: Boolean = false,
     onWallpaperPermissionGranted: () -> Unit = {},
-    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
-    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
-    onClearCustomBlurWallpaper: () -> Unit = {},
-    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
     onToggleRealBlur: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onCompleteCaptureBlurWallpaper: suspend (Uri) -> Boolean = { false },
     onCancelCaptureBlurWallpaper: () -> Unit = {},
-    isCrossWindowBlurEnabledOverride: Boolean? = null,
+    onPostponeHomeBlurPrompt: () -> Unit = {},
+    onDismissBlurWallpaperOutdated: () -> Unit = {},
+    blurGlobalWallpaperInDrawerMode: Boolean = false,
+    onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
+    globalIconShape: IconShape = IconShape.CIRCLE,
+    customIconShapes: Map<String, IconShape> = emptyMap(),
+    onSelectCustomIconShape: (String, IconShape) -> Unit = { _, _ -> },
+    onResetCustomIconShape: (String) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
@@ -472,6 +465,7 @@ fun RepixelLauncherRoot(
     var dropImpactEvent by remember { mutableStateOf<HomeDropImpactEvent?>(null) }
     var dropImpactNonce by remember { mutableLongStateOf(0L) }
     var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
+    var shapePickerApp by remember { mutableStateOf<AppInfo?>(null) }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rootLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     var removeZoneBounds by remember { mutableStateOf<Rect?>(null) }
@@ -517,79 +511,6 @@ fun RepixelLauncherRoot(
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
     val hostActivity = remember(context) { context.findActivity() }
-    var systemCrossWindowBlurEnabled by remember(context, isCrossWindowBlurEnabledOverride) {
-        mutableStateOf(
-            isCrossWindowBlurEnabledOverride
-                ?: NativeCrossWindowBlurHelper.isCrossWindowBlurEnabled(context)
-        )
-    }
-    if (isCrossWindowBlurEnabledOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        DisposableEffect(context) {
-            val wm = context.getSystemService(WindowManager::class.java)
-            if (wm == null) {
-                onDispose {}
-            } else {
-                systemCrossWindowBlurEnabled =
-                    runCatching { wm.isCrossWindowBlurEnabled }.getOrDefault(false)
-                val listener = java.util.function.Consumer<Boolean> { enabled ->
-                    systemCrossWindowBlurEnabled = enabled
-                }
-                runCatching { wm.addCrossWindowBlurEnabledListener(listener) }
-                onDispose {
-                    runCatching { wm.removeCrossWindowBlurEnabledListener(listener) }
-                }
-            }
-        }
-    } else {
-        LaunchedEffect(isCrossWindowBlurEnabledOverride) {
-            if (isCrossWindowBlurEnabledOverride != null) {
-                systemCrossWindowBlurEnabled = isCrossWindowBlurEnabledOverride
-            }
-        }
-    }
-
-    DisposableEffect(
-        hostActivity,
-        uiState.nativeDrawerBlurEnabled,
-        systemCrossWindowBlurEnabled,
-        uiState.isSettingsOpen,
-        uiState.launcherMode,
-    ) {
-        onDispose {
-            NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(hostActivity, 0)
-        }
-    }
-
-    LaunchedEffect(
-        hostActivity,
-        drawerProgress,
-        uiState.nativeDrawerBlurEnabled,
-        systemCrossWindowBlurEnabled,
-        uiState.isSettingsOpen,
-        uiState.isCapturingBlurWallpaper,
-        uiState.launcherMode,
-    ) {
-        val isDrawerContextActive = !uiState.isSettingsOpen &&
-            !uiState.isCapturingBlurWallpaper &&
-            uiState.launcherMode == LauncherMode.APP_DRAWER
-        var lastAppliedRadius = -1
-        snapshotFlow {
-            NativeCrossWindowBlurHelper.computeBlurRadiusPx(
-                drawerProgress = drawerProgress.value,
-                nativeBlurToggleEnabled = uiState.nativeDrawerBlurEnabled,
-                crossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
-                isDrawerActive = isDrawerContextActive,
-            )
-        }
-            .distinctUntilChanged()
-            .collect { radiusPx ->
-                if (radiusPx != lastAppliedRadius) {
-                    lastAppliedRadius = radiusPx
-                    NativeCrossWindowBlurHelper.applyWindowBackgroundBlurRadius(hostActivity, radiusPx)
-                }
-            }
-    }
-
     val lifecycleOwner = LocalLifecycleOwner.current
     var wallpaperSupportsDarkText by remember(context, wallpaperSupportsDarkTextOverride) {
         mutableStateOf(
@@ -1106,12 +1027,27 @@ fun RepixelLauncherRoot(
         }
     }
 
+    val hasSavedBlurWallpaper = uiState.hasBlurWallpaper || hasBlurWallpaperFile
+    val useBlurredSurfaces = uiState.blurEnabled && hasSavedBlurWallpaper && blurredWallpaper != null
+    val effectiveBlurredWallpaper = if (useBlurredSurfaces) blurredWallpaper else null
+    val isHomeOnlyMode = uiState.launcherMode == LauncherMode.HOME_ONLY
+    val shouldBlurGlobalWallpaper = FrostedGlassTokens.shouldBlurGlobalWallpaper(
+        hasWallpaperScreenshot = useBlurredSurfaces,
+        isHomeOnlyMode = isHomeOnlyMode,
+        blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+    )
+
     CompositionLocalProvider(
         LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled,
+        LocalThemedIconsEnabled provides uiState.themedIconsEnabled,
         LocalIconBevelDarkTheme provides isDarkTheme,
         LocalIconBevelStrength provides uiState.iconBevelStrength,
         LocalIconBevelSoftGlowEnabled provides uiState.iconBevelSoftGlowEnabled,
-        LocalBlurredWallpaper provides blurredWallpaper,
+        LocalGlobalIconShape provides globalIconShape,
+        LocalCustomIconShapes provides customIconShapes,
+        LocalBlurredWallpaper provides effectiveBlurredWallpaper,
+        LocalUseBlurredSurfaces provides useBlurredSurfaces,
+        LocalGlobalWallpaperBlurActive provides shouldBlurGlobalWallpaper,
         LocalRootLayoutSize provides rootLayoutSize,
     ) {
     Surface(
@@ -1188,6 +1124,12 @@ fun RepixelLauncherRoot(
             uiState.isSettingsOpen -> 1
             else -> 0
         }
+        if (!uiState.isCapturingBlurWallpaper) {
+            GlobalBlurredWallpaperBackdrop(
+                blurredWallpaper = effectiveBlurredWallpaper,
+                shouldBlurGlobalWallpaper = shouldBlurGlobalWallpaper,
+            )
+        }
         AnimatedContent(
             targetState = activeRootLayer,
             transitionSpec = {
@@ -1248,25 +1190,23 @@ fun RepixelLauncherRoot(
                         onSelectInvocationHaloStyle = onSelectInvocationHaloStyle,
                         enhancedIconsEnabled = uiState.enhancedIconsEnabled,
                         onToggleEnhancedIcons = onToggleEnhancedIcons,
+                        themedIconsEnabled = uiState.themedIconsEnabled,
+                        onToggleThemedIcons = onToggleThemedIcons,
                         iconBevelStrength = uiState.iconBevelStrength,
                         onSelectBevelStrength = onSelectBevelStrength,
                         iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
                         onToggleBevelSoftGlow = onToggleBevelSoftGlow,
                         wallpaperAccessState = wallpaperAccessState,
-                        hasCustomBlurWallpaper = hasCustomBlurWallpaper,
-                        customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
-                        nativeDrawerBlurEnabled = uiState.nativeDrawerBlurEnabled,
-                        isCrossWindowBlurSupportedBySystem = systemCrossWindowBlurEnabled,
                         onWallpaperPermissionGranted = onWallpaperPermissionGranted,
-                        onToggleCustomWallpaperOverride = onToggleCustomWallpaperOverride,
-                        onPickCustomBlurWallpaper = onPickCustomBlurWallpaper,
-                        onClearCustomBlurWallpaper = onClearCustomBlurWallpaper,
-                        onToggleNativeDrawerBlur = onToggleNativeDrawerBlur,
                         realBlurEnabled = uiState.realBlurEnabled,
-                        hasBlurWallpaperFile = hasBlurWallpaperFile,
+                        hasBlurWallpaperFile = hasSavedBlurWallpaper,
+                        isBlurWallpaperOutdated = uiState.isBlurWallpaperOutdated,
                         onToggleRealBlur = onToggleRealBlur,
                         onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
                         onBlurPermissionDenied = onBlurPermissionDenied,
+                        onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
+                        blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+                        onToggleBlurGlobalWallpaperInDrawerMode = onToggleBlurGlobalWallpaperInDrawerMode,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -1550,16 +1490,6 @@ fun RepixelLauncherRoot(
             (uiState.isDrawerOpen || isDrawerProgressVisible)
 
         if (showDrawerOverlay) {
-            if (uiState.nativeDrawerBlurEnabled) {
-                NativeDrawerBlurScrimOverlay(
-                    isCrossWindowBlurActive = NativeCrossWindowBlurHelper.isSupportedPlatform() &&
-                        systemCrossWindowBlurEnabled,
-                    drawerProgress = { drawerProgress.value },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("drawer_wallpaper_scrim"),
-                )
-            }
             AppDrawerOverlay(
                 apps = uiState.filteredApps,
                 gridSize = uiState.homeGridSize,
@@ -1568,7 +1498,6 @@ fun RepixelLauncherRoot(
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
                 showAppLabels = uiState.showDrawerAppLabels,
-                useNativeCrossWindowBlur = uiState.nativeDrawerBlurEnabled,
                 drawerProgress = drawerProgress,
                 containerHeightPx = rootHeightPx,
                 loadIcon = loadIcon,
@@ -1866,6 +1795,7 @@ fun RepixelLauncherRoot(
             HomeIconContextMenu(
                 menuState = activeContextMenu,
                 onAppInfo = { app -> onOpenAppInfo(app) },
+                onEditShape = { app -> shapePickerApp = app },
                 onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
                 onUninstall = { app -> onUninstallApp(app) },
                 onDismiss = { homeContextMenuState = null },
@@ -1978,8 +1908,32 @@ fun RepixelLauncherRoot(
                         }
                     }
                 },
+                onEditShape = {
+                    onDismissAppActions()
+                    shapePickerApp = selectedApp
+                },
                 onOpenAppInfo = { onOpenAppInfo(selectedApp) },
                 onDismiss = onDismissAppActions,
+            )
+        }
+
+        val activeShapePickerApp = shapePickerApp
+        if (activeShapePickerApp != null && !uiState.isCapturingBlurWallpaper && !uiState.isSettingsOpen) {
+            val existingOverride = customIconShapes[activeShapePickerApp.componentKey]
+            IconShapePickerBottomSheet(
+                app = activeShapePickerApp,
+                currentShape = existingOverride ?: globalIconShape,
+                globalIconShape = globalIconShape,
+                hasCustomOverride = existingOverride != null,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                onSelectShape = { selected ->
+                    onSelectCustomIconShape(activeShapePickerApp.componentKey, selected)
+                },
+                onResetShape = {
+                    onResetCustomIconShape(activeShapePickerApp.componentKey)
+                },
+                onDismiss = { shapePickerApp = null },
             )
         }
 
@@ -1988,6 +1942,60 @@ fun RepixelLauncherRoot(
                 controller = invocationHaloController,
                 style = uiState.invocationHaloStyle,
                 liveOriginBounds = searchPillBounds,
+            )
+        }
+
+        val homeBlurPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+            onResult = { granted ->
+                if (granted) {
+                    onWallpaperPermissionGranted()
+                    onStartCaptureBlurWallpaper()
+                } else {
+                    onBlurPermissionDenied()
+                }
+            },
+        )
+        val showHomeBlurPromptOverlay = !uiState.isSettingsOpen &&
+            !uiState.isCapturingBlurWallpaper &&
+            !uiState.isDrawerOpen &&
+            !isDrawerProgressVisible &&
+            !isOverviewVisible &&
+            localNavState == HomeNavigationState.Home &&
+            !dragState.isDragging &&
+            uiState.selectedAppForMenu == null &&
+            homeContextMenuState == null &&
+            !isHomeOnlySearchOpen &&
+            uiState.realBlurEnabled &&
+            uiState.showHomeBlurPrompt
+
+        AnimatedVisibility(
+            visible = showHomeBlurPromptOverlay,
+            enter = fadeIn(animationSpec = tween(180)) + slideInVertically(
+                animationSpec = tween(220),
+                initialOffsetY = { -it / 2 },
+            ),
+            exit = fadeOut(animationSpec = tween(150)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            HomeBlurOutdatedPromptCard(
+                onPostpone = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    onPostponeHomeBlurPrompt()
+                },
+                onUpdate = {
+                    RepixelHaptics.performSubtleTick(view, haptic)
+                    if (WallpaperBlurCache.hasWallpaperReadPermission(context)) {
+                        onStartCaptureBlurWallpaper()
+                    } else {
+                        homeBlurPermissionLauncher.launch(
+                            WallpaperBlurCache.requiredWallpaperPermission()
+                        )
+                    }
+                },
             )
         }
 
@@ -2007,5 +2015,102 @@ fun RepixelLauncherRoot(
         }
     }
     }
+    }
+}
+
+@Composable
+private fun HomeBlurOutdatedPromptCard(
+    onPostpone: () -> Unit,
+    onUpdate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .testTag("home_blur_outdated_prompt"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wallpaper,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_home_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = stringResource(R.string.blur_outdated_home_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onPostpone,
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_blur_postpone_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_postpone_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+
+                Button(
+                    onClick = onUpdate,
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_blur_update_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.blur_outdated_update_action),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
     }
 }

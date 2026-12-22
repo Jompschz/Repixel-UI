@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
@@ -101,8 +102,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -114,6 +117,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -135,6 +139,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.graphics.shapes.Morph
 import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
@@ -144,10 +149,12 @@ import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
+import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.util.RepixelHaptics
+import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
@@ -175,8 +182,14 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 }
 
 @Composable
-fun resolveDrawerContainerColor(): Color {
-    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f)
+fun resolveDrawerContainerColor(
+    isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
+): Color {
+    return FrostedGlassTokens.resolveDrawerTintedBaseColor(
+        surfaceContainer = MaterialTheme.colorScheme.surfaceContainer,
+        primaryContainer = MaterialTheme.colorScheme.primaryContainer,
+        isDarkTheme = isDarkTheme,
+    ).copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
 }
 
 @Composable
@@ -239,6 +252,34 @@ fun resolveDockIconSize(
     return minOf(requested, gridSafeMax, widthSafeMax)
 }
 
+/**
+ * Returns a uniform 4-side padding for the concentric Dock pill (`top == bottom == left == right`)
+ * that stays proportional to the pill endcaps and never forces 4-column grid cells to overlap.
+ */
+fun resolveConcentricDockPadding(
+    barContainerWidth: Dp,
+    iconSize: Dp,
+): Dp {
+    val maxNonOverlappingPad = ((barContainerWidth - iconSize * 4) / 8f).coerceAtLeast(4.dp)
+    return minOf(DOCK_PILL_UNIFORM_PADDING, maxNonOverlappingPad)
+}
+
+/**
+ * Computes the horizontal spacing between columns in the Home grid so that in 4-column layouts
+ * each column cell has width `iconSize + dockPadding * 2`, placing all 4 grid icon centers at the
+ * exact same X coordinates as the 4 concentric Dock icons inside [barContainerWidth].
+ */
+fun resolveGridColumnSpacingForDock(
+    columns: Int,
+    barContainerWidth: Dp,
+    iconSize: Dp,
+    dockPadding: Dp,
+): Dp {
+    if (columns != 4) return if (columns >= 5) 2.dp else 4.dp
+    val cellWidth = iconSize + dockPadding * 2
+    return ((barContainerWidth - cellWidth * 4) / 3f).coerceAtLeast(0.dp)
+}
+
 fun LayoutCoordinates.relativeBoundsTo(rootCoords: LayoutCoordinates?): Rect {
     return if (rootCoords != null && rootCoords.isAttached && this.isAttached) {
         rootCoords.localBoundingBoxOf(this, clipBounds = false)
@@ -262,10 +303,20 @@ val LocalIconBevelDarkTheme = compositionLocalOf { false }
 val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.LOW }
 val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
 val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
+val LocalUseBlurredSurfaces = compositionLocalOf { false }
+val LocalGlobalWallpaperBlurActive = compositionLocalOf { false }
 val LocalRootLayoutSize = compositionLocalOf { IntSize.Zero }
 
 internal object FrostedGlassTokens {
     val HOME_SURFACE_BLUR_RADIUS = 24.dp
+    val GLOBAL_WALLPAPER_BLUR_RADIUS = 18.dp
+
+    const val SOLID_SURFACE_ALPHA = 1f
+
+    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_LIGHT = 0.52f
+    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_DARK = 0.58f
+    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_LIGHT = 0.28f
+    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_DARK = 0.32f
 
     const val HOME_SURFACE_TINT_ALPHA_LIGHT = 0.84f
     const val HOME_SURFACE_TINT_ALPHA_DARK = 0.78f
@@ -276,12 +327,31 @@ internal object FrostedGlassTokens {
     const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.92f
     const val DRAWER_SEARCH_FALLBACK_ALPHA = 0.94f
 
+    const val DRAWER_PRIMARY_CONTAINER_BLEND_LIGHT = 0.45f
+    const val DRAWER_PRIMARY_CONTAINER_BLEND_DARK = 0.38f
+
     const val DRAWER_SCRIM_ALPHA_LIGHT = 0.72f
     const val DRAWER_SCRIM_ALPHA_DARK = 0.78f
     const val DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT = 0.90f
     const val DRAWER_FALLBACK_SCRIM_ALPHA_DARK = 0.92f
-    const val NATIVE_BLUR_SCRIM_ALPHA_LIGHT = 0.68f
-    const val NATIVE_BLUR_SCRIM_ALPHA_DARK = 0.74f
+
+    fun resolveHomeSurfaceContainerAlpha(
+        useBlurredSurfaces: Boolean,
+        isDarkTheme: Boolean,
+    ): Float = if (useBlurredSurfaces) {
+        homeSurfaceTintAlpha(isDarkTheme)
+    } else {
+        SOLID_SURFACE_ALPHA
+    }
+
+    fun resolveDrawerSurfaceAlpha(
+        useBlurredSurfaces: Boolean,
+        isDarkTheme: Boolean,
+    ): Float = if (useBlurredSurfaces) {
+        drawerScrimAlpha(isDarkTheme)
+    } else {
+        SOLID_SURFACE_ALPHA
+    }
 
     fun homeSurfaceTintAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) HOME_SURFACE_TINT_ALPHA_DARK else HOME_SURFACE_TINT_ALPHA_LIGHT
@@ -298,8 +368,36 @@ internal object FrostedGlassTokens {
     fun drawerFallbackScrimAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) DRAWER_FALLBACK_SCRIM_ALPHA_DARK else DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT
 
-    fun nativeBlurScrimAlpha(isDarkTheme: Boolean): Float =
-        if (isDarkTheme) NATIVE_BLUR_SCRIM_ALPHA_DARK else NATIVE_BLUR_SCRIM_ALPHA_LIGHT
+    fun globalWallpaperSurfaceTintAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_DARK else GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_LIGHT
+
+    fun drawerGlobalBlurOverlayAlpha(isDarkTheme: Boolean): Float =
+        if (isDarkTheme) DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_DARK else DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_LIGHT
+
+    fun shouldBlurGlobalWallpaper(
+        hasWallpaperScreenshot: Boolean,
+        isHomeOnlyMode: Boolean,
+        blurGlobalWallpaperInDrawerMode: Boolean,
+    ): Boolean = hasWallpaperScreenshot && (isHomeOnlyMode || blurGlobalWallpaperInDrawerMode)
+
+    fun resolveDrawerTintedBaseColor(
+        surfaceContainer: Color,
+        primaryContainer: Color,
+        isDarkTheme: Boolean,
+    ): Color {
+        val blendFraction = if (isDarkTheme) {
+            DRAWER_PRIMARY_CONTAINER_BLEND_DARK
+        } else {
+            DRAWER_PRIMARY_CONTAINER_BLEND_LIGHT
+        }
+        return lerp(surfaceContainer, primaryContainer, blendFraction)
+    }
+
+    fun resolveDrawerSearchBarColor(
+        surfaceContainerLowest: Color,
+        surfaceContainerLow: Color,
+        isDarkTheme: Boolean,
+    ): Color = if (isDarkTheme) surfaceContainerLow else surfaceContainerLowest
 
     fun interpolateSearchSurfaceTint(
         homeTintColor: Color,
@@ -409,6 +507,67 @@ internal fun computeDrawerWallpaperDrawPlacement(
 }
 
 @Composable
+fun GlobalBlurredWallpaperBackdrop(
+    blurredWallpaper: ImageBitmap?,
+    shouldBlurGlobalWallpaper: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val animatedBlurRadius by animateDpAsState(
+        targetValue = if (shouldBlurGlobalWallpaper) {
+            FrostedGlassTokens.GLOBAL_WALLPAPER_BLUR_RADIUS
+        } else {
+            0.dp
+        },
+        animationSpec = tween(durationMillis = 280),
+        label = "global_wallpaper_blur_radius",
+    )
+    val animatedBackdropAlpha by animateFloatAsState(
+        targetValue = if (shouldBlurGlobalWallpaper && blurredWallpaper != null) 1f else 0f,
+        animationSpec = tween(durationMillis = 280),
+        label = "global_wallpaper_backdrop_alpha",
+    )
+
+    if (blurredWallpaper != null && animatedBackdropAlpha > 0.001f) {
+        val surfaceTint = MaterialTheme.colorScheme.surface.copy(
+            alpha = FrostedGlassTokens.globalWallpaperSurfaceTintAlpha(isDarkTheme),
+        )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = animatedBackdropAlpha }
+                .testTag("global_blurred_wallpaper_backdrop"),
+        ) {
+            Image(
+                bitmap = blurredWallpaper,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                filterQuality = FilterQuality.Medium,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (animatedBlurRadius > 0.dp) {
+                            Modifier.blur(
+                                radius = animatedBlurRadius,
+                                edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .testTag("global_blurred_wallpaper_image"),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(surfaceTint)
+                    .testTag("global_blurred_wallpaper_tint"),
+            )
+        }
+    }
+}
+
+@Composable
 fun DrawerProgressiveBlurBackdrop(
     blurredWallpaper: ImageBitmap?,
     drawerProgress: () -> Float = { 1f },
@@ -416,51 +575,59 @@ fun DrawerProgressiveBlurBackdrop(
     rootSize: IntSize = IntSize.Zero,
     sheetTranslationY: () -> Float = { 0f },
     modifier: Modifier = Modifier,
+    useBlurredSurfaces: Boolean = LocalUseBlurredSurfaces.current,
+    globalWallpaperBlurActive: Boolean = LocalGlobalWallpaperBlurActive.current,
 ) {
     val isDarkTheme = LocalIconBevelDarkTheme.current
-    val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
+    val drawerTintedBaseColor = resolveDrawerContainerColor(isDarkTheme = isDarkTheme)
     val maxBlurScrimAlpha = FrostedGlassTokens.drawerScrimAlpha(isDarkTheme)
-    val maxFallbackScrimAlpha = FrostedGlassTokens.drawerFallbackScrimAlpha(isDarkTheme)
+    val globalOverlayAlpha = FrostedGlassTokens.drawerGlobalBlurOverlayAlpha(isDarkTheme)
     Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds(),
     ) {
-        if (blurredWallpaper != null) {
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("drawer_blurred_wallpaper"),
-            ) {
-                val placement = computeDrawerWallpaperDrawPlacement(
-                    bitmapWidth = blurredWallpaper.width,
-                    bitmapHeight = blurredWallpaper.height,
-                    rootSize = rootSize,
-                    fallbackSize = size,
-                    containerBoundsInRoot = containerBoundsInRoot,
-                    sheetTranslationY = sheetTranslationY(),
-                )
-                if (placement != null) {
-                    drawImage(
-                        image = blurredWallpaper,
-                        dstOffset = placement.dstOffset,
-                        dstSize = placement.dstSize,
-                        filterQuality = FilterQuality.Medium,
+        if (useBlurredSurfaces && blurredWallpaper != null) {
+            if (!globalWallpaperBlurActive) {
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("drawer_blurred_wallpaper"),
+                ) {
+                    val placement = computeDrawerWallpaperDrawPlacement(
+                        bitmapWidth = blurredWallpaper.width,
+                        bitmapHeight = blurredWallpaper.height,
+                        rootSize = rootSize,
+                        fallbackSize = size,
+                        containerBoundsInRoot = containerBoundsInRoot,
+                        sheetTranslationY = sheetTranslationY(),
                     )
+                    if (placement != null) {
+                        drawImage(
+                            image = blurredWallpaper,
+                            dstOffset = placement.dstOffset,
+                            dstSize = placement.dstSize,
+                            filterQuality = FilterQuality.Medium,
+                        )
+                    }
                 }
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(surfaceTint.copy(alpha = maxBlurScrimAlpha))
+                    .background(
+                        drawerTintedBaseColor.copy(
+                            alpha = if (globalWallpaperBlurActive) globalOverlayAlpha else maxBlurScrimAlpha,
+                        )
+                    )
                     .testTag("drawer_blur_tint_overlay"),
             )
         } else {
-            // Graceful fallback when a Live Wallpaper is active or direct wallpaper access is blocked
+            // Solid 100% Monet-tinted drawer surface (alpha = 1f, no blur) when useBlurredSurfaces is false
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(surfaceTint.copy(alpha = maxFallbackScrimAlpha))
+                    .background(drawerTintedBaseColor.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA))
                     .testTag("drawer_fallback_tint_overlay"),
             )
         }
@@ -468,40 +635,9 @@ fun DrawerProgressiveBlurBackdrop(
 }
 
 @Composable
-fun NativeDrawerBlurScrimOverlay(
-    isCrossWindowBlurActive: Boolean,
-    drawerProgress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val isDarkTheme = LocalIconBevelDarkTheme.current
-    val surfaceTint = MaterialTheme.colorScheme.surfaceContainer
-    val targetAlpha = if (isCrossWindowBlurActive) {
-        FrostedGlassTokens.nativeBlurScrimAlpha(isDarkTheme)
-    } else {
-        FrostedGlassTokens.drawerFallbackScrimAlpha(isDarkTheme)
-    }
-    val overlayTag = if (isCrossWindowBlurActive) {
-        "drawer_native_blur_scrim_overlay"
-    } else {
-        "drawer_fallback_tint_overlay"
-    }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = (drawerProgress().coerceIn(0f, 1f) * targetAlpha).coerceIn(0f, 1f)
-                }
-                .background(surfaceTint)
-                .testTag(overlayTag),
-        )
-    }
-}
-
-@Composable
 private fun FrostedWallpaperGlassBackdrop(
     enabled: Boolean,
+    useBlurLayer: Boolean = LocalUseBlurredSurfaces.current,
     blurredWallpaper: ImageBitmap?,
     boundsInRoot: Rect?,
     rootSize: IntSize,
@@ -517,8 +653,9 @@ private fun FrostedWallpaperGlassBackdrop(
     blurRadius: Dp = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
     modifier: Modifier = Modifier,
 ) {
-    val cropRegion = remember(enabled, blurredWallpaper, boundsInRoot, rootSize) {
+    val cropRegion = remember(enabled, useBlurLayer, blurredWallpaper, boundsInRoot, rootSize) {
         if (enabled &&
+            useBlurLayer &&
             blurredWallpaper != null &&
             boundsInRoot != null &&
             rootSize.width > 0 &&
@@ -537,7 +674,7 @@ private fun FrostedWallpaperGlassBackdrop(
     }
 
     Box(modifier = modifier) {
-        val activeBlurRadius = if (enabled && !isPressed && blurredWallpaper != null && cropRegion != null) {
+        val activeBlurRadius = if (enabled && useBlurLayer && !isPressed && blurredWallpaper != null && cropRegion != null) {
             blurRadius
         } else {
             0.dp
@@ -556,7 +693,7 @@ private fun FrostedWallpaperGlassBackdrop(
                     }
                 )
                 .drawBehind {
-                    if (enabled && !isPressed && blurredWallpaper != null && cropRegion != null) {
+                    if (enabled && useBlurLayer && !isPressed && blurredWallpaper != null && cropRegion != null) {
                         val (srcOffset, srcSize) = cropRegion
                         drawImage(
                             image = blurredWallpaper,
@@ -589,7 +726,7 @@ private fun FrostedWallpaperGlassBackdrop(
 
                     if (isPressed) {
                         drawRect(color = pressedColor)
-                    } else if (blurredWallpaper != null && cropRegion != null) {
+                    } else if (useBlurLayer && blurredWallpaper != null && cropRegion != null) {
                         drawRect(color = resolvedTintColor.copy(alpha = resolvedBlurAlpha))
                     } else {
                         drawRect(color = resolvedTintColor.copy(alpha = resolvedFallbackAlpha))
@@ -599,20 +736,26 @@ private fun FrostedWallpaperGlassBackdrop(
     }
 }
 
-private fun Modifier.circularIconBevelOverlay(
+internal fun Modifier.iconBevelOverlay(
     enabled: Boolean,
+    shape: Shape,
     isDarkTheme: Boolean,
     strength: IconBevelStrength,
     softGlowEnabled: Boolean,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
-        val radius = size.minDimension / 2f
+        val outline = shape.createOutline(
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
         val center = Offset(size.width / 2f, size.height / 2f)
 
-        val (topHighlightAlpha, bottomShadowAlpha) = when (strength) {
-            IconBevelStrength.LOW -> if (isDarkTheme) 0.24f to 0.28f else 0.28f to 0.22f
-            IconBevelStrength.MEDIUM -> if (isDarkTheme) 0.42f to 0.46f else 0.50f to 0.38f
+        val (topHighlightAlpha, bottomShadowAlpha) = if (isDarkTheme) {
+            0.36f to 0.40f
+        } else {
+            0.42f to 0.32f
         }
 
         val topPoint = Offset(center.x, 0f)
@@ -631,28 +774,24 @@ private fun Modifier.circularIconBevelOverlay(
             end = bottomPoint,
         )
 
-        val strokeWidth = 0.95.dp.toPx().coerceAtLeast(1.25f)
-        val bevelStroke = Stroke(width = strokeWidth)
-        val bevelRadius = (radius - strokeWidth / 2f).coerceAtLeast(1f)
+        // Outer half of the stroke is clipped by the parent .clip(shape), leaving an exact
+        // inner bevel stroke of width `strokeWidth` conforming to any polygon outline.
+        val strokeWidth = strength.strokeWidthDp.dp.toPx().coerceAtLeast(1.25f)
+        val bevelStroke = Stroke(width = strokeWidth * 2f)
 
         if (!softGlowEnabled) {
             onDrawWithContent {
                 drawContent()
-                drawCircle(
+                drawOutline(
+                    outline = outline,
                     brush = bevelBrush,
-                    radius = bevelRadius,
-                    center = center,
                     style = bevelStroke,
                 )
             }
         } else {
-            val glowScale = when (strength) {
-                IconBevelStrength.LOW -> 0.62f
-                IconBevelStrength.MEDIUM -> 1.0f
-            }
-            val sheenTopAlpha = ((if (isDarkTheme) 0.14f else 0.18f) * glowScale).coerceAtMost(0.32f)
-            val sheenBottomAlpha = ((if (isDarkTheme) 0.12f else 0.08f) * glowScale).coerceAtMost(0.22f)
-            val softBloomAlpha = ((if (isDarkTheme) 0.18f else 0.22f) * glowScale).coerceAtMost(0.36f)
+            val sheenTopAlpha = if (isDarkTheme) 0.14f else 0.18f
+            val sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.08f
+            val softBloomAlpha = if (isDarkTheme) 0.18f else 0.22f
 
             val softSheenBrush = Brush.linearGradient(
                 colorStops = arrayOf(
@@ -673,27 +812,23 @@ private fun Modifier.circularIconBevelOverlay(
                 start = topPoint,
                 end = bottomPoint,
             )
-            val softBloomWidth = 3.2.dp.toPx().coerceAtLeast(3.5f)
-            val softBloomStroke = Stroke(width = softBloomWidth)
-            val softBloomRadius = (radius - softBloomWidth / 2f).coerceAtLeast(1f)
+            val softBloomWidth = (strokeWidth * 2.2f).coerceAtLeast(2.6.dp.toPx())
+            val softBloomStroke = Stroke(width = softBloomWidth * 2f)
 
             onDrawWithContent {
                 drawContent()
-                drawCircle(
+                drawOutline(
+                    outline = outline,
                     brush = softSheenBrush,
-                    radius = radius,
-                    center = center,
                 )
-                drawCircle(
+                drawOutline(
+                    outline = outline,
                     brush = softBloomBrush,
-                    radius = softBloomRadius,
-                    center = center,
                     style = softBloomStroke,
                 )
-                drawCircle(
+                drawOutline(
+                    outline = outline,
                     brush = bevelBrush,
-                    radius = bevelRadius,
-                    center = center,
                     style = bevelStroke,
                 )
             }
@@ -709,9 +844,11 @@ fun AppIconGraphic(
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
     enhancedIcons: Boolean = LocalEnhancedIconsEnabled.current,
+    themedIconsEnabled: Boolean = LocalThemedIconsEnabled.current,
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
     bevelStrength: IconBevelStrength = LocalIconBevelStrength.current,
     bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
+    shapeOverride: Shape? = null,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -724,6 +861,92 @@ fun AppIconGraphic(
     }
 
     val loaded = loadedIcon
+    val customShapes = LocalCustomIconShapes.current
+    val globalShape = LocalGlobalIconShape.current
+    val customShapeForApp = customShapes[app.componentKey]
+    val effectiveIconShape = customShapeForApp ?: globalShape
+    val resolvedShape: Shape = shapeOverride ?: effectiveIconShape.toComposeShape()
+    val useUnclippedOrThemedLayer = themedIconsEnabled ||
+        shapeOverride != null ||
+        customShapeForApp != null ||
+        effectiveIconShape != IconShape.CIRCLE
+
+    if (useUnclippedOrThemedLayer) {
+        val context = LocalContext.current
+        var unclippedLayers by remember(app.componentKey, themedIconsEnabled, isDarkTheme) {
+            mutableStateOf(
+                UnclippedAppIconLoader.getCached(
+                    componentKey = app.componentKey,
+                    isThemed = themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                )
+            )
+        }
+        if (unclippedLayers == null) {
+            LaunchedEffect(app.componentKey, themedIconsEnabled, isDarkTheme) {
+                unclippedLayers = UnclippedAppIconLoader.load(
+                    context = context,
+                    app = app,
+                    isThemed = themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                )
+            }
+        }
+
+        val opticalScale = if (shapeOverride == null) effectiveIconShape.visualScale else 1f
+        val scrimColor = MaterialTheme.colorScheme.scrim
+        val shadowModifier = if (enhancedIcons) {
+            Modifier.shadow(
+                elevation = 3.dp,
+                shape = resolvedShape,
+                ambientColor = scrimColor.copy(alpha = 0.18f),
+                spotColor = scrimColor.copy(alpha = 0.24f),
+            )
+        } else {
+            Modifier
+        }
+
+        Box(
+            modifier = modifier
+                .size(size)
+                .graphicsLayer {
+                    scaleX = opticalScale
+                    scaleY = opticalScale
+                    clip = false
+                }
+                .then(shadowModifier)
+                .clip(resolvedShape)
+                .iconBevelOverlay(
+                    enabled = enhancedIcons && (unclippedLayers != null || loaded != null),
+                    shape = resolvedShape,
+                    isDarkTheme = isDarkTheme,
+                    strength = bevelStrength,
+                    softGlowEnabled = bevelSoftGlowEnabled,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            UnclippedIconLayerStack(
+                app = app,
+                layers = unclippedLayers,
+                fallbackIcon = loaded,
+                themedIconsEnabled = themedIconsEnabled,
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
+    val baseTonalContainer = MaterialTheme.colorScheme.surfaceContainerHighest
+    val containerColor = remember(loaded?.iconType, loaded?.averageColor, baseTonalContainer) {
+        when (loaded?.iconType) {
+            IconType.LEGACY_TRANSPARENT -> {
+                val avg = loaded.averageColor
+                if (avg != null) lerp(baseTonalContainer, avg, 0.22f) else baseTonalContainer
+            }
+            else -> baseTonalContainer
+        }
+    }
 
     if (!enhancedIcons) {
         Box(
@@ -749,17 +972,6 @@ fun AppIconGraphic(
         return
     }
 
-    val baseTonalContainer = MaterialTheme.colorScheme.surfaceContainerHighest
-    val containerColor = remember(loaded?.iconType, loaded?.averageColor, baseTonalContainer) {
-        when (loaded?.iconType) {
-            IconType.LEGACY_TRANSPARENT -> {
-                val avg = loaded.averageColor
-                if (avg != null) lerp(baseTonalContainer, avg, 0.22f) else baseTonalContainer
-            }
-            else -> baseTonalContainer
-        }
-    }
-
     val scrimColor = MaterialTheme.colorScheme.scrim
 
     Box(
@@ -773,8 +985,9 @@ fun AppIconGraphic(
             )
             .clip(CircleShape)
             .background(containerColor)
-            .circularIconBevelOverlay(
+            .iconBevelOverlay(
                 enabled = loaded != null,
+                shape = CircleShape,
                 isDarkTheme = isDarkTheme,
                 strength = bevelStrength,
                 softGlowEnabled = bevelSoftGlowEnabled,
@@ -833,6 +1046,7 @@ fun AppGridItem(
     modifier: Modifier = Modifier,
     iconSize: Dp = 60.dp,
     showLabel: Boolean = true,
+    labelColor: Color = MaterialTheme.colorScheme.onSurface,
     useWallpaperTextShadow: Boolean = false,
     verticalPadding: Dp = 2.dp,
     labelSpacing: Dp = 2.dp,
@@ -1053,7 +1267,7 @@ fun AppGridItem(
             .then(highlightModifier)
             .then(interactionModifier)
             .alpha(if (isDraggedSource) 0.18f else 1f)
-            .padding(horizontal = 4.dp, vertical = verticalPadding),
+            .padding(vertical = verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -1074,11 +1288,13 @@ fun AppGridItem(
                     fontWeight = FontWeight.Medium,
                     shadow = labelShadow,
                 ),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
             )
         }
     }
@@ -1094,6 +1310,7 @@ fun DockBar(
     modifier: Modifier = Modifier,
     iconSize: Dp = 60.dp,
     horizontalIconSpacing: Dp = 16.dp,
+    dockPadding: Dp = DOCK_PILL_UNIFORM_PADDING,
     showDockBackground: Boolean = true,
     isDragging: Boolean = false,
     isInteractionEnabled: Boolean = true,
@@ -1115,7 +1332,8 @@ fun DockBar(
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
 
     val showSolidPill = showDockBackground || (isDragging && !hasAnyApp)
-    val blurredWallpaper = LocalBlurredWallpaper.current
+    val useBlurredSurfaces = LocalUseBlurredSurfaces.current
+    val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1143,13 +1361,18 @@ fun DockBar(
         Box(modifier = Modifier.fillMaxWidth()) {
             FrostedWallpaperGlassBackdrop(
                 enabled = showSolidPill,
+                useBlurLayer = useBlurredSurfaces,
                 blurredWallpaper = blurredWallpaper,
                 boundsInRoot = dockBoundsInRoot,
                 rootSize = rootLayoutSize,
                 tintColor = fallbackTintColor,
                 tintAlphaWhenBlurred = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme),
-                tintAlphaFallback = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme),
-                blurRadius = if (showSolidPill) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp,
+                tintAlphaFallback = if (useBlurredSurfaces) {
+                    FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+                } else {
+                    FrostedGlassTokens.SOLID_SURFACE_ALPHA
+                },
+                blurRadius = if (showSolidPill && useBlurredSurfaces) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp,
                 modifier = Modifier.matchParentSize(),
             )
             if (!hasAnyApp && !isDragging) {
@@ -1176,7 +1399,7 @@ fun DockBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(DOCK_PILL_UNIFORM_PADDING),
+                    .padding(dockPadding),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1245,6 +1468,7 @@ fun DockBar(
                     Box(
                         modifier = Modifier
                             .size(iconSize)
+                            .graphicsLayer { clip = false }
                             .onGloballyPositioned { coords ->
                                 slotCoordsHolder.coords = coords
                                 onRegisterSlotBounds?.invoke(
@@ -1252,8 +1476,7 @@ fun DockBar(
                                     coords.relativeBoundsTo(currentRootCoordinates?.invoke()),
                                 )
                             }
-                            .clip(CircleShape)
-                            .background(slotBg)
+                            .background(slotBg, CircleShape)
                             .then(slotBorder)
                             .then(slotInteraction)
                             .testTag("dock_slot_$index"),
@@ -1358,17 +1581,36 @@ fun UnifiedSearchBar(
 
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
-    val blurredWallpaper = LocalBlurredWallpaper.current
+    val useBlurredSurfaces = LocalUseBlurredSurfaces.current
+    val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val pressedContainerColor = MaterialTheme.colorScheme.secondaryContainer
 
     val homeBarTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val expandedBarTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val expandedBarTintColor = FrostedGlassTokens.resolveDrawerSearchBarColor(
+        surfaceContainerLowest = MaterialTheme.colorScheme.surfaceContainerLowest,
+        surfaceContainerLow = MaterialTheme.colorScheme.surfaceContainerLow,
+        isDarkTheme = isDarkTheme,
+    )
+    val drawerSearchContentColor = if (isDrawerOpen) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     val homeBlurTintAlpha = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
-    val homeFallbackTintAlpha = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+    val homeFallbackTintAlpha = if (useBlurredSurfaces) {
+        FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+    } else {
+        FrostedGlassTokens.SOLID_SURFACE_ALPHA
+    }
     val expandedBlurTintAlpha = FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme)
-    val expandedFallbackTintAlpha = FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
+    val expandedFallbackTintAlpha = if (useBlurredSurfaces) {
+        FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
+    } else {
+        FrostedGlassTokens.SOLID_SURFACE_ALPHA
+    }
+    val activeBarBlurRadius = if (useBlurredSurfaces) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp
     val searchSurfaceProgress: () -> Float = {
         val live = drawerProgress().coerceIn(0f, 1f)
         if (isDrawerOpen && live <= 0.001f) 1f else live
@@ -1409,6 +1651,7 @@ fun UnifiedSearchBar(
         ) {
             FrostedWallpaperGlassBackdrop(
                 enabled = true,
+                useBlurLayer = useBlurredSurfaces,
                 blurredWallpaper = blurredWallpaper,
                 boundsInRoot = sphereBoundsInRoot,
                 rootSize = rootLayoutSize,
@@ -1421,14 +1664,14 @@ fun UnifiedSearchBar(
                 surfaceProgress = searchSurfaceProgress,
                 isPressed = isWebPressed,
                 pressedColor = pressedContainerColor,
-                blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                blurRadius = activeBarBlurRadius,
                 modifier = Modifier.matchParentSize(),
             )
             BoldSearchIcon(
                 tint = if (isWebPressed) {
                     MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
-                    MaterialTheme.colorScheme.onSurface
+                    drawerSearchContentColor
                 },
                 modifier = Modifier.size(24.dp),
             )
@@ -1469,6 +1712,7 @@ fun UnifiedSearchBar(
             ) {
                 FrostedWallpaperGlassBackdrop(
                     enabled = true,
+                    useBlurLayer = useBlurredSurfaces,
                     blurredWallpaper = blurredWallpaper,
                     boundsInRoot = pillBoundsInRoot,
                     rootSize = rootLayoutSize,
@@ -1481,7 +1725,7 @@ fun UnifiedSearchBar(
                     surfaceProgress = searchSurfaceProgress,
                     isPressed = isPillPressed,
                     pressedColor = pressedContainerColor,
-                    blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                    blurRadius = activeBarBlurRadius,
                     modifier = Modifier.matchParentSize(),
                 )
                 Box(
@@ -1518,6 +1762,7 @@ fun UnifiedSearchBar(
             ) {
                 FrostedWallpaperGlassBackdrop(
                     enabled = true,
+                    useBlurLayer = useBlurredSurfaces,
                     blurredWallpaper = blurredWallpaper,
                     boundsInRoot = pillBoundsInRoot,
                     rootSize = rootLayoutSize,
@@ -1528,7 +1773,7 @@ fun UnifiedSearchBar(
                     expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
                     expandedTintAlphaFallback = expandedFallbackTintAlpha,
                     surfaceProgress = searchSurfaceProgress,
-                    blurRadius = FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS,
+                    blurRadius = activeBarBlurRadius,
                     modifier = Modifier.matchParentSize(),
                 )
                 Row(
@@ -1548,7 +1793,7 @@ fun UnifiedSearchBar(
                             Text(
                                 text = stringResource(R.string.search_bar_short_placeholder),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                color = drawerSearchContentColor.copy(alpha = 0.78f),
                             )
                         }
                         BasicTextField(
@@ -1557,7 +1802,7 @@ fun UnifiedSearchBar(
                             enabled = !isDragging,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = drawerSearchContentColor,
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -1583,7 +1828,7 @@ fun UnifiedSearchBar(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = drawerSearchContentColor.copy(alpha = 0.78f),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -1651,6 +1896,7 @@ private fun BoldSearchIcon(
 fun HomeIconContextMenu(
     menuState: HomeContextMenuState,
     onAppInfo: (AppInfo) -> Unit,
+    onEditShape: (AppInfo) -> Unit = {},
     onRemoveFromHome: (HomeItemPlacement) -> Unit,
     onUninstall: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
@@ -1691,7 +1937,7 @@ fun HomeIconContextMenu(
         val containerHeightPx = with(density) { maxHeight.toPx() }
         val menuWidth = 224.dp
         val menuWidthPx = with(density) { menuWidth.toPx() }
-        val estimatedMenuHeightPx = with(density) { 164.dp.toPx() }
+        val estimatedMenuHeightPx = with(density) { 216.dp.toPx() }
         val edgeMarginPx = with(density) { 16.dp.toPx() }
         val anchorGapPx = with(density) { 10.dp.toPx() }
         val topSafeMarginPx = with(density) { 48.dp.toPx() }
@@ -1741,6 +1987,22 @@ fun HomeIconContextMenu(
             Column(
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                ContextMenuRow(
+                    icon = Icons.Rounded.Category,
+                    label = stringResource(R.string.context_menu_icon_shape),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    testTag = "context_menu_icon_shape",
+                    onClick = {
+                        RepixelHaptics.performSubtleTick(view, haptic)
+                        onDismiss()
+                        onEditShape(menuState.app)
+                    },
+                )
+
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                )
+
                 ContextMenuRow(
                     icon = Icons.Rounded.Info,
                     label = stringResource(R.string.context_menu_app_info),
@@ -2059,6 +2321,8 @@ fun LandingDragOverlay(
  * under `key(activeDraggingItemId)` across release, its icon, scale, tilt, label alpha, shadow, and pixel
  * coordinates transition continuously into the destination cell with zero reset or flicker.
  */
+private class DragOffsetHolder(var value: Offset)
+
 @Composable
 fun ActiveDragIconOverlay(
     app: AppInfo,
@@ -2073,14 +2337,68 @@ fun ActiveDragIconOverlay(
     onLandingComplete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val density = LocalDensity.current
     val iconSizePx = with(density) { iconSize.toPx() }
     val liftOffsetPx = with(density) { 10.dp.toPx() }
     val scrimColor = MaterialTheme.colorScheme.scrim
 
+    val customShapes = LocalCustomIconShapes.current
+    val globalShape = LocalGlobalIconShape.current
+    val themedIconsEnabled = LocalThemedIconsEnabled.current
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+
+    val restingIconShape = remember(app.componentKey, customShapes, globalShape) {
+        customShapes[app.componentKey] ?: globalShape
+    }
+    val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE
+    val dragMorph = remember(restingIconShape) {
+        if (hasCustomDragMorph) {
+            runCatching {
+                Morph(
+                    start = restingIconShape.toRoundedPolygon(),
+                    end = IconShape.CIRCLE.toRoundedPolygon(),
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
+    val canMorphShape = hasCustomDragMorph && dragMorph != null
+
+    var unclippedLayers by remember(app.componentKey, themedIconsEnabled, isDarkTheme) {
+        mutableStateOf(
+            if (canMorphShape) {
+                UnclippedAppIconLoader.getCached(
+                    componentKey = app.componentKey,
+                    isThemed = themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                )
+            } else {
+                null
+            }
+        )
+    }
+    var fallbackIcon by remember(app.componentKey) {
+        mutableStateOf(if (canMorphShape) getCachedIcon(app) else null)
+    }
+    if (canMorphShape && unclippedLayers == null) {
+        LaunchedEffect(app.componentKey, themedIconsEnabled, isDarkTheme) {
+            unclippedLayers = UnclippedAppIconLoader.load(
+                context = context,
+                app = app,
+                isThemed = themedIconsEnabled,
+                isDarkTheme = isDarkTheme,
+            )
+            if (unclippedLayers == null && fallbackIcon == null) {
+                fallbackIcon = getCachedIcon(app) ?: loadIcon(app)
+            }
+        }
+    }
+
     val liveDragTopLeftX = fingerPosition.x - iconSizePx / 2f
     val liveDragTopLeftY = fingerPosition.y - iconSizePx / 2f - liftOffsetPx
-    val lastDragTopLeft = remember { mutableStateOf(Offset(liveDragTopLeftX, liveDragTopLeftY)) }
+    val lastDragTopLeft = remember { DragOffsetHolder(Offset(liveDragTopLeftX, liveDragTopLeftY)) }
     if (landingState == null) {
         lastDragTopLeft.value = Offset(liveDragTopLeftX, liveDragTopLeftY)
     }
@@ -2091,12 +2409,13 @@ fun ActiveDragIconOverlay(
     val tilt = remember { Animatable(0f) }
     val labelAlpha = remember { Animatable(1f) }
     val shadowDp = remember { Animatable(14f) }
+    val shapeToCircleProgress = remember { Animatable(0f) }
     var landingInitializedFor by remember { mutableStateOf<HomeLandingOverlayState?>(null) }
 
     val currentOnImpactTouchdown by rememberUpdatedState(onImpactTouchdown)
     val currentOnLandingComplete by rememberUpdatedState(onLandingComplete)
 
-    // Initial lift-up on drag start
+    // Initial lift-up on drag start (morphing custom icon shapes smoothly into a Circle)
     LaunchedEffect(Unit) {
         launch {
             scale.animateTo(
@@ -2112,6 +2431,17 @@ fun ActiveDragIconOverlay(
                 targetValue = HomeGridDragPhysics.DRAG_LABEL_ALPHA,
                 animationSpec = tween(durationMillis = 140),
             )
+        }
+        if (canMorphShape && landingState == null) {
+            launch {
+                shapeToCircleProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
         }
     }
 
@@ -2129,7 +2459,7 @@ fun ActiveDragIconOverlay(
         }
     }
 
-    // Seamless transition into spring landing settle when released
+    // Seamless transition into spring landing settle when released (morphing back to custom shape)
     LaunchedEffect(landingState) {
         val active = landingState ?: return@LaunchedEffect
         val startTopLeft = lastDragTopLeft.value
@@ -2176,7 +2506,24 @@ fun ActiveDragIconOverlay(
                 animationSpec = HomeGridDragPhysics.LandingScaleSpring,
             )
         }
-        joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob)
+        val shapeMorphJob = if (canMorphShape) {
+            launch {
+                shapeToCircleProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = 0.74f,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                )
+            }
+        } else {
+            null
+        }
+        if (shapeMorphJob != null) {
+            joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob, shapeMorphJob)
+        } else {
+            joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob)
+        }
         currentOnImpactTouchdown()
         currentOnLandingComplete()
     }
@@ -2210,19 +2557,67 @@ fun ActiveDragIconOverlay(
     ) {
         Box(
             modifier = Modifier
-                .shadow(
-                    elevation = shadowDp.value.dp,
-                    shape = CircleShape,
-                    ambientColor = scrimColor.copy(alpha = 0.22f),
-                    spotColor = scrimColor.copy(alpha = 0.26f),
-                ),
+                .size(iconSize)
+                .graphicsLayer {
+                    val progress = if (canMorphShape) {
+                        shapeToCircleProgress.value.coerceIn(0f, 1f)
+                    } else {
+                        1f
+                    }
+                    val opticalScale = if (canMorphShape) {
+                        floatLerp(
+                            start = restingIconShape.visualScale,
+                            stop = IconShape.CIRCLE.visualScale,
+                            fraction = progress,
+                        )
+                    } else {
+                        1f
+                    }
+                    scaleX = opticalScale
+                    scaleY = opticalScale
+                    shadowElevation = shadowDp.value.dp.toPx()
+                    ambientShadowColor = scrimColor.copy(alpha = 0.22f)
+                    spotShadowColor = scrimColor.copy(alpha = 0.26f)
+                    shape = CircleShape
+                    clip = false
+                },
+            contentAlignment = Alignment.Center,
         ) {
-            AppIconGraphic(
-                app = app,
-                loadIcon = loadIcon,
-                getCachedIcon = getCachedIcon,
-                size = iconSize,
-            )
+            if (canMorphShape && dragMorph != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val progress = shapeToCircleProgress.value.coerceIn(0f, 1f)
+                            shape = when {
+                                progress >= 0.995f -> CircleShape
+                                progress <= 0.005f -> restingIconShape.toComposeShape()
+                                else -> MorphPolygonShape(
+                                    morph = dragMorph,
+                                    percentage = progress,
+                                )
+                            }
+                            clip = true
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    UnclippedIconLayerStack(
+                        app = app,
+                        layers = unclippedLayers,
+                        fallbackIcon = fallbackIcon,
+                        themedIconsEnabled = themedIconsEnabled,
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            } else {
+                AppIconGraphic(
+                    app = app,
+                    loadIcon = loadIcon,
+                    getCachedIcon = getCachedIcon,
+                    size = iconSize,
+                )
+            }
         }
         if (showLabel) {
             Spacer(modifier = Modifier.height(2.dp))
@@ -2415,6 +2810,7 @@ fun AppActionsSheet(
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     onToggleDockPin: () -> Unit,
+    onEditShape: () -> Unit = {},
     onOpenAppInfo: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2473,6 +2869,13 @@ fun AppActionsSheet(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            SheetActionButton(
+                icon = Icons.Rounded.Category,
+                label = stringResource(R.string.context_menu_icon_shape),
+                onClick = onEditShape,
+                testTag = "sheet_icon_shape_button",
+            )
 
             SheetActionButton(
                 icon = Icons.Rounded.PushPin,

@@ -78,7 +78,8 @@
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
     <string name="settings_bevel_strength_title">Fuerza del bisel</string>
     <string name="bevel_strength_low_label">Suave</string>
-    <string name="bevel_strength_medium_label">Duro</string>
+    <string name="bevel_strength_medium_label">Medio</string>
+    <string name="bevel_strength_high_label">Alto</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
 
@@ -92,22 +93,23 @@
     <string name="settings_dynamic_color_desc">Adapta los tonos del launcher al fondo de pantalla.</string>
     <string name="settings_wallpaper_blur_title">Fondo difuminado</string>
     <string name="settings_wallpaper_blur_status_system">Usando tu fondo estático del sistema para el dock, la barra de búsqueda y el cajón.</string>
-    <string name="settings_wallpaper_blur_status_custom">Usando tu imagen manual para el desenfoque del dock, búsqueda y cajón.</string>
     <string name="settings_wallpaper_blur_status_live">Fondo animado detectado. Se usa el tinte Monet translúcido.</string>
     <string name="settings_wallpaper_blur_status_permission">Se requiere permiso para leer el fondo de pantalla estático y difuminarlo.</string>
     <string name="settings_wallpaper_blur_status_unavailable">Fondo del sistema no disponible. Se usa el tinte translúcido.</string>
     <string name="settings_wallpaper_blur_allow_button">Permitir acceso al fondo para desenfoque</string>
-    <string name="settings_wallpaper_blur_override_title">Imagen manual personalizada</string>
-    <string name="settings_wallpaper_blur_override_desc">Opcional. Elige una imagen manual en lugar de leer el fondo del sistema.</string>
-    <string name="settings_wallpaper_blur_pick_button">Elegir imagen de fondo</string>
-    <string name="settings_wallpaper_blur_reset_button">Borrar imagen manual</string>
-    <string name="settings_native_drawer_blur_title">Desenfoque nativo de ventana (Prueba)</string>
-    <string name="settings_native_drawer_blur_desc_active">Usa el desenfoque nativo de WindowManager en tiempo real para el cajón de apps.</string>
-    <string name="settings_native_drawer_blur_desc_disabled_system">El sistema desactivó el desenfoque (p. ej. Ahorro de batería). Usando tinte Monet denso.</string>
-    <string name="settings_native_drawer_blur_desc_unsupported">Requiere Android 12 o superior para el desenfoque nativo de ventana.</string>
     <string name="settings_real_blur_title">Desenfoque</string>
     <string name="settings_real_blur_desc">Usa una captura limpia del fondo del sistema para el blur real del dock, la barra de búsqueda y el cajón.</string>
+    <string name="settings_blur_global_drawer_title">Desenfoque global en inicio y cajón</string>
+    <string name="settings_blur_global_drawer_desc">Aplica el desenfoque al fondo tanto en el escritorio como detrás del cajón de apps</string>
     <string name="settings_real_blur_refresh_button">Actualizar fondo</string>
+    <string name="blur_outdated_home_title">Fondo de pantalla cambiado</string>
+    <string name="blur_outdated_home_message">Actualiza la captura de desenfoque para adaptarla al fondo actual.</string>
+    <string name="blur_outdated_settings_title">Fondo de desenfoque desactualizado</string>
+    <string name="blur_outdated_settings_message">Se detectó un cambio de fondo o no se pudo guardar la captura anterior.</string>
+    <string name="blur_outdated_update_action">Actualizar</string>
+    <string name="blur_outdated_postpone_action">Posponer</string>
+    <string name="blur_outdated_dismiss_action">Descartar</string>
+    <string name="cd_attention_badge">Requiere atención</string>
     <string name="capture_wallpaper_title">Capturar fondo</string>
     <string name="capture_wallpaper_hint">Toma una captura de pantalla</string>
 

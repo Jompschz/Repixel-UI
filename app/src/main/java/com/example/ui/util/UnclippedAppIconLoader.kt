@@ -1,0 +1,405 @@
+package com.example.ui.util
+
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.util.LruCache
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import com.example.model.AppInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * Memory cache key separating cached icon layer references by app, themed mode, and theme polarity,
+ * while keeping [com.example.model.IconShape] clipping strictly real-time in Compose so bitmaps
+ * are never duplicated per shape.
+ */
+data class IconLayerCacheKey(
+    val componentKey: String,
+    val isThemed: Boolean,
+    val isDarkTheme: Boolean,
+)
+
+/**
+ * Unclipped visual layers extracted from an application's launcher [Drawable] so that any
+ * custom polygon, Material You theme, or animated [androidx.graphics.shapes.Morph] shape can
+ * clip the icon directly without inheriting the Android system's circular adaptive mask.
+ */
+@Immutable
+sealed interface UnclippedIconLayers {
+    /**
+     * Android 13+ Material You monochrome layer extracted from [AdaptiveIconDrawable.getMonochrome].
+     * Tinted dynamically in Compose with Monet `ColorScheme` tokens over a solid Monet surface.
+     */
+    @Immutable
+    data class ThemedMonochrome(
+        val monochrome: ImageBitmap,
+    ) : UnclippedIconLayers
+
+    /**
+     * Separate full-bleed background and foreground bitmaps rasterized from an [AdaptiveIconDrawable]
+     * without invoking [AdaptiveIconDrawable.draw] (which applies the system circular mask).
+     */
+    @Immutable
+    data class Adaptive(
+        val background: ImageBitmap?,
+        val foreground: ImageBitmap?,
+        val fallbackBackgroundColor: Color,
+    ) : UnclippedIconLayers
+
+    /**
+     * Legacy opaque square icon that fills its entire bounds edge-to-edge.
+     */
+    @Immutable
+    data class LegacySolid(
+        val bitmap: ImageBitmap,
+        val dominantColor: Color,
+    ) : UnclippedIconLayers
+
+    /**
+     * Legacy non-adaptive transparent/freeform icon paired with a solid dominant background color
+     * so custom icon shapes fill cleanly with no circular cut-off or gray halo.
+     */
+    @Immutable
+    data class LegacyTransparent(
+        val bitmap: ImageBitmap,
+        val backgroundColor: Color,
+    ) : UnclippedIconLayers
+}
+
+/**
+ * UI-layer helper that extracts and caches unclipped [UnclippedIconLayers] from the system
+ * [android.content.pm.PackageManager] without touching data-layer repositories.
+ */
+object UnclippedAppIconLoader {
+
+    private const val LAYER_RENDER_SIZE_PX = 192
+    private const val ADAPTIVE_LAYER_SCALE = 1.5f // 108dp full adaptive layer / 72dp visible viewport
+    private const val ADAPTIVE_BG_BLEED_SCALE = 1.12f // Extra full-bleed margin so corners never show gaps
+    private const val CORNER_ALPHA_THRESHOLD = 200
+
+    private val layerCache = object : LruCache<IconLayerCacheKey, UnclippedIconLayers>(512) {}
+
+    fun getCached(
+        componentKey: String,
+        isThemed: Boolean = false,
+        isDarkTheme: Boolean = false,
+    ): UnclippedIconLayers? = layerCache.get(
+        IconLayerCacheKey(
+            componentKey = componentKey,
+            isThemed = isThemed,
+            isDarkTheme = isDarkTheme,
+        )
+    )
+
+    fun evict(componentKey: String) {
+        val snapshotKeys = layerCache.snapshot().keys
+        for (key in snapshotKeys) {
+            if (key.componentKey == componentKey) {
+                layerCache.remove(key)
+            }
+        }
+    }
+
+    fun clearCache() {
+        layerCache.evictAll()
+    }
+
+    suspend fun load(
+        context: Context,
+        app: AppInfo,
+        isThemed: Boolean = false,
+        isDarkTheme: Boolean = false,
+    ): UnclippedIconLayers? {
+        val cacheKey = IconLayerCacheKey(
+            componentKey = app.componentKey,
+            isThemed = isThemed,
+            isDarkTheme = isDarkTheme,
+        )
+        layerCache.get(cacheKey)?.let { return it }
+        return withContext(Dispatchers.IO) {
+            layerCache.get(cacheKey)?.let { return@withContext it }
+            val pm = context.packageManager
+            val rawDrawable = runCatching {
+                pm.getActivityIcon(ComponentName(app.packageName, app.activityName))
+            }.getOrElse {
+                runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()
+            } ?: return@withContext null
+
+            val layers = extractUnclippedLayers(
+                drawable = rawDrawable,
+                isThemed = isThemed,
+            )
+            layerCache.put(cacheKey, layers)
+            layers
+        }
+    }
+
+    internal fun extractUnclippedLayers(
+        drawable: Drawable,
+        sizePx: Int = LAYER_RENDER_SIZE_PX,
+        isThemed: Boolean = false,
+    ): UnclippedIconLayers {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
+            val safeDrawable = (drawable.constantState?.newDrawable()?.mutate() as? AdaptiveIconDrawable)
+                ?: drawable
+
+            if (isThemed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val monochromeDrawable = safeDrawable.monochrome
+                if (monochromeDrawable != null) {
+                    val monochromeBitmap = renderAdaptiveLayer(
+                        layer = monochromeDrawable,
+                        sizePx = sizePx,
+                        extraScale = 1.0f,
+                    )
+                    return UnclippedIconLayers.ThemedMonochrome(
+                        monochrome = monochromeBitmap.asImageBitmap(),
+                    )
+                }
+            }
+
+            val bgDrawable = safeDrawable.background
+            val fgDrawable = safeDrawable.foreground
+
+            val bgBitmap = bgDrawable?.let {
+                renderAdaptiveLayer(
+                    layer = it,
+                    sizePx = sizePx,
+                    extraScale = ADAPTIVE_BG_BLEED_SCALE,
+                )
+            }
+            val fgBitmap = fgDrawable?.let {
+                renderAdaptiveLayer(
+                    layer = it,
+                    sizePx = sizePx,
+                    extraScale = 1.0f,
+                )
+            }
+            val fallbackBg = bgBitmap?.let { extractDominantColor(it) }
+                ?: fgBitmap?.let { deriveHarmoniousBackdrop(extractDominantColor(it), it) }
+                ?: Color.White
+
+            return UnclippedIconLayers.Adaptive(
+                background = bgBitmap?.asImageBitmap(),
+                foreground = fgBitmap?.asImageBitmap(),
+                fallbackBackgroundColor = fallbackBg,
+            )
+        }
+
+        val rawBitmap = renderLegacyBitmap(drawable, sizePx)
+        val dominantColor = extractDominantColor(rawBitmap)
+        return if (hasOpaqueCorners(rawBitmap)) {
+            UnclippedIconLayers.LegacySolid(
+                bitmap = rawBitmap.asImageBitmap(),
+                dominantColor = dominantColor,
+            )
+        } else {
+            UnclippedIconLayers.LegacyTransparent(
+                bitmap = rawBitmap.asImageBitmap(),
+                backgroundColor = deriveHarmoniousBackdrop(dominantColor, rawBitmap),
+            )
+        }
+    }
+
+    private fun renderAdaptiveLayer(
+        layer: Drawable,
+        sizePx: Int,
+        extraScale: Float,
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val totalScale = ADAPTIVE_LAYER_SCALE * extraScale
+        val scaledSize = (sizePx * totalScale).roundToInt().coerceAtLeast(sizePx)
+        val offset = (sizePx - scaledSize) / 2
+        val freshLayer = layer.constantState?.newDrawable()?.mutate() ?: layer
+        freshLayer.setBounds(offset, offset, offset + scaledSize, offset + scaledSize)
+        freshLayer.draw(canvas)
+        return bitmap
+    }
+
+    private fun renderLegacyBitmap(
+        drawable: Drawable,
+        sizePx: Int,
+    ): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            val bmp = drawable.bitmap
+            val argb = if (bmp.config == Bitmap.Config.ARGB_8888) {
+                bmp
+            } else {
+                bmp.copy(Bitmap.Config.ARGB_8888, false) ?: bmp
+            }
+            if (argb.width <= sizePx && argb.height <= sizePx) {
+                return argb
+            }
+            return Bitmap.createScaledBitmap(argb, sizePx, sizePx, true)
+        }
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fresh = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+        fresh.setBounds(0, 0, sizePx, sizePx)
+        fresh.draw(canvas)
+        return bitmap
+    }
+
+    private fun hasOpaqueCorners(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 4 || h <= 4) return false
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val inset1X = (w * 0.08f).roundToInt().coerceIn(1, (w / 4).coerceAtLeast(1))
+        val inset2X = (w * 0.14f).roundToInt().coerceIn(inset1X, (w / 3).coerceAtLeast(inset1X))
+        val inset1Y = (h * 0.08f).roundToInt().coerceIn(1, (h / 4).coerceAtLeast(1))
+        val inset2Y = (h * 0.14f).roundToInt().coerceIn(inset1Y, (h / 3).coerceAtLeast(inset1Y))
+
+        fun alphaAt(x: Int, y: Int): Int = (pixels[y * w + x] ushr 24) and 0xFF
+        fun cornerOpaque(x1: Int, x2: Int, y1: Int, y2: Int): Boolean {
+            var count = 0
+            if (alphaAt(x1, y1) > CORNER_ALPHA_THRESHOLD) count++
+            if (alphaAt(x2, y2) > CORNER_ALPHA_THRESHOLD) count++
+            if (alphaAt(x1, y2) > CORNER_ALPHA_THRESHOLD) count++
+            if (alphaAt(x2, y1) > CORNER_ALPHA_THRESHOLD) count++
+            return count >= 3
+        }
+
+        return cornerOpaque(inset1X, inset2X, inset1Y, inset2Y) &&
+            cornerOpaque(w - 1 - inset1X, w - 1 - inset2X, inset1Y, inset2Y) &&
+            cornerOpaque(inset1X, inset2X, h - 1 - inset1Y, h - 1 - inset2Y) &&
+            cornerOpaque(w - 1 - inset1X, w - 1 - inset2X, h - 1 - inset1Y, h - 1 - inset2Y)
+    }
+
+    /**
+     * Extracts the dominant opaque color from [bitmap] using quantized RGB histogram buckets,
+     * giving slight preference to vibrant brand hues over near-gray anti-aliased edge pixels.
+     */
+    internal fun extractDominantColor(bitmap: Bitmap): Color {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return Color(0xFF4F5D75)
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val stepX = (w / 28).coerceAtLeast(1)
+        val stepY = (h / 28).coerceAtLeast(1)
+
+        // Quantized 4-bit-per-channel buckets (16x16x16 = 4096 max keys)
+        val bucketWeight = HashMap<Int, Double>(64)
+        val bucketSumR = HashMap<Int, Long>(64)
+        val bucketSumG = HashMap<Int, Long>(64)
+        val bucketSumB = HashMap<Int, Long>(64)
+        val bucketCount = HashMap<Int, Long>(64)
+
+        var y = 0
+        while (y < h) {
+            val rowOffset = y * w
+            var x = 0
+            while (x < w) {
+                val pixel = pixels[rowOffset + x]
+                val alpha = (pixel ushr 24) and 0xFF
+                if (alpha >= 140) {
+                    val r = (pixel ushr 16) and 0xFF
+                    val g = (pixel ushr 8) and 0xFF
+                    val b = pixel and 0xFF
+                    val key = ((r ushr 4) shl 8) or ((g ushr 4) shl 4) or (b ushr 4)
+
+                    val maxC = max(r, max(g, b))
+                    val minC = min(r, min(g, b))
+                    val saturation = if (maxC == 0) 0.0 else (maxC - minC).toDouble() / maxC.toDouble()
+                    val weight = 1.0 + saturation * 1.4
+
+                    bucketWeight[key] = (bucketWeight[key] ?: 0.0) + weight
+                    bucketSumR[key] = (bucketSumR[key] ?: 0L) + r
+                    bucketSumG[key] = (bucketSumG[key] ?: 0L) + g
+                    bucketSumB[key] = (bucketSumB[key] ?: 0L) + b
+                    bucketCount[key] = (bucketCount[key] ?: 0L) + 1L
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        val winningKey = bucketWeight.maxByOrNull { it.value }?.key ?: return Color(0xFF4F5D75)
+        val count = (bucketCount[winningKey] ?: 1L).coerceAtLeast(1L)
+        return Color(
+            red = ((bucketSumR[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+            green = ((bucketSumG[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+            blue = ((bucketSumB[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+        )
+    }
+
+    /**
+     * Produces a 100% solid backdrop color based on [dominantColor] while ensuring monochrome
+     * transparent glyphs remain visibly contrasted rather than blending invisibly into their fill.
+     */
+    internal fun deriveHarmoniousBackdrop(
+        dominantColor: Color,
+        bitmap: Bitmap,
+    ): Color {
+        val isMonochromeGlyph = isMostlyUniformColor(bitmap, dominantColor)
+        if (!isMonochromeGlyph) return dominantColor
+        return if (dominantColor.luminance() > 0.58f) {
+            lerp(dominantColor, Color(0xFF1E2430), 0.72f)
+        } else {
+            lerp(dominantColor, Color.White, 0.82f)
+        }
+    }
+
+    private fun isMostlyUniformColor(bitmap: Bitmap, reference: Color): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return false
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val refR = (reference.red * 255f).roundToInt()
+        val refG = (reference.green * 255f).roundToInt()
+        val refB = (reference.blue * 255f).roundToInt()
+
+        val stepX = (w / 16).coerceAtLeast(1)
+        val stepY = (h / 16).coerceAtLeast(1)
+        var opaqueCount = 0
+        var matchingCount = 0
+
+        var y = 0
+        while (y < h) {
+            val rowOffset = y * w
+            var x = 0
+            while (x < w) {
+                val pixel = pixels[rowOffset + x]
+                val alpha = (pixel ushr 24) and 0xFF
+                if (alpha >= 160) {
+                    opaqueCount++
+                    val r = (pixel ushr 16) and 0xFF
+                    val g = (pixel ushr 8) and 0xFF
+                    val b = pixel and 0xFF
+                    val dist = abs(r - refR) + abs(g - refG) + abs(b - refB)
+                    if (dist <= 42) {
+                        matchingCount++
+                    }
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        if (opaqueCount == 0) return false
+        return matchingCount.toFloat() / opaqueCount.toFloat() >= 0.96f
+    }
+}

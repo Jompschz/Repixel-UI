@@ -64,6 +64,7 @@ import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
+import com.example.ui.components.DOCK_PILL_UNIFORM_PADDING
 import com.example.ui.components.DockBar
 import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
@@ -78,7 +79,9 @@ import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveDockIconSize
 import androidx.compose.ui.util.lerp
 import com.example.ui.components.overviewMutedChrome
+import com.example.ui.components.resolveConcentricDockPadding
 import com.example.ui.components.resolveDockIconSpacing
+import com.example.ui.components.resolveGridColumnSpacingForDock
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.util.RepixelHaptics
@@ -268,25 +271,18 @@ fun HomeWithDrawerScreen(
             ) {
                 val columns = gridSize.columns
                 val rows = gridSize.rows
-                val columnSpacing = if (columns >= 5) 2.dp else 4.dp
+                val defaultColumnSpacing = if (columns >= 5) 2.dp else 4.dp
                 val barContainerWidth = (maxWidth - screenOuterHorizontalPadding * 2)
                     .coerceAtMost(LAUNCHER_BAR_MAX_WIDTH)
                     .coerceAtLeast(180.dp)
                 val gridContentWidth = (barContainerWidth - dockInnerHorizontalPadding * 2).coerceAtLeast(180.dp)
-                val cellWidth = (gridContentWidth - columnSpacing * (columns - 1)) / columns
+                val referenceCellWidth = (gridContentWidth - defaultColumnSpacing * (columns - 1)) / columns
 
-                // Dock always keeps its full chosen icon scale regardless of Home label setting
-                val dockIconSize = resolveDockIconSize(
+                // Reference dock size for bottom chrome height reservation
+                val referenceDockIconSize = resolveDockIconSize(
                     gridSize = gridSize,
                     iconSizeOption = iconSizeOption,
-                    referenceCellWidth = cellWidth,
-                )
-                val dockIconSpacing = resolveDockIconSpacing(
-                    columns = columns,
-                    availableWidth = barContainerWidth,
-                    dockIconSize = dockIconSize,
-                    gridInnerHorizontalPadding = dockInnerHorizontalPadding,
-                    columnSpacing = columnSpacing,
+                    referenceCellWidth = referenceCellWidth,
                 )
 
                 val computedBasePageCount = remember(homeItems, explicitEmptyPages) {
@@ -314,7 +310,7 @@ fun HomeWithDrawerScreen(
                 val gridVerticalPadding = if (showHomeAppLabels) 4.dp else 8.dp
                 // Reserve space at bottom for Dock + indicator/pill + 20.dp gap + shared UnifiedSearchBar (60.dp)
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
-                    (dockIconSize + 20.dp).coerceAtLeast(68.dp) +
+                    (referenceDockIconSize + DOCK_PILL_UNIFORM_PADDING * 2).coerceAtLeast(68.dp) +
                     bottomGap +
                     indicatorReservedDp
                 val availableGridHeight = (maxHeight - reservedBottomUiDp - gridVerticalPadding * 2).coerceAtLeast(180.dp)
@@ -333,11 +329,29 @@ fun HomeWithDrawerScreen(
                     adaptedVerticalPadding * 2 + 2.dp
                 }
 
+                // Single unified icon size for BOTH Home grid and Dock so they never differ in size
                 val resolvedIconSize = resolveGridIconSize(
                     gridSize = gridSize,
                     iconSizeOption = iconSizeOption,
-                    cellWidth = cellWidth,
+                    cellWidth = referenceCellWidth,
                     maxCellHeight = rowSlotHeight - reservedVerticalSpace,
+                )
+                val dockPadding = resolveConcentricDockPadding(
+                    barContainerWidth = barContainerWidth,
+                    iconSize = resolvedIconSize,
+                )
+                val alignedColumnSpacing = resolveGridColumnSpacingForDock(
+                    columns = columns,
+                    barContainerWidth = barContainerWidth,
+                    iconSize = resolvedIconSize,
+                    dockPadding = dockPadding,
+                )
+                val dockIconSpacing = resolveDockIconSpacing(
+                    columns = columns,
+                    availableWidth = barContainerWidth,
+                    dockIconSize = resolvedIconSize,
+                    gridInnerHorizontalPadding = dockInnerHorizontalPadding,
+                    columnSpacing = alignedColumnSpacing,
                 )
                 LaunchedEffect(resolvedIconSize) {
                     onRegisterResolvedGridIconSize(resolvedIconSize)
@@ -476,10 +490,11 @@ fun HomeWithDrawerScreen(
                                             .fillMaxWidth()
                                             .then(editGridOutlineModifier),
                                     ) {
-                                        val actualCellWidth = ((maxWidth - columnSpacing * (columns - 1)) / columns)
+                                        val actualColumnSpacing = alignedColumnSpacing
+                                        val actualCellWidth = ((maxWidth - actualColumnSpacing * (columns - 1)) / columns)
                                             .coerceAtLeast(1.dp)
                                         val actualRowHeight = (maxHeight / rows).coerceAtLeast(1.dp)
-                                        val cellStepX = actualCellWidth + columnSpacing
+                                        val cellStepX = actualCellWidth + actualColumnSpacing
                                         val cellStepY = actualRowHeight
 
                                         // Underlay: empty cell anchors and active drop slot highlight
@@ -492,7 +507,7 @@ fun HomeWithDrawerScreen(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .weight(1f),
-                                                    horizontalArrangement = Arrangement.spacedBy(columnSpacing),
+                                                    horizontalArrangement = Arrangement.spacedBy(actualColumnSpacing),
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     for (colIndex in 0 until columns) {
@@ -617,8 +632,9 @@ fun HomeWithDrawerScreen(
                         getCachedIcon = getCachedIcon,
                         onAppClick = onAppClick,
                         onAppLongClick = onAppLongClick,
-                        iconSize = dockIconSize,
+                        iconSize = resolvedIconSize,
                         horizontalIconSpacing = dockIconSpacing,
+                        dockPadding = dockPadding,
                         showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
                         isInteractionEnabled = !isOverviewActive,

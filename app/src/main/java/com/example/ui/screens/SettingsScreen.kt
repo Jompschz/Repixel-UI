@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -50,7 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -60,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.WallpaperAccessState
+import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
@@ -67,6 +71,7 @@ import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
 
@@ -112,27 +117,25 @@ fun SettingsScreen(
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     enhancedIconsEnabled: Boolean = false,
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    themedIconsEnabled: Boolean = false,
+    onToggleThemedIcons: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
-    hasCustomBlurWallpaper: Boolean = false,
-    customWallpaperOverrideEnabled: Boolean = false,
     onWallpaperPermissionGranted: () -> Unit = {},
-    onToggleCustomWallpaperOverride: (Boolean) -> Unit = {},
-    onPickCustomBlurWallpaper: (Uri) -> Unit = {},
-    onClearCustomBlurWallpaper: () -> Unit = {},
     showDrawerAppLabels: Boolean = true,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
-    nativeDrawerBlurEnabled: Boolean = false,
-    isCrossWindowBlurSupportedBySystem: Boolean = false,
-    onToggleNativeDrawerBlur: (Boolean) -> Unit = {},
     realBlurEnabled: Boolean = false,
     hasBlurWallpaperFile: Boolean = false,
+    isBlurWallpaperOutdated: Boolean = false,
+    blurGlobalWallpaperInDrawerMode: Boolean = false,
     onToggleRealBlur: (Boolean) -> Unit = {},
+    onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
+    onDismissBlurWallpaperOutdated: () -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -143,8 +146,28 @@ fun SettingsScreen(
         internalRoute = next
         onRouteChange?.invoke(next)
     }
+    val context = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
+    val capturePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = { granted ->
+            if (granted) {
+                onWallpaperPermissionGranted()
+                onStartCaptureBlurWallpaper()
+            } else {
+                onBlurPermissionDenied()
+            }
+        },
+    )
+    val launchBlurCaptureFlow = {
+        RepixelHaptics.performSubtleTick(view, haptic)
+        if (WallpaperBlurCache.hasWallpaperReadPermission(context)) {
+            onStartCaptureBlurWallpaper()
+        } else {
+            capturePermissionLauncher.launch(WallpaperBlurCache.requiredWallpaperPermission())
+        }
+    }
 
     val handleBack: () -> Unit = {
         RepixelHaptics.performSubtleTick(view, haptic)
@@ -223,6 +246,12 @@ fun SettingsScreen(
                         SettingsRoute.MAIN -> {
                             SettingsMainMenu(
                                 pixelEdgeEnabled = pixelEdgeEnabled,
+                                showOutdatedBlurBanner = realBlurEnabled && isBlurWallpaperOutdated,
+                                onUpdateOutdatedBlur = launchBlurCaptureFlow,
+                                onDismissOutdatedBlur = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onDismissBlurWallpaperOutdated()
+                                },
                                 onTogglePixelEdge = { enabled ->
                                     if (pixelEdgeEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
@@ -257,21 +286,21 @@ fun SettingsScreen(
 
                         SettingsRoute.ICONS_APPEARANCE -> {
                             IconsAppearanceSettingsContent(
+                                currentMode = currentMode,
                                 currentIconSizeOption = currentIconSizeOption,
                                 showHomeAppLabels = showHomeAppLabels,
                                 showDrawerAppLabels = showDrawerAppLabels,
                                 enhancedIconsEnabled = enhancedIconsEnabled,
+                                themedIconsEnabled = themedIconsEnabled,
                                 currentBevelStrength = iconBevelStrength,
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
                                 currentThemeMode = currentThemeMode,
                                 dynamicColorEnabled = dynamicColorEnabled,
                                 wallpaperAccessState = wallpaperAccessState,
-                                hasCustomBlurWallpaper = hasCustomBlurWallpaper,
-                                customWallpaperOverrideEnabled = customWallpaperOverrideEnabled,
-                                nativeDrawerBlurEnabled = nativeDrawerBlurEnabled,
-                                isCrossWindowBlurSupportedBySystem = isCrossWindowBlurSupportedBySystem,
                                 realBlurEnabled = realBlurEnabled,
                                 hasBlurWallpaperFile = hasBlurWallpaperFile,
+                                isBlurWallpaperOutdated = isBlurWallpaperOutdated,
+                                blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -294,6 +323,12 @@ fun SettingsScreen(
                                     if (enhancedIconsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleEnhancedIcons(enabled)
+                                    }
+                                },
+                                onToggleThemedIcons = { enabled ->
+                                    if (themedIconsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleThemedIcons(enabled)
                                     }
                                 },
                                 onSelectBevelStrength = { strength ->
@@ -324,30 +359,16 @@ fun SettingsScreen(
                                     RepixelHaptics.performSubtleTick(view, haptic)
                                     onWallpaperPermissionGranted()
                                 },
-                                onToggleCustomWallpaperOverride = { enabled ->
-                                    if (customWallpaperOverrideEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleCustomWallpaperOverride(enabled)
-                                    }
-                                },
-                                onPickCustomBlurWallpaper = { uri ->
-                                    RepixelHaptics.performSubtleTick(view, haptic)
-                                    onPickCustomBlurWallpaper(uri)
-                                },
-                                onClearCustomBlurWallpaper = {
-                                    RepixelHaptics.performModeSwitch(view, haptic)
-                                    onClearCustomBlurWallpaper()
-                                },
-                                onToggleNativeDrawerBlur = { enabled ->
-                                    if (nativeDrawerBlurEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleNativeDrawerBlur(enabled)
-                                    }
-                                },
                                 onToggleRealBlur = { enabled ->
                                     if (realBlurEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleRealBlur(enabled)
+                                    }
+                                },
+                                onToggleBlurGlobalWallpaperInDrawerMode = { enabled ->
+                                    if (blurGlobalWallpaperInDrawerMode != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleBlurGlobalWallpaperInDrawerMode(enabled)
                                     }
                                 },
                                 onStartCaptureBlurWallpaper = {
@@ -355,6 +376,10 @@ fun SettingsScreen(
                                     onStartCaptureBlurWallpaper()
                                 },
                                 onBlurPermissionDenied = onBlurPermissionDenied,
+                                onDismissBlurWallpaperOutdated = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onDismissBlurWallpaperOutdated()
+                                },
                             )
                         }
 
@@ -480,9 +505,20 @@ private fun SettingsTopBar(
 @Composable
 private fun SettingsMainMenu(
     pixelEdgeEnabled: Boolean,
+    showOutdatedBlurBanner: Boolean = false,
+    onUpdateOutdatedBlur: () -> Unit = {},
+    onDismissOutdatedBlur: () -> Unit = {},
     onTogglePixelEdge: (Boolean) -> Unit,
     onNavigate: (SettingsRoute) -> Unit,
 ) {
+    if (showOutdatedBlurBanner) {
+        BlurWallpaperOutdatedBanner(
+            onUpdateClick = onUpdateOutdatedBlur,
+            onDismissClick = onDismissOutdatedBlur,
+            tagPrefix = "blur_outdated_main",
+        )
+    }
+
     SettingsCategoryCard(
         title = stringResource(R.string.settings_category_layout_title),
         subtitle = stringResource(R.string.settings_category_layout_desc),
@@ -497,6 +533,8 @@ private fun SettingsMainMenu(
         icon = Icons.Rounded.Palette,
         onClick = { onNavigate(SettingsRoute.ICONS_APPEARANCE) },
         testTag = "settings_category_icons",
+        showAttentionBadge = showOutdatedBlurBanner,
+        attentionBadgeTestTag = "settings_category_icons_attention_badge",
     )
 
     SettingsCategoryCard(
@@ -577,6 +615,9 @@ private fun SettingsCategoryCard(
     testTag: String,
     badgeText: String? = null,
     badgeTestTag: String? = null,
+    showAttentionBadge: Boolean = false,
+    attentionBadgeColor: Color = MaterialTheme.colorScheme.tertiary,
+    attentionBadgeTestTag: String? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val openCd = stringResource(R.string.cd_open_category, title)
@@ -650,15 +691,31 @@ private fun SettingsCategoryCard(
                 )
             }
 
-            if (trailingContent != null) {
-                trailingContent()
-            } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AnimatedExpressiveMorphBadge(
+                    visible = showAttentionBadge,
+                    size = 12.dp,
+                    color = attentionBadgeColor,
+                    contentDescription = stringResource(R.string.cd_attention_badge),
+                    badgeModifier = if (attentionBadgeTestTag != null) {
+                        Modifier.testTag(attentionBadgeTestTag)
+                    } else {
+                        Modifier
+                    },
                 )
+                if (trailingContent != null) {
+                    trailingContent()
+                } else {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }

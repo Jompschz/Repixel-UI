@@ -87,7 +87,9 @@ import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.LocalBlurredWallpaper
+import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalRootLayoutSize
+import com.example.ui.components.LocalUseBlurredSurfaces
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
@@ -120,7 +122,6 @@ fun AppDrawerOverlay(
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
-    useNativeCrossWindowBlur: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -299,8 +300,8 @@ fun AppDrawerOverlay(
     }
     val horizontalSpacing = if (gridSize.columns >= 5) 2.dp else 4.dp
 
+    val useBlurredSurfaces = LocalUseBlurredSurfaces.current
     val blurredWallpaper = LocalBlurredWallpaper.current
-    val hasBlurredWallpaper = blurredWallpaper != null
     val rootLayoutSize = LocalRootLayoutSize.current
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
@@ -366,18 +367,17 @@ fun AppDrawerOverlay(
             tonalElevation = 0.dp,
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (!useNativeCrossWindowBlur) {
-                    DrawerProgressiveBlurBackdrop(
-                        blurredWallpaper = blurredWallpaper,
-                        drawerProgress = { drawerProgress.value },
-                        containerBoundsInRoot = containerBoundsInRoot,
-                        rootSize = rootLayoutSize,
-                        sheetTranslationY = currentSheetTranslationY,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("drawer_wallpaper_scrim"),
-                    )
-                }
+                DrawerProgressiveBlurBackdrop(
+                    useBlurredSurfaces = useBlurredSurfaces,
+                    blurredWallpaper = blurredWallpaper,
+                    drawerProgress = { drawerProgress.value },
+                    containerBoundsInRoot = containerBoundsInRoot,
+                    rootSize = rootLayoutSize,
+                    sheetTranslationY = currentSheetTranslationY,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("drawer_wallpaper_scrim"),
+                )
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -398,9 +398,13 @@ fun AppDrawerOverlay(
                             modifier = Modifier
                                 .size(width = 40.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outlineVariant),
+                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.28f)),
                         )
                     }
+
+                    val drawerContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    val drawerSecondaryContentColor = drawerContentColor.copy(alpha = 0.78f)
+                    val isDarkTheme = LocalIconBevelDarkTheme.current
 
                     Box(
                         modifier = Modifier
@@ -423,7 +427,7 @@ fun AppDrawerOverlay(
                             Text(
                                 text = stringResource(R.string.loading_apps),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = drawerSecondaryContentColor,
                             )
                         }
                     }
@@ -438,14 +442,18 @@ fun AppDrawerOverlay(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                color = if (isDarkTheme) {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLowest
+                                },
                                 modifier = Modifier.size(64.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.SearchOff,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = drawerContentColor,
                                         modifier = Modifier.size(30.dp),
                                     )
                                 }
@@ -453,12 +461,12 @@ fun AppDrawerOverlay(
                             Text(
                                 text = stringResource(R.string.empty_search_title),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = drawerContentColor,
                             )
                             Text(
                                 text = stringResource(R.string.empty_search_subtitle),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = drawerSecondaryContentColor,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -475,13 +483,13 @@ fun AppDrawerOverlay(
                             Icon(
                                 imageVector = Icons.Rounded.Apps,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = drawerSecondaryContentColor,
                                 modifier = Modifier.size(40.dp),
                             )
                             Text(
                                 text = stringResource(R.string.no_apps_available),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = drawerSecondaryContentColor,
                                 textAlign = TextAlign.Center,
                             )
                         }
@@ -497,11 +505,13 @@ fun AppDrawerOverlay(
                                 cellWidth = cellWidth,
                             )
 
-                            // Dissolve icons snugly just above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp) + 8.dp buffer
-                            val searchBarClearanceDp = 60.dp + 14.dp + 8.dp // 82.dp
+                            // Dissolve icons with a clean 16.dp gap above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp)
+                            val searchBarTopDp = 60.dp + 14.dp // 74.dp
+                            val searchBarFadeMarginDp = 16.dp
+                            val bottomFadeEndDp = searchBarTopDp + searchBarFadeMarginDp // 90.dp
                             val bottomFadeTransitionDp = 32.dp
-                            val bottomFadeStartDp = searchBarClearanceDp + bottomFadeTransitionDp // 114.dp
-                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 118.dp
+                            val bottomFadeStartDp = bottomFadeEndDp + bottomFadeTransitionDp // 122.dp
+                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 126.dp
                             val isScrolledDown by remember(gridState) {
                                 derivedStateOf { gridState.canScrollBackward }
                             }
@@ -523,7 +533,7 @@ fun AppDrawerOverlay(
                                     .drawerScrollAlphaMask(
                                         topFadeStrength = topFadeStrength,
                                         bottomFadeStartDp = bottomFadeStartDp,
-                                        bottomFadeEndDp = searchBarClearanceDp - 8.dp, // 74.dp right at top of search bar
+                                        bottomFadeEndDp = bottomFadeEndDp,
                                     )
                                     .testTag("drawer_apps_grid"),
                             ) {
@@ -540,7 +550,8 @@ fun AppDrawerOverlay(
                                         onLongClick = { onAppLongClick(app) },
                                         iconSize = drawerIconSize,
                                         showLabel = showAppLabels,
-                                        useWallpaperTextShadow = hasBlurredWallpaper,
+                                        labelColor = drawerContentColor,
+                                        useWallpaperTextShadow = useBlurredSurfaces && blurredWallpaper != null,
                                         verticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp,
                                         requireDragMovement = true,
                                         rootCoordinates = rootCoordinates,
@@ -580,7 +591,7 @@ private fun Modifier.drawerScrollAlphaMask(
         val bottomFadeEndPx = bottomFadeEndDp.toPx()
 
         val bottomStartFraction = ((size.height - bottomFadeStartPx) / size.height)
-            .coerceIn(0.76f, 0.90f)
+            .coerceIn(0.70f, 0.90f)
         val bottomEndFraction = ((size.height - bottomFadeEndPx) / size.height)
             .coerceIn((bottomStartFraction + 0.03f).coerceAtMost(0.98f), 1.0f)
 
