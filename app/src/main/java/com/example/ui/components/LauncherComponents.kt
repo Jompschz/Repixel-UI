@@ -266,14 +266,9 @@ internal object FrostedGlassTokens {
     const val HOME_SURFACE_FALLBACK_ALPHA_LIGHT = 0.72f
     const val HOME_SURFACE_FALLBACK_ALPHA_DARK = 0.76f
 
-    const val DRAWER_SEARCH_TINT_ALPHA_LIGHT = 0.80f
-    const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.84f
-    const val DRAWER_SEARCH_FALLBACK_ALPHA = 0.92f
-
-    const val BORDER_TOP_LEFT_ALPHA_LIGHT = 0.28f
-    const val BORDER_BOTTOM_RIGHT_ALPHA_LIGHT = 0.08f
-    const val BORDER_TOP_LEFT_ALPHA_DARK = 0.16f
-    const val BORDER_BOTTOM_RIGHT_ALPHA_DARK = 0.04f
+    const val DRAWER_SEARCH_TINT_ALPHA_LIGHT = 0.90f
+    const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.92f
+    const val DRAWER_SEARCH_FALLBACK_ALPHA = 0.94f
 
     const val DRAWER_SCRIM_ALPHA_LIGHT = 0.72f
     const val DRAWER_SCRIM_ALPHA_DARK = 0.78f
@@ -289,17 +284,28 @@ internal object FrostedGlassTokens {
     fun drawerSearchTintAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) DRAWER_SEARCH_TINT_ALPHA_DARK else DRAWER_SEARCH_TINT_ALPHA_LIGHT
 
-    fun borderAlphas(isDarkTheme: Boolean): Pair<Float, Float> = if (isDarkTheme) {
-        BORDER_TOP_LEFT_ALPHA_DARK to BORDER_BOTTOM_RIGHT_ALPHA_DARK
-    } else {
-        BORDER_TOP_LEFT_ALPHA_LIGHT to BORDER_BOTTOM_RIGHT_ALPHA_LIGHT
-    }
-
     fun drawerScrimAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) DRAWER_SCRIM_ALPHA_DARK else DRAWER_SCRIM_ALPHA_LIGHT
 
     fun drawerFallbackScrimAlpha(isDarkTheme: Boolean): Float =
         if (isDarkTheme) DRAWER_FALLBACK_SCRIM_ALPHA_DARK else DRAWER_FALLBACK_SCRIM_ALPHA_LIGHT
+
+    fun interpolateSearchSurfaceTint(
+        homeTintColor: Color,
+        expandedTintColor: Color,
+        progress: Float,
+    ): Color = lerp(homeTintColor, expandedTintColor, progress.coerceIn(0f, 1f))
+
+    fun interpolateSearchTintAlpha(
+        isDarkTheme: Boolean,
+        isFallbackSolid: Boolean,
+        progress: Float,
+    ): Float {
+        val p = progress.coerceIn(0f, 1f)
+        val start = if (isFallbackSolid) homeSurfaceFallbackAlpha(isDarkTheme) else homeSurfaceTintAlpha(isDarkTheme)
+        val end = if (isFallbackSolid) DRAWER_SEARCH_FALLBACK_ALPHA else drawerSearchTintAlpha(isDarkTheme)
+        return floatLerp(start, end, p)
+    }
 }
 
 internal const val OVERVIEW_MUTED_CHROME_SCALE = 0.85f
@@ -307,8 +313,8 @@ internal const val OVERVIEW_MUTED_CHROME_ALPHA = 0.45f
 
 /**
  * Animates background launcher chrome (Home Screen Dock & Split Search Bar) into a shrunken,
- * dimmed, muted/desaturated state while [PageOverviewCarousel] is active so it clearly reads
- * as inactive background chrome beneath the page manager.
+ * dimmed state while [PageOverviewCarousel] is active so it clearly reads as inactive background
+ * chrome beneath the page manager, without drawing any unclipped background over containers.
  */
 @Composable
 fun Modifier.overviewMutedChrome(
@@ -316,30 +322,41 @@ fun Modifier.overviewMutedChrome(
     extraAlpha: () -> Float = { 1f },
 ): Modifier {
     val p = overviewProgress.coerceIn(0f, 1f)
-    val mutedTint = MaterialTheme.colorScheme.surfaceVariant
+    return this.graphicsLayer {
+        val scale = floatLerp(1f, OVERVIEW_MUTED_CHROME_SCALE, p)
+        val baseAlpha = floatLerp(1f, OVERVIEW_MUTED_CHROME_ALPHA, p)
+        scaleX = scale
+        scaleY = scale
+        alpha = (baseAlpha * extraAlpha().coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    }
+}
+
+/**
+ * Applies a subtle muted gray wash strictly *inside* an already-clipped shape ([CircleShape])
+ * using PorterDuff [BlendMode.SrcAtop] so transparent corners and gaps stay 100% transparent.
+ */
+@Composable
+private fun Modifier.mutedShapeWash(
+    overviewProgress: Float,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
+): Modifier {
+    val p = overviewProgress.coerceIn(0f, 1f)
+    if (p <= 0.001f) return this
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val mutedWash = MaterialTheme.colorScheme.surfaceVariant.copy(
+        alpha = (if (isDarkTheme) 0.44f else 0.38f) * p,
+    )
     return this
+        .clip(shape)
         .graphicsLayer {
-            val scale = floatLerp(1f, OVERVIEW_MUTED_CHROME_SCALE, p)
-            val baseAlpha = floatLerp(1f, OVERVIEW_MUTED_CHROME_ALPHA, p)
-            scaleX = scale
-            scaleY = scale
-            alpha = (baseAlpha * extraAlpha().coerceIn(0f, 1f)).coerceIn(0f, 1f)
-            if (p > 0.001f) {
-                compositingStrategy = CompositingStrategy.Offscreen
-            }
+            compositingStrategy = CompositingStrategy.Offscreen
         }
         .drawWithContent {
             drawContent()
-            if (p > 0.001f) {
-                drawRect(
-                    color = Color.Gray.copy(alpha = 0.85f * p),
-                    blendMode = BlendMode.Saturation,
-                )
-                drawRect(
-                    color = mutedTint.copy(alpha = 0.28f * p),
-                    blendMode = BlendMode.SrcAtop,
-                )
-            }
+            drawRect(
+                color = mutedWash,
+                blendMode = BlendMode.SrcAtop,
+            )
         }
 }
 
@@ -399,28 +416,15 @@ private fun Modifier.frostedWallpaperGlassSurface(
     tintColor: Color,
     tintAlphaWhenBlurred: Float,
     tintAlphaFallback: Float,
-    topLeftBorderAlpha: Float = 0.16f,
-    bottomRightBorderAlpha: Float = 0.04f,
+    expandedTintColor: Color = tintColor,
+    expandedTintAlphaWhenBlurred: Float = tintAlphaWhenBlurred,
+    expandedTintAlphaFallback: Float = tintAlphaFallback,
+    surfaceProgress: (() -> Float)? = null,
     isPressed: Boolean = false,
     pressedColor: Color = Color.Transparent,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
-        val blurTintOverlay = tintColor.copy(alpha = tintAlphaWhenBlurred)
-        val fallbackSolidTint = tintColor.copy(alpha = tintAlphaFallback)
-        val borderWidthPx = 1.dp.toPx()
-        val halfStroke = borderWidthPx / 2f
-        val pillCornerRadius = CornerRadius(size.minDimension / 2f, size.minDimension / 2f)
-        val diagonalBorderBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = topLeftBorderAlpha),
-                0.55f to Color.White.copy(alpha = (topLeftBorderAlpha + bottomRightBorderAlpha) * 0.45f),
-                1.00f to Color.White.copy(alpha = bottomRightBorderAlpha),
-            ),
-            start = Offset.Zero,
-            end = Offset(size.width, size.height),
-        )
-        val borderStroke = Stroke(width = borderWidthPx)
         val cropRegion = if (!isPressed &&
             blurredWallpaper != null &&
             boundsInRoot != null &&
@@ -439,6 +443,15 @@ private fun Modifier.frostedWallpaperGlassSurface(
         }
 
         onDrawBehind {
+            val p = surfaceProgress?.invoke()?.coerceIn(0f, 1f) ?: 0f
+            val resolvedTintColor = if (p > 0.001f) {
+                lerp(tintColor, expandedTintColor, p)
+            } else {
+                tintColor
+            }
+            val resolvedBlurAlpha = floatLerp(tintAlphaWhenBlurred, expandedTintAlphaWhenBlurred, p)
+            val resolvedFallbackAlpha = floatLerp(tintAlphaFallback, expandedTintAlphaFallback, p)
+
             if (isPressed) {
                 drawRect(color = pressedColor)
             } else if (blurredWallpaper != null && cropRegion != null) {
@@ -454,21 +467,10 @@ private fun Modifier.frostedWallpaperGlassSurface(
                     ),
                     filterQuality = FilterQuality.Medium,
                 )
-                drawRect(color = blurTintOverlay)
+                drawRect(color = resolvedTintColor.copy(alpha = resolvedBlurAlpha))
             } else {
-                drawRect(color = fallbackSolidTint)
+                drawRect(color = resolvedTintColor.copy(alpha = resolvedFallbackAlpha))
             }
-
-            drawRoundRect(
-                brush = diagonalBorderBrush,
-                topLeft = Offset(halfStroke, halfStroke),
-                size = Size(
-                    width = (size.width - borderWidthPx).coerceAtLeast(1f),
-                    height = (size.height - borderWidthPx).coerceAtLeast(1f),
-                ),
-                cornerRadius = pillCornerRadius,
-                style = borderStroke,
-            )
         }
     }
 }
@@ -973,6 +975,7 @@ fun DockBar(
     showDockBackground: Boolean = true,
     isDragging: Boolean = false,
     isInteractionEnabled: Boolean = true,
+    overviewProgress: Float = 0f,
     draggedSlotIndex: Int? = null,
     highlightedSlotIndex: Int? = null,
     rootCoordinates: (() -> LayoutCoordinates?)? = null,
@@ -994,7 +997,6 @@ fun DockBar(
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val (dockTopLeftBorderAlpha, dockBottomRightBorderAlpha) = FrostedGlassTokens.borderAlphas(isDarkTheme)
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Surface(
@@ -1016,9 +1018,8 @@ fun DockBar(
                 tintColor = fallbackTintColor,
                 tintAlphaWhenBlurred = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme),
                 tintAlphaFallback = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme),
-                topLeftBorderAlpha = dockTopLeftBorderAlpha,
-                bottomRightBorderAlpha = dockBottomRightBorderAlpha,
             )
+            .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
             .testTag("dock_container"),
         shape = CircleShape,
         color = Color.Transparent,
@@ -1175,6 +1176,7 @@ fun UnifiedSearchBar(
     searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
     isDragging: Boolean = false,
     isInteractionEnabled: Boolean = true,
+    overviewProgress: Float = 0f,
     drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
     onWebSearchClick: () -> Unit,
@@ -1233,22 +1235,16 @@ fun UnifiedSearchBar(
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val pressedContainerColor = MaterialTheme.colorScheme.secondaryContainer
 
-    val barTintColor = if (isDrawerOpen) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+    val homeBarTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val expandedBarTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val homeBlurTintAlpha = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
+    val homeFallbackTintAlpha = FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+    val expandedBlurTintAlpha = FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme)
+    val expandedFallbackTintAlpha = FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
+    val searchSurfaceProgress: () -> Float = {
+        val live = drawerProgress().coerceIn(0f, 1f)
+        if (isDrawerOpen && live <= 0.001f) 1f else live
     }
-    val barBlurTintAlpha = if (isDrawerOpen) {
-        FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme)
-    } else {
-        FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
-    }
-    val barFallbackTintAlpha = if (isDrawerOpen) {
-        FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
-    } else {
-        FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
-    }
-    val (barTopLeftBorderAlpha, barBottomRightBorderAlpha) = FrostedGlassTokens.borderAlphas(isDarkTheme)
 
     var sphereBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var pillBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -1274,14 +1270,17 @@ fun UnifiedSearchBar(
                     blurredWallpaper = blurredWallpaper,
                     boundsInRoot = sphereBoundsInRoot,
                     rootSize = rootLayoutSize,
-                    tintColor = barTintColor,
-                    tintAlphaWhenBlurred = barBlurTintAlpha,
-                    tintAlphaFallback = barFallbackTintAlpha,
-                    topLeftBorderAlpha = barTopLeftBorderAlpha,
-                    bottomRightBorderAlpha = barBottomRightBorderAlpha,
+                    tintColor = homeBarTintColor,
+                    tintAlphaWhenBlurred = homeBlurTintAlpha,
+                    tintAlphaFallback = homeFallbackTintAlpha,
+                    expandedTintColor = expandedBarTintColor,
+                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                    surfaceProgress = searchSurfaceProgress,
                     isPressed = isWebPressed,
                     pressedColor = pressedContainerColor,
                 )
+                .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
                 .clickable(
                     enabled = !isDragging && isInteractionEnabled,
                     interactionSource = webInteraction,
@@ -1329,14 +1328,17 @@ fun UnifiedSearchBar(
                         blurredWallpaper = blurredWallpaper,
                         boundsInRoot = pillBoundsInRoot,
                         rootSize = rootLayoutSize,
-                        tintColor = barTintColor,
-                        tintAlphaWhenBlurred = barBlurTintAlpha,
-                        tintAlphaFallback = barFallbackTintAlpha,
-                        topLeftBorderAlpha = barTopLeftBorderAlpha,
-                        bottomRightBorderAlpha = barBottomRightBorderAlpha,
+                        tintColor = homeBarTintColor,
+                        tintAlphaWhenBlurred = homeBlurTintAlpha,
+                        tintAlphaFallback = homeFallbackTintAlpha,
+                        expandedTintColor = expandedBarTintColor,
+                        expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                        expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                        surfaceProgress = searchSurfaceProgress,
                         isPressed = isPillPressed,
                         pressedColor = pressedContainerColor,
                     )
+                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
                     .clickable(
                         enabled = !isDragging && isInteractionEnabled,
                         interactionSource = pillInteraction,
@@ -1379,12 +1381,15 @@ fun UnifiedSearchBar(
                         blurredWallpaper = blurredWallpaper,
                         boundsInRoot = pillBoundsInRoot,
                         rootSize = rootLayoutSize,
-                        tintColor = barTintColor,
-                        tintAlphaWhenBlurred = barBlurTintAlpha,
-                        tintAlphaFallback = barFallbackTintAlpha,
-                        topLeftBorderAlpha = barTopLeftBorderAlpha,
-                        bottomRightBorderAlpha = barBottomRightBorderAlpha,
-                    ),
+                        tintColor = homeBarTintColor,
+                        tintAlphaWhenBlurred = homeBlurTintAlpha,
+                        tintAlphaFallback = homeFallbackTintAlpha,
+                        expandedTintColor = expandedBarTintColor,
+                        expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                        expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                        surfaceProgress = searchSurfaceProgress,
+                    )
+                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape),
             ) {
                 Row(
                     modifier = Modifier

@@ -1389,6 +1389,7 @@ fun RepixelLauncherRoot(
                     searchPillBounds = coords.relativeBoundsTo(rootCoords)
                 },
                 isInteractionEnabled = !isOverviewVisible,
+                overviewProgress = overviewProgress.coerceIn(0f, 1f),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()

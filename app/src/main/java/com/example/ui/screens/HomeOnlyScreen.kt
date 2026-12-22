@@ -602,6 +602,7 @@ fun HomeOnlyScreen(
                         showDockBackground = showDockBackground,
                         isDragging = dragState.isDragging,
                         isInteractionEnabled = !isOverviewActive,
+                        overviewProgress = clampedOverview,
                         draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
                         highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
                         rootCoordinates = rootCoordinates,

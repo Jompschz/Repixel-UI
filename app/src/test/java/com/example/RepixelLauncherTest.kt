@@ -4130,9 +4130,36 @@ class RepixelLauncherTest {
         assertEquals(0.60f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = false), 0.0001f)
         assertEquals(0.65f, FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme = true), 0.0001f)
 
-        // Softened 1.dp diagonal hairline border (top-left -> bottom-right)
-        assertEquals(0.28f to 0.08f, FrostedGlassTokens.borderAlphas(isDarkTheme = false))
-        assertEquals(0.16f to 0.04f, FrostedGlassTokens.borderAlphas(isDarkTheme = true))
+        // Expanded App Drawer search bar scrim alpha (high-contrast elevated Monet surface)
+        assertEquals(0.90f, FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme = false), 0.0001f)
+        assertEquals(0.92f, FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme = true), 0.0001f)
+        assertEquals(0.94f, FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA, 0.0001f)
+
+        // Smooth interpolation across drawerProgress (0f closed -> 0.5f mid -> 1f open)
+        assertEquals(
+            0.75f,
+            FrostedGlassTokens.interpolateSearchTintAlpha(
+                isDarkTheme = false,
+                isFallbackSolid = false,
+                progress = 0.5f,
+            ),
+            0.0001f,
+        )
+        val midTint = FrostedGlassTokens.interpolateSearchSurfaceTint(
+            homeTintColor = androidx.compose.ui.graphics.Color(0xFF202020),
+            expandedTintColor = androidx.compose.ui.graphics.Color(0xFF606060),
+            progress = 0.5f,
+        )
+        assertTrue(midTint.red > androidx.compose.ui.graphics.Color(0xFF202020).red)
+        assertTrue(midTint.red < androidx.compose.ui.graphics.Color(0xFF606060).red)
+        assertEquals(
+            androidx.compose.ui.graphics.Color(0xFF606060),
+            FrostedGlassTokens.interpolateSearchSurfaceTint(
+                homeTintColor = androidx.compose.ui.graphics.Color(0xFF202020),
+                expandedTintColor = androidx.compose.ui.graphics.Color(0xFF606060),
+                progress = 1f,
+            ),
+        )
 
         // App Drawer full-screen scrim alpha (scaled by drawerProgress)
         assertEquals(0.72f, FrostedGlassTokens.drawerScrimAlpha(isDarkTheme = false), 0.0001f)
