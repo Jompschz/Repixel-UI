@@ -16,8 +16,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.example.model.AppInfo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -94,6 +99,14 @@ object UnclippedAppIconLoader {
 
     private val layerCache = object : LruCache<IconLayerCacheKey, UnclippedIconLayers>(512) {}
 
+    private val inFlightLoads = ConcurrentHashMap<IconLayerCacheKey, Deferred<UnclippedIconLayers?>>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val preloadDispatcher = Dispatchers.IO.limitedParallelism(2)
+
     fun getCached(
         componentKey: String,
         isThemed: Boolean = false,
@@ -131,21 +144,63 @@ object UnclippedAppIconLoader {
             isDarkTheme = isDarkTheme,
         )
         layerCache.get(cacheKey)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            layerCache.get(cacheKey)?.let { return@withContext it }
-            val pm = context.packageManager
-            val rawDrawable = runCatching {
-                pm.getActivityIcon(ComponentName(app.packageName, app.activityName))
-            }.getOrElse {
-                runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()
-            } ?: return@withContext null
+        inFlightLoads[cacheKey]?.let { return it.await() }
 
-            val layers = extractUnclippedLayers(
-                drawable = rawDrawable,
+        val deferred = CompletableDeferred<UnclippedIconLayers?>()
+        val raced = inFlightLoads.putIfAbsent(cacheKey, deferred)
+        if (raced != null) {
+            return raced.await()
+        }
+
+        return try {
+            val result = withContext(decodeDispatcher) {
+                layerCache.get(cacheKey)?.let { return@withContext it }
+                val pm = context.packageManager
+                val rawDrawable = runCatching {
+                    pm.getActivityIcon(ComponentName(app.packageName, app.activityName))
+                }.getOrElse {
+                    runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()
+                } ?: return@withContext null
+
+                val layers = extractUnclippedLayers(
+                    drawable = rawDrawable,
+                    isThemed = isThemed,
+                )
+                layerCache.put(cacheKey, layers)
+                layers
+            }
+            deferred.complete(result)
+            result
+        } catch (t: Throwable) {
+            deferred.complete(null)
+            throw t
+        } finally {
+            inFlightLoads.remove(cacheKey, deferred)
+        }
+    }
+
+    suspend fun preload(
+        context: Context,
+        apps: List<AppInfo>,
+        isThemed: Boolean = false,
+        isDarkTheme: Boolean = false,
+    ) = withContext(preloadDispatcher) {
+        for (app in apps) {
+            yield()
+            val cacheKey = IconLayerCacheKey(
+                componentKey = app.componentKey,
                 isThemed = isThemed,
+                isDarkTheme = isDarkTheme,
             )
-            layerCache.put(cacheKey, layers)
-            layers
+            if (layerCache.get(cacheKey) != null) continue
+            runCatching {
+                load(
+                    context = context,
+                    app = app,
+                    isThemed = isThemed,
+                    isDarkTheme = isDarkTheme,
+                )
+            }
         }
     }
 

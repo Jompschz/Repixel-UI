@@ -99,6 +99,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 const val DEFAULT_REI_SEED = 0x5245504958454C4CL
 const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
@@ -243,6 +244,25 @@ private val CachedIconComposeShapes: Map<IconShape, Shape> =
         RoundedPolygonShape(polygon = CachedIconPolygons.getValue(shape))
     }
 
+private val CachedIconMorphs = ConcurrentHashMap<Pair<IconShape, IconShape>, Morph>()
+
+/**
+ * Returns a globally cached [Morph] for the `(startShape, endShape)` pair so scrolling lists
+ * never reconstruct polygon feature-mappings per item on the Main thread.
+ */
+fun getCachedIconMorph(startShape: IconShape, endShape: IconShape): Morph? {
+    if (startShape == endShape) return null
+    val key = startShape to endShape
+    CachedIconMorphs[key]?.let { return it }
+    val created = runCatching {
+        Morph(
+            start = startShape.toRoundedPolygon(),
+            end = endShape.toRoundedPolygon(),
+        )
+    }.getOrNull() ?: return null
+    return CachedIconMorphs.putIfAbsent(key, created) ?: created
+}
+
 /**
  * Returns a cached, normalized [RoundedPolygon] fitted into `[0f, 1f]` centered at `(0.5f, 0.5f)`.
  * Reusing these instances avoids recreating geometry on every frame and guarantees smooth,
@@ -365,14 +385,22 @@ private fun RoundedPolygon.rotatedAndScaledNormalized(
 class RoundedPolygonShape(
     private val polygon: RoundedPolygon,
 ) : Shape {
+    private val outlineCache = ConcurrentHashMap<Long, Outline>()
+
     override fun createOutline(
         size: Size,
         layoutDirection: LayoutDirection,
         density: Density,
     ): Outline {
+        val sizeKey = size.packedValue
+        outlineCache[sizeKey]?.let { return it }
         val androidPath = polygon.toPath()
         scaleNormalizedPathToSize(androidPath, size)
-        return Outline.Generic(androidPath.asComposePath())
+        val outline = Outline.Generic(androidPath.asComposePath())
+        if (outlineCache.size < 16) {
+            outlineCache.putIfAbsent(sizeKey, outline)
+        }
+        return outline
     }
 
     override fun equals(other: Any?): Boolean {

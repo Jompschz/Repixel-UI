@@ -54,7 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -157,6 +157,13 @@ fun AppDrawerOverlay(
     val currentContainerHeightPx by rememberUpdatedState(containerHeightPx.coerceAtLeast(1f))
     val currentOnInteractiveDraggingChanged by rememberUpdatedState(onInteractiveDrawerDraggingChanged)
     val currentOnCloseDrawer by rememberUpdatedState(onCloseDrawer)
+    val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
+    val currentOnAppClick by rememberUpdatedState(onAppClick)
+    val currentOnAppLongClick by rememberUpdatedState(onAppLongClick)
+    val currentOnStartAppDrag by rememberUpdatedState(onStartAppDrag)
+    val currentOnStartAppDragWithIcon by rememberUpdatedState(onStartAppDragWithIcon)
+    val currentOnShowAppContextMenu by rememberUpdatedState(onShowAppContextMenu)
+    val currentOnDismissAppContextMenu by rememberUpdatedState(onDismissAppContextMenu)
     var isDismissing by remember { mutableStateOf(false) }
     var hasFiredGestureStartHaptic by remember { mutableStateOf(false) }
     var hasDismissedKeyboardThisDrag by remember { mutableStateOf(false) }
@@ -528,11 +535,48 @@ fun AppDrawerOverlay(
                             val isScrolledDown by remember(gridState) {
                                 derivedStateOf { gridState.canScrollBackward }
                             }
-                            val topFadeStrength by animateFloatAsState(
+                            val topFadeStrengthState = animateFloatAsState(
                                 targetValue = if (isScrolledDown) 1f else 0f,
                                 animationSpec = tween(durationMillis = 160),
                                 label = "drawer_top_alpha_mask",
                             )
+                            val topFadeStrengthProvider = remember(topFadeStrengthState) {
+                                { topFadeStrengthState.value }
+                            }
+                            val isDrawerMorphActive by remember(drawerProgress) {
+                                derivedStateOf { drawerProgress.value < 0.999f }
+                            }
+                            val sharedMorphProgressProvider = remember(drawerProgress, debugFlags.morphStartThreshold) {
+                                {
+                                    computeDrawerIconMorphProgress(
+                                        drawerProgress = drawerProgress.value,
+                                        morphStartThreshold = debugFlags.morphStartThreshold,
+                                    )
+                                }
+                            }
+                            val activeMorphProgressProvider = if (isDrawerIconMorphEnabled && isDrawerMorphActive) {
+                                sharedMorphProgressProvider
+                            } else {
+                                null
+                            }
+                            val stableRootCoordinates = remember {
+                                { currentRootCoordinates() }
+                            }
+                            val hasDragWithIcon = onStartAppDragWithIcon != null
+                            val hasContextMenu = onShowAppContextMenu != null
+                            val hasDismissContextMenu = onDismissAppContextMenu != null
+                            val stableDismissContextMenu = remember(hasDismissContextMenu) {
+                                if (hasDismissContextMenu) {
+                                    {
+                                        currentOnDismissAppContextMenu?.invoke()
+                                        Unit
+                                    }
+                                } else {
+                                    null
+                                }
+                            }
+                            val itemVerticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp
+                            val useItemWallpaperShadow = useBlurredSurfaces && blurredWallpaper != null
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
@@ -544,7 +588,7 @@ fun AppDrawerOverlay(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .drawerScrollAlphaMask(
-                                        topFadeStrength = topFadeStrength,
+                                        topFadeStrengthProvider = topFadeStrengthProvider,
                                         bottomFadeStartDp = DRAWER_BOTTOM_FADE_START_DP,
                                         bottomFadeEndDp = DRAWER_BOTTOM_FADE_END_DP,
                                     )
@@ -555,39 +599,49 @@ fun AppDrawerOverlay(
                                     key = { it.componentKey },
                                     contentType = { "app_item" },
                                 ) { app ->
+                                    val onItemClick = remember(app) { { currentOnAppClick(app) } }
+                                    val onItemLongClick = remember(app) { { currentOnAppLongClick(app) } }
+                                    val onItemDragStart = remember(app) {
+                                        { rootPos: Offset -> currentOnStartAppDrag(app, rootPos) }
+                                    }
+                                    val onItemDragStartWithIcon = remember(app, hasDragWithIcon) {
+                                        if (hasDragWithIcon) {
+                                            { rootPos: Offset, iconTopLeft: Offset? ->
+                                                currentOnStartAppDragWithIcon?.invoke(app, rootPos, iconTopLeft)
+                                                Unit
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                    }
+                                    val onItemShowContextMenu = remember(app, hasContextMenu) {
+                                        if (hasContextMenu) {
+                                            { anchorBounds: Rect ->
+                                                currentOnShowAppContextMenu?.invoke(app, anchorBounds)
+                                                Unit
+                                            }
+                                        } else {
+                                            null
+                                        }
+                                    }
                                     AppGridItem(
                                         app = app,
                                         loadIcon = loadIcon,
                                         getCachedIcon = getCachedIcon,
-                                        onClick = { onAppClick(app) },
-                                        onLongClick = { onAppLongClick(app) },
+                                        onClick = onItemClick,
+                                        onLongClick = onItemLongClick,
                                         iconSize = drawerIconSize,
                                         showLabel = showAppLabels,
                                         labelColor = drawerContentColor,
-                                        useWallpaperTextShadow = useBlurredSurfaces && blurredWallpaper != null,
-                                        verticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp,
+                                        useWallpaperTextShadow = useItemWallpaperShadow,
+                                        verticalPadding = itemVerticalPadding,
                                         requireDragMovement = true,
-                                        rootCoordinates = rootCoordinates,
-                                        onDragStart = { rootPos -> onStartAppDrag(app, rootPos) },
-                                        onDragStartWithIconPos = onStartAppDragWithIcon?.let { handler ->
-                                            { rootPos, iconTopLeft ->
-                                                handler(app, rootPos, iconTopLeft)
-                                            }
-                                        },
-                                        onShowContextMenu = onShowAppContextMenu?.let { handler ->
-                                            { anchorBounds -> handler(app, anchorBounds) }
-                                        },
-                                        onDismissContextMenu = onDismissAppContextMenu,
-                                        morphFromCircleProgress = if (isDrawerIconMorphEnabled) {
-                                            {
-                                                computeDrawerIconMorphProgress(
-                                                    drawerProgress = drawerProgress.value,
-                                                    morphStartThreshold = debugFlags.morphStartThreshold,
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
+                                        rootCoordinates = stableRootCoordinates,
+                                        onDragStart = onItemDragStart,
+                                        onDragStartWithIconPos = onItemDragStartWithIcon,
+                                        onShowContextMenu = onItemShowContextMenu,
+                                        onDismissContextMenu = stableDismissContextMenu,
+                                        morphFromCircleProgress = activeMorphProgressProvider,
                                     )
                                 }
                             }
@@ -626,38 +680,69 @@ fun AppDrawerOverlay(
  * without any solid-color gradient bands or clipping of the wallpaper layer.
  */
 private fun Modifier.drawerScrollAlphaMask(
-    topFadeStrength: Float,
+    topFadeStrengthProvider: () -> Float,
     bottomFadeStartDp: Dp,
     bottomFadeEndDp: Dp,
 ): Modifier = this
     .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        if (size.height <= 0f) return@drawWithContent
+    .drawWithCache {
+        val height = size.height
+        if (height <= 0f) {
+            return@drawWithCache onDrawWithContent { drawContent() }
+        }
 
         val topFadeEndFraction = 0.05f
-        val topEdgeAlpha = (1f - topFadeStrength.coerceIn(0f, 1f))
         val bottomFadeStartPx = bottomFadeStartDp.toPx()
         val bottomFadeEndPx = bottomFadeEndDp.toPx()
-
-        val bottomStartFraction = ((size.height - bottomFadeStartPx) / size.height)
+        val bottomStartFraction = ((height - bottomFadeStartPx) / height)
             .coerceIn(0.70f, 0.90f)
-        val bottomEndFraction = ((size.height - bottomFadeEndPx) / size.height)
+        val bottomEndFraction = ((height - bottomFadeEndPx) / height)
             .coerceIn((bottomStartFraction + 0.03f).coerceAtMost(0.98f), 1.0f)
 
-        val maskBrush = Brush.verticalGradient(
+        val bottomOnlyBrush = Brush.verticalGradient(
             colorStops = arrayOf(
-                0.00f to Color.Black.copy(alpha = topEdgeAlpha),
+                0.00f to Color.Black,
                 topFadeEndFraction to Color.Black,
                 bottomStartFraction to Color.Black,
                 bottomEndFraction to Color.Transparent,
                 1.00f to Color.Transparent,
             ),
             startY = 0f,
-            endY = size.height,
+            endY = height,
         )
-        drawRect(
-            brush = maskBrush,
-            blendMode = BlendMode.DstIn,
+        val fullTopAndBottomBrush = Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Transparent,
+                topFadeEndFraction to Color.Black,
+                bottomStartFraction to Color.Black,
+                bottomEndFraction to Color.Transparent,
+                1.00f to Color.Transparent,
+            ),
+            startY = 0f,
+            endY = height,
         )
+
+        onDrawWithContent {
+            drawContent()
+            val topFade = topFadeStrengthProvider().coerceIn(0f, 1f)
+            val maskBrush = when {
+                topFade <= 0.001f -> bottomOnlyBrush
+                topFade >= 0.999f -> fullTopAndBottomBrush
+                else -> Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.Black.copy(alpha = 1f - topFade),
+                        topFadeEndFraction to Color.Black,
+                        bottomStartFraction to Color.Black,
+                        bottomEndFraction to Color.Transparent,
+                        1.00f to Color.Transparent,
+                    ),
+                    startY = 0f,
+                    endY = height,
+                )
+            }
+            drawRect(
+                brush = maskBrush,
+                blendMode = BlendMode.DstIn,
+            )
+        }
     }

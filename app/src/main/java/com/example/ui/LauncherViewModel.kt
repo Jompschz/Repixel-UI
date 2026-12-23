@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -25,6 +26,7 @@ import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -769,9 +771,31 @@ class LauncherViewModel(
             apps.forEach { if (it.componentKey in priorityKeys) add(it) }
             apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
         }
+        val appContext = getApplication<Application>()
+        val isDarkTheme = when (state.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> {
+                (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+        val shouldPreloadUnclipped = _isReiEnabled.value ||
+            _globalIconShape.value != IconShape.CIRCLE ||
+            state.themedIconsEnabled ||
+            _customIconShapes.value.isNotEmpty() ||
+            _reiCustomShapes.value.isNotEmpty()
         iconPreloadJob?.cancel()
         iconPreloadJob = viewModelScope.launch {
             appsRepository.preloadIcons(prioritizedApps)
+            if (shouldPreloadUnclipped) {
+                UnclippedAppIconLoader.preload(
+                    context = appContext,
+                    apps = prioritizedApps,
+                    isThemed = state.themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                )
+            }
         }
     }
 

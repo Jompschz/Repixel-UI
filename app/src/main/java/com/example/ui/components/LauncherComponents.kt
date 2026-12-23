@@ -126,6 +126,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -1047,23 +1048,11 @@ fun AppIconGraphic(
     )
     val startShape = if (isReiEnabled) reiBaseShape else globalShape
     val endShape = effectiveIconShape
-    val activeMorph = remember(startShape, endShape) {
-        if (startShape == endShape) {
-            null
-        } else {
-            runCatching {
-                Morph(
-                    start = startShape.toRoundedPolygon(),
-                    end = endShape.toRoundedPolygon(),
-                )
-            }.getOrNull()
-        }
-    }
     val liveMorph = if (morphFromCircleProgress != null &&
         shapeOverride == null &&
         startShape != endShape
     ) {
-        activeMorph
+        getCachedIconMorph(startShape = startShape, endShape = endShape)
     } else {
         null
     }
@@ -1597,9 +1586,34 @@ fun AppGridItem(
         Modifier
     }
 
+    val itemPositionedModifier = if (onIconPositioned != null) {
+        Modifier.onGloballyPositioned { itemCoordsHolder.coords = it }
+    } else {
+        Modifier.onPlaced { itemCoordsHolder.coords = it }
+    }
+    val iconPositionedModifier = when {
+        onIconPositioned != null -> Modifier.onGloballyPositioned { coords ->
+            iconCoordsHolder.coords = coords
+            val iconTopLeft = coords.relativeOffsetTo(currentRootCoordinates?.invoke(), Offset.Zero)
+            currentOnIconPositioned?.invoke(iconTopLeft)
+        }
+        onDragStartWithIconPos != null -> Modifier.onPlaced { coords ->
+            iconCoordsHolder.coords = coords
+        }
+        else -> Modifier
+    }
+    val baseBodySmall = MaterialTheme.typography.bodySmall
+    val labelTextStyle = remember(baseBodySmall) {
+        baseBodySmall.copy(
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+
     Column(
         modifier = modifier
-            .onGloballyPositioned { itemCoordsHolder.coords = it }
+            .then(itemPositionedModifier)
             .clip(RoundedCornerShape(22.dp))
             .background(highlightBackground)
             .then(highlightModifier)
@@ -1616,22 +1630,14 @@ fun AppGridItem(
             size = iconSize,
             morphFromCircleProgress = morphFromCircleProgress,
             modifier = Modifier
-                .onGloballyPositioned { coords ->
-                    iconCoordsHolder.coords = coords
-                    val iconTopLeft = coords.relativeOffsetTo(currentRootCoordinates?.invoke(), Offset.Zero)
-                    currentOnIconPositioned?.invoke(iconTopLeft)
-                }
+                .then(iconPositionedModifier)
                 .testTag("grid_icon_${app.packageName}"),
         )
         if (showLabel) {
             Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = app.label,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = labelTextStyle,
                 color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
