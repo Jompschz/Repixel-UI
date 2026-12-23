@@ -35,6 +35,7 @@ import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -764,6 +765,12 @@ class LauncherViewModel(
 
     fun refreshInstalledApps(changedPackageName: String? = null) {
         viewModelScope.launch {
+            val shouldPreloadPrefsForWarmup = _initialSetupState.value.isVisible && initialWarmupJob == null
+            val prefsDeferred = if (shouldPreloadPrefsForWarmup) {
+                async { preferencesSnapshotFlow.first() }
+            } else {
+                null
+            }
             val apps = appsRepository.loadLaunchableApps()
             val resolvedDefaultDock = appsRepository.resolveDefaultDockApps(apps)
             val seededHomePlacements = if (apps.isNotEmpty()) {
@@ -771,6 +778,7 @@ class LauncherViewModel(
             } else {
                 emptyList()
             }
+            val preloadedPrefs = prefsDeferred?.await()
             val appsChanged = allAppsFlow.value != apps ||
                 defaultDockAppsFlow.value != resolvedDefaultDock ||
                 isLoadingFlow.value
@@ -788,6 +796,7 @@ class LauncherViewModel(
                         apps = apps,
                         defaultDock = resolvedDefaultDock,
                         extraHomePlacements = seededHomePlacements,
+                        preloadedPrefs = preloadedPrefs,
                     )
                 }
             } else if (!changedPackageName.isNullOrBlank()) {
@@ -843,6 +852,7 @@ class LauncherViewModel(
         apps: List<AppInfo>,
         defaultDock: List<AppInfo>,
         extraHomePlacements: List<HomeItemPlacement> = emptyList(),
+        preloadedPrefs: PreferencesSnapshot? = null,
     ) {
         val totalCount = apps.size
         if (totalCount == 0) {
@@ -863,7 +873,7 @@ class LauncherViewModel(
             try {
                 // Wait for real DataStore preferences before resolving (isThemed, isDarkTheme)
                 // so IconLayerCacheKey matches what AppIconGraphic queries on first drawer open.
-                val prefs = preferencesSnapshotFlow.first()
+                val prefs = preloadedPrefs ?: preferencesSnapshotFlow.first()
                 val prioritizedApps = prioritizeAppsForPreload(
                     apps = apps,
                     defaultDock = defaultDock,

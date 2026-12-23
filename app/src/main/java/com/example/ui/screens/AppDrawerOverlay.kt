@@ -81,6 +81,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -409,6 +411,9 @@ fun AppDrawerOverlay(
     val rootLayoutSize = LocalRootLayoutSize.current
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var gridContainerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    val isDrawerInteractive by remember(drawerProgress) {
+        derivedStateOf { drawerProgress.value > 0.001f }
+    }
 
     Box(
         modifier = modifier
@@ -420,22 +425,27 @@ fun AppDrawerOverlay(
                     containerBoundsInRoot = bounds
                 }
             }
-            .pointerInput(drawerProgress, keyboardDismissDragSlopPx) {
-                val velocityTracker = VelocityTracker()
-                var dragAccumulatedForKeyboard = 0f
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val downRootPos = containerBoundsInRoot?.let { bounds ->
-                        Offset(bounds.left + down.position.x, bounds.top + down.position.y)
-                    }
-                    // When the drawer is fully open and touch starts inside the apps grid,
-                    // exit immediately so LazyVerticalGrid + NestedScrollConnection own the scroll cleanly.
-                    val startedInsideOpenGrid = drawerProgress.value >= 0.999f &&
-                        downRootPos != null &&
-                        gridContainerBoundsInRoot?.contains(downRootPos) == true
-                    if (startedInsideOpenGrid) {
-                        return@awaitEachGesture
-                    }
+            .then(
+                if (isDrawerInteractive) {
+                    Modifier.pointerInput(drawerProgress, keyboardDismissDragSlopPx) {
+                        val velocityTracker = VelocityTracker()
+                        var dragAccumulatedForKeyboard = 0f
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (drawerProgress.value <= 0.001f) {
+                                return@awaitEachGesture
+                            }
+                            val downRootPos = containerBoundsInRoot?.let { bounds ->
+                                Offset(bounds.left + down.position.x, bounds.top + down.position.y)
+                            }
+                            // When the drawer is fully open and touch starts inside the apps grid,
+                            // exit immediately so LazyVerticalGrid + NestedScrollConnection own the scroll cleanly.
+                            val startedInsideOpenGrid = drawerProgress.value >= 0.999f &&
+                                downRootPos != null &&
+                                gridContainerBoundsInRoot?.contains(downRootPos) == true
+                            if (startedInsideOpenGrid) {
+                                return@awaitEachGesture
+                            }
 
                     velocityTracker.resetTracking()
                     dragAccumulatedForKeyboard = 0f
@@ -497,7 +507,11 @@ fun AppDrawerOverlay(
                         }
                     }
                 }
-            },
+                    }
+                } else {
+                    Modifier
+                }
+            ),
     ) {
         val currentSheetTranslationY: () -> Float = {
             val progress = drawerProgress.value.coerceIn(0f, 1f)
@@ -507,7 +521,9 @@ fun AppDrawerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = currentSheetTranslationY()
+                    val progress = drawerProgress.value.coerceIn(0f, 1f)
+                    translationY = (1f - progress) * currentContainerHeightPx
+                    alpha = if (progress <= 0.001f) 0f else 1f
                 }
                 .testTag("app_drawer_sheet"),
             color = Color.Transparent,
@@ -529,6 +545,11 @@ fun AppDrawerOverlay(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .semantics {
+                            if (!isDrawerInteractive) {
+                                hideFromAccessibility()
+                            }
+                        }
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(horizontal = if (gridSize.columns >= 5) 12.dp else 16.dp),
@@ -727,6 +748,7 @@ fun AppDrawerOverlay(
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
                                 state = gridState,
+                                userScrollEnabled = isDrawerInteractive,
                                 // Top padding sits cleanly below drag handle; bottom keeps last row fully above fade start
                                 contentPadding = PaddingValues(top = 14.dp, bottom = DRAWER_GRID_BOTTOM_PADDING_DP),
                                 horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
@@ -743,8 +765,20 @@ fun AppDrawerOverlay(
                                     key = { it.componentKey },
                                     contentType = { "app_item" },
                                 ) { app ->
-                                    val onItemClick = remember(app) { { currentOnAppClick(app) } }
-                                    val onItemLongClick = remember(app) { { currentOnAppLongClick(app) } }
+                                    val onItemClick = remember(app) {
+                                        {
+                                            if (drawerProgress.value > 0.001f) {
+                                                currentOnAppClick(app)
+                                            }
+                                        }
+                                    }
+                                    val onItemLongClick = remember(app) {
+                                        {
+                                            if (drawerProgress.value > 0.001f) {
+                                                currentOnAppLongClick(app)
+                                            }
+                                        }
+                                    }
                                     val onItemDragStart = remember(app) {
                                         { rootPos: Offset -> currentOnStartAppDrag(app, rootPos) }
                                     }
@@ -786,6 +820,11 @@ fun AppDrawerOverlay(
                                         onShowContextMenu = onItemShowContextMenu,
                                         onDismissContextMenu = stableDismissContextMenu,
                                         morphFromCircleProgress = activeMorphProgressProvider,
+                                        iconTestTag = if (isDrawerInteractive) {
+                                            "grid_icon_${app.packageName}"
+                                        } else {
+                                            "drawer_prewarm_icon_${app.packageName}"
+                                        },
                                     )
                                 }
                             }
@@ -826,6 +865,7 @@ fun AppDrawerOverlay(
                         .fillMaxWidth()
                         .zIndex(1f)
                         .clickable(
+                            enabled = isDrawerInteractive,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},

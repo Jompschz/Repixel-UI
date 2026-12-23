@@ -1418,6 +1418,7 @@ fun AppGridItem(
     onShowContextMenu: ((Rect) -> Unit)? = null,
     onDismissContextMenu: (() -> Unit)? = null,
     morphFromCircleProgress: (() -> Float)? = null,
+    iconTestTag: String = "grid_icon_${app.packageName}",
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -1763,7 +1764,7 @@ fun AppGridItem(
             morphFromCircleProgress = morphFromCircleProgress,
             modifier = Modifier
                 .then(iconPositionedModifier)
-                .testTag("grid_icon_${app.packageName}"),
+                .testTag(iconTestTag),
         )
         if (showLabel) {
             Spacer(modifier = Modifier.height(labelSpacing))

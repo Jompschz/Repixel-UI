@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
@@ -4713,7 +4714,7 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("repixel_root_surface").assertIsDisplayed()
         composeRule.onNodeWithTag("home_drawer_mode_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsNotDisplayed()
     }
 
     @Test
@@ -6736,5 +6737,69 @@ class RepixelLauncherTest {
         assertTrue(prefsRepo.homeItems.first().isEmpty())
         assertEquals(null, prefsRepo.seedDefaultHomeAppsIfNeeded(listOf(playStore, gmail, photos, youtube)))
         assertTrue(prefsRepo.homeItems.first().isEmpty())
+    }
+
+    @Test
+    fun appDrawer_remainsComposedInBackgroundWhenClosedAndBecomesInteractiveOnOpen() {
+        var isDrawerOpen by mutableStateOf(false)
+        var clickedApp: AppInfo? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { app ->
+                        clickedApp = app
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Drawer grid & items remain mounted in memory while hidden off-screen (alpha=0f, translationY=containerHeightPx)
+        composeRule.onNodeWithTag("app_drawer_sheet").assertExists().assertIsNotDisplayed()
+        composeRule.onNodeWithTag("drawer_apps_grid").assertExists().assertIsNotDisplayed()
+        composeRule.onNodeWithTag("drawer_prewarm_icon_${sampleApps.first().packageName}", useUnmergedTree = true)
+            .assertExists()
+            .assertIsNotDisplayed()
+
+        // Opening the drawer displays the pre-composed grid and activates item clicks
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("grid_icon_${sampleApps.first().packageName}", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(sampleApps.first(), clickedApp)
     }
 }

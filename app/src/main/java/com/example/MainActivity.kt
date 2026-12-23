@@ -1679,12 +1679,11 @@ fun RepixelLauncherRoot(
         val isDrawerProgressVisible by remember {
             derivedStateOf { drawerProgress.value > 0.001f }
         }
-        val showDrawerOverlay = !uiState.isSettingsOpen &&
+        val keepDrawerOverlayMounted = !uiState.isSettingsOpen &&
             !uiState.isCapturingBlurWallpaper &&
-            uiState.launcherMode == LauncherMode.APP_DRAWER &&
-            (uiState.isDrawerOpen || isDrawerProgressVisible)
+            uiState.launcherMode == LauncherMode.APP_DRAWER
 
-        if (showDrawerOverlay) {
+        if (keepDrawerOverlayMounted) {
             AppDrawerOverlay(
                 apps = uiState.filteredApps,
                 gridSize = uiState.homeGridSize,
