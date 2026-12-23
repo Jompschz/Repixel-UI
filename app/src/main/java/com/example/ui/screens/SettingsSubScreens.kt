@@ -195,7 +195,7 @@ internal fun IconsAppearanceSettingsContent(
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
-    isReiEnabled: Boolean = false,
+    isReiEnabled: Boolean = true,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
     reiBaseShape: IconShape = IconShape.CIRCLE,

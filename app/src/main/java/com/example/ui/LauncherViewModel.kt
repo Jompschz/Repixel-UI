@@ -84,7 +84,7 @@ class LauncherViewModel(
     val globalIconShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
 
     private val _isReiEnabled = MutableStateFlow(
-        uiShapePrefs.getBoolean(KEY_REI_ENABLED, false)
+        uiShapePrefs.getBoolean(KEY_REI_ENABLED, true)
     )
     val isReiEnabled: StateFlow<Boolean> = _isReiEnabled.asStateFlow()
 
@@ -733,6 +733,11 @@ class LauncherViewModel(
         viewModelScope.launch {
             val apps = appsRepository.loadLaunchableApps()
             val resolvedDefaultDock = appsRepository.resolveDefaultDockApps(apps)
+            val seededHomePlacements = if (apps.isNotEmpty()) {
+                preferencesRepository.seedDefaultHomeAppsIfNeeded(apps).orEmpty()
+            } else {
+                emptyList()
+            }
             val appsChanged = allAppsFlow.value != apps ||
                 defaultDockAppsFlow.value != resolvedDefaultDock ||
                 isLoadingFlow.value
@@ -742,18 +747,23 @@ class LauncherViewModel(
                 isLoadingFlow.value = false
             }
             if (apps.isNotEmpty()) {
-                scheduleIconPreload(apps, resolvedDefaultDock)
+                scheduleIconPreload(apps, resolvedDefaultDock, seededHomePlacements)
             }
         }
     }
 
-    private fun scheduleIconPreload(apps: List<AppInfo>, defaultDock: List<AppInfo>) {
+    private fun scheduleIconPreload(
+        apps: List<AppInfo>,
+        defaultDock: List<AppInfo>,
+        extraHomePlacements: List<HomeItemPlacement> = emptyList(),
+    ) {
         if (apps.isEmpty()) return
         val state = uiState.value
         val priorityKeys = buildSet {
             state.dockSlots.forEach { if (it != null) add(it.componentKey) }
             defaultDock.forEach { add(it.componentKey) }
             state.homeItems.forEach { add(it.app.componentKey) }
+            extraHomePlacements.forEach { add(it.componentKey) }
         }
         val prioritizedApps = buildList(apps.size) {
             apps.forEach { if (it.componentKey in priorityKeys) add(it) }
@@ -1411,6 +1421,6 @@ class LauncherViewModel(
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
-        const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 50
+        const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
     }
 }

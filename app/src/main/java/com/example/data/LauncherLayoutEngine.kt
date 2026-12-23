@@ -35,6 +35,37 @@ object LauncherLayoutEngine {
         return null
     }
 
+    val DEFAULT_HOME_APP_PACKAGES: List<String> = listOf(
+        "com.android.vending",
+        "com.google.android.gm",
+        "com.google.android.apps.photos",
+        "com.google.android.youtube",
+    )
+
+    fun buildDefaultHomePlacements(
+        allApps: List<AppInfo>,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
+        if (allApps.isEmpty()) return emptyList()
+        val matchedApps = DEFAULT_HOME_APP_PACKAGES
+            .mapNotNull { pkg -> allApps.firstOrNull { it.packageName == pkg } }
+            .distinctBy { it.componentKey }
+            .take(gridSize.columns)
+        if (matchedApps.isEmpty()) return emptyList()
+
+        val bottomRow = (gridSize.rows - 1).coerceAtLeast(0)
+        return matchedApps.mapIndexed { colIndex, app ->
+            HomeItemPlacement(
+                packageName = app.packageName,
+                componentKey = app.componentKey,
+                page = 0,
+                column = colIndex,
+                row = bottomRow,
+                id = "default_home_${app.packageName}",
+            )
+        }
+    }
+
     fun buildDefaultHomeOnlyPlacements(
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,

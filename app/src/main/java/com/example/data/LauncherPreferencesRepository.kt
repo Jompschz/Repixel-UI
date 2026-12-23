@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.AppInfo
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
@@ -48,6 +49,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val DOCK_ITEMS_JSON = stringPreferencesKey("dock_items_json")
         val DOCK_CUSTOMIZED = booleanPreferencesKey("dock_customized")
         val HOME_ITEMS_JSON = stringPreferencesKey("home_items_json")
+        val HAS_SEEDED_DEFAULT_HOME = booleanPreferencesKey("has_seeded_default_home")
         val HOME_ONLY_ITEMS_JSON = stringPreferencesKey("home_only_items_json")
         val DEFAULT_HOME_PAGE = intPreferencesKey("default_home_page")
         val INVOCATION_HALO_ENABLED = booleanPreferencesKey("invocation_halo_enabled")
@@ -74,7 +76,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val showHomeAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.SHOW_HOME_LABELS] ?: true
+        prefs[Keys.SHOW_HOME_LABELS] ?: false
     }
 
     val showDrawerAppLabels: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -82,7 +84,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val enhancedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.ENHANCED_ICONS_ENABLED] ?: false
+        prefs[Keys.ENHANCED_ICONS_ENABLED] ?: true
     }
 
     val themedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -98,7 +100,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val showDockBackground: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.SHOW_DOCK_BACKGROUND] ?: true
+        prefs[Keys.SHOW_DOCK_BACKGROUND] ?: false
     }
 
     val searchSpherePosition: Flow<SearchSpherePosition> = context.repixelDataStore.data.map { prefs ->
@@ -146,6 +148,10 @@ class LauncherPreferencesRepository(private val context: Context) {
     val homeItems: Flow<List<HomeItemPlacement>> = context.repixelDataStore.data.map { prefs ->
         val raw = prefs[Keys.HOME_ITEMS_JSON]
         if (raw.isNullOrBlank()) emptyList() else decodeHomeItemsJson(raw)
+    }
+
+    val hasSeededDefaultHome: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.HAS_SEEDED_DEFAULT_HOME] ?: false
     }
 
     val homeOnlyItems: Flow<List<HomeItemPlacement>?> = context.repixelDataStore.data.map { prefs ->
@@ -294,7 +300,45 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setHomeItems(items: List<HomeItemPlacement>) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.HOME_ITEMS_JSON] = encodeHomeItemsJson(items)
+            prefs[Keys.HAS_SEEDED_DEFAULT_HOME] = true
         }
+    }
+
+    /**
+     * Seeds the 4 default Home screen apps (Play Store, Gmail, Google Photos, YouTube) on a clean
+     * install once real launchable apps have been loaded.
+     *
+     * Atomically checks [Keys.HAS_SEEDED_DEFAULT_HOME] and existing [Keys.HOME_ITEMS_JSON] inside
+     * DataStore so concurrent refreshes cannot duplicate placements or overwrite user edits.
+     * Never sets [Keys.HAS_SEEDED_DEFAULT_HOME] when [allApps] is empty or zero default apps match.
+     */
+    suspend fun seedDefaultHomeAppsIfNeeded(allApps: List<AppInfo>): List<HomeItemPlacement>? {
+        if (allApps.isEmpty()) return null
+        var seededPlacements: List<HomeItemPlacement>? = null
+        context.repixelDataStore.edit { prefs ->
+            if (prefs[Keys.HAS_SEEDED_DEFAULT_HOME] == true) {
+                return@edit
+            }
+            val existingRaw = prefs[Keys.HOME_ITEMS_JSON]
+            if (!existingRaw.isNullOrBlank() && decodeHomeItemsJson(existingRaw).isNotEmpty()) {
+                prefs[Keys.HAS_SEEDED_DEFAULT_HOME] = true
+                return@edit
+            }
+            val gridSize = HomeGridSize.entries.firstOrNull {
+                it.name == prefs[Keys.HOME_GRID_SIZE]
+            } ?: HomeGridSize.GRID_4X6
+            val candidates = LauncherLayoutEngine.buildDefaultHomePlacements(
+                allApps = allApps,
+                gridSize = gridSize,
+            )
+            if (candidates.isEmpty()) {
+                return@edit
+            }
+            prefs[Keys.HOME_ITEMS_JSON] = encodeHomeItemsJson(candidates)
+            prefs[Keys.HAS_SEEDED_DEFAULT_HOME] = true
+            seededPlacements = candidates
+        }
+        return seededPlacements
     }
 
     suspend fun setHomeOnlyItems(items: List<HomeItemPlacement>) {

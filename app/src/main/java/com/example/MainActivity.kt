@@ -457,7 +457,7 @@ fun RepixelLauncherRoot(
     onSelectCustomIconShape: (String, IconShape) -> Unit = { _, _ -> },
     onResetCustomIconShape: (String) -> Unit = {},
     onResetAllCustomIconShapes: () -> Unit = {},
-    isReiEnabled: Boolean = false,
+    isReiEnabled: Boolean = true,
     reiSeed: Long = DEFAULT_REI_SEED,
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     reiBaseShape: IconShape = IconShape.CIRCLE,

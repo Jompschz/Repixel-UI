@@ -309,7 +309,7 @@ fun LayoutCoordinates.relativeOffsetTo(rootCoords: LayoutCoordinates?, localOffs
 
 private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
-val LocalEnhancedIconsEnabled = compositionLocalOf { false }
+val LocalEnhancedIconsEnabled = compositionLocalOf { true }
 val LocalIconBevelDarkTheme = compositionLocalOf { false }
 val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.LOW }
 val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }

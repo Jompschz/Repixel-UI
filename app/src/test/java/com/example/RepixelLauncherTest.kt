@@ -371,6 +371,7 @@ class RepixelLauncherTest {
                         dockApps = thirtyApps.take(4),
                         launcherMode = LauncherMode.HOME_ONLY,
                         homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
                     ),
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -416,7 +417,8 @@ class RepixelLauncherTest {
         var defaultLauncherClicked = false
 
         var enhancedIconsEnabled: Boolean? = null
-        assertFalse(LauncherUiState().enhancedIconsEnabled)
+        assertTrue(LauncherUiState().enhancedIconsEnabled)
+        assertFalse(LauncherUiState().showHomeAppLabels)
 
         composeRule.setContent {
             RepixelTheme {
@@ -1742,7 +1744,7 @@ class RepixelLauncherTest {
     @Test
     fun dockBackground_isEnabledByDefaultAndSearchBarAppearsInHomeOnlyMode() {
         val defaultState = LauncherUiState()
-        assertTrue(defaultState.showDockBackground)
+        assertFalse(defaultState.showDockBackground)
 
         var mode by mutableStateOf(LauncherMode.APP_DRAWER)
         var launchedApp: AppInfo? = null
@@ -3521,7 +3523,7 @@ class RepixelLauncherTest {
 
     @Test
     fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
-        assertFalse(LauncherUiState().enhancedIconsEnabled)
+        assertTrue(LauncherUiState().enhancedIconsEnabled)
         assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
@@ -6663,5 +6665,76 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultHomeSeeding_placesGoogleAppsOnBottomRowAndGuardsEmptyLoadsAndReSeeding() = kotlinx.coroutines.runBlocking {
+        val playStore = AppInfo("Play Store", "com.android.vending", "AssetBrowserActivity")
+        val gmail = AppInfo("Gmail", "com.google.android.gm", "ConversationListActivityGmail")
+        val photos = AppInfo("Fotos", "com.google.android.apps.photos", "HomeActivity")
+        val youtube = AppInfo("YouTube", "com.google.android.youtube", "HomeActivity")
+        val otherApp = AppInfo("Calculadora", "com.example.calc", "MainActivity")
+
+        // 1. Pure layout engine checks across 4x6, 4x7, and 5x6 grids
+        assertTrue(LauncherLayoutEngine.buildDefaultHomePlacements(emptyList(), HomeGridSize.GRID_4X6).isEmpty())
+        assertTrue(LauncherLayoutEngine.buildDefaultHomePlacements(listOf(otherApp), HomeGridSize.GRID_4X6).isEmpty())
+
+        val partial = LauncherLayoutEngine.buildDefaultHomePlacements(
+            allApps = listOf(otherApp, youtube, playStore),
+            gridSize = HomeGridSize.GRID_4X7,
+        )
+        assertEquals(listOf("com.android.vending", "com.google.android.youtube"), partial.map { it.packageName })
+        assertEquals(listOf(0, 1), partial.map { it.column })
+        assertTrue(partial.all { it.page == 0 && it.row == 6 })
+
+        val allFour5x6 = LauncherLayoutEngine.buildDefaultHomePlacements(
+            allApps = listOf(youtube, otherApp, photos, gmail, playStore),
+            gridSize = HomeGridSize.GRID_5X6,
+        )
+        assertEquals(
+            listOf(
+                "com.android.vending",
+                "com.google.android.gm",
+                "com.google.android.apps.photos",
+                "com.google.android.youtube",
+            ),
+            allFour5x6.map { it.packageName },
+        )
+        assertEquals(listOf(0, 1, 2, 3), allFour5x6.map { it.column })
+        assertTrue(allFour5x6.all { it.page == 0 && it.row == 5 })
+
+        // 2. DataStore persistence & race-guard checks
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefsRepo = com.example.data.LauncherPreferencesRepository(context)
+
+        // Empty or non-matching app list must NOT set hasSeededDefaultHome = true
+        assertEquals(null, prefsRepo.seedDefaultHomeAppsIfNeeded(emptyList()))
+        assertFalse(prefsRepo.hasSeededDefaultHome.first())
+        assertEquals(null, prefsRepo.seedDefaultHomeAppsIfNeeded(listOf(otherApp)))
+        assertFalse(prefsRepo.hasSeededDefaultHome.first())
+
+        // Once real installed apps arrive, seeds all 4 on page 0 bottom row (row 5 in default 4x6) and persists
+        val seeded = prefsRepo.seedDefaultHomeAppsIfNeeded(listOf(otherApp, youtube, gmail, photos, playStore))
+        assertNotNull(seeded)
+        assertEquals(4, seeded!!.size)
+        assertEquals(
+            listOf(
+                "com.android.vending",
+                "com.google.android.gm",
+                "com.google.android.apps.photos",
+                "com.google.android.youtube",
+            ),
+            seeded.map { it.packageName },
+        )
+        assertEquals(listOf(0, 1, 2, 3), seeded.map { it.column })
+        assertTrue(seeded.all { it.page == 0 && it.row == 5 })
+        assertTrue(prefsRepo.hasSeededDefaultHome.first())
+        assertEquals(4, prefsRepo.homeItems.first().size)
+
+        // User intentionally clears all items from Home -> subsequent seeding attempts must NOT re-seed
+        prefsRepo.setHomeItems(emptyList())
+        assertTrue(prefsRepo.homeItems.first().isEmpty())
+        assertEquals(null, prefsRepo.seedDefaultHomeAppsIfNeeded(listOf(playStore, gmail, photos, youtube)))
+        assertTrue(prefsRepo.homeItems.first().isEmpty())
     }
 }

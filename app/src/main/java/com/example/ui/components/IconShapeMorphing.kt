@@ -101,7 +101,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 const val DEFAULT_REI_SEED = 0x5245504958454C4CL
-const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 50
+const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
 
 val LocalGlobalIconShape = compositionLocalOf { IconShape.CIRCLE }
 
@@ -109,7 +109,7 @@ val LocalCustomIconShapes = compositionLocalOf<Map<String, IconShape>> { emptyMa
 
 val LocalReiCustomIconShapes = compositionLocalOf<Map<String, IconShape>> { emptyMap() }
 
-val LocalReiEnabled = compositionLocalOf { false }
+val LocalReiEnabled = compositionLocalOf { true }
 
 val LocalReiSeed = compositionLocalOf { DEFAULT_REI_SEED }
 

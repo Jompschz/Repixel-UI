@@ -794,14 +794,15 @@ class IconShapeMorphingTest {
             .commit()
 
         val initialVm = LauncherViewModel(app)
-        assertFalse(initialVm.isReiEnabled.value)
+        assertTrue(initialVm.isReiEnabled.value)
         assertTrue(initialVm.isDrawerIconMorphEnabled.value)
         assertTrue(initialVm.customIconShapes.value.isEmpty())
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
         val initialSeed = initialVm.reiSeed.value
         assertNotEquals(0L, initialSeed)
 
-        // Normal mode: save manual override -> writes ONLY to customIconShapes, leaves reiCustomShapes empty
+        // Disable REI to verify Normal mode: save manual override -> writes ONLY to customIconShapes, leaves reiCustomShapes empty
+        initialVm.setReiEnabled(false)
         initialVm.setCustomIconShape(testApp.componentKey, IconShape.SQUIRCLE)
         assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
@@ -948,9 +949,9 @@ class IconShapeMorphingTest {
         composeRule.mainClock.advanceTimeBy(64L)
         assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
 
-        // Dragging smoothly through mid-range (75%) drives proportional continuous morph progress (0.5f)
+        // Dragging smoothly through mid-range (90% with default 0.80f threshold) drives proportional continuous morph progress (0.5f)
         composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.75f) }
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.90f) }
         }
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(0.5f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
@@ -1053,7 +1054,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val initialVm = LauncherViewModel(app)
-        assertEquals(50, initialVm.reiBaseShapeProbability.value)
+        assertEquals(80, initialVm.reiBaseShapeProbability.value)
 
         initialVm.setReiBaseShapeProbability(75)
         assertEquals(75, initialVm.reiBaseShapeProbability.value)
@@ -1193,12 +1194,12 @@ class IconShapeMorphingTest {
 
     @Test
     fun computeDrawerIconMorphProgress_clampsAndRemapsContinuousRange() {
-        // Default threshold = 0.50f
-        assertEquals(0.50f, DebugFlags().morphStartThreshold, 0.0001f)
+        // Default threshold = 0.80f
+        assertEquals(0.80f, DebugFlags().morphStartThreshold, 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(-0.25f), 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(0f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.50f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.75f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.80f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.90f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1.20f), 0.0001f)
 
@@ -1767,7 +1768,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val vm = LauncherViewModel(app)
-        assertEquals(0.50f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
+        assertEquals(0.80f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
 
         var debugFlagsState by mutableStateOf(vm.debugFlags.value)
 
@@ -1810,7 +1811,7 @@ class IconShapeMorphingTest {
 
         composeRule.onNodeWithTag("debug_morph_threshold_value")
             .performScrollTo()
-            .assertTextEquals("Umbral inicio morph (Debug): 0.50")
+            .assertTextEquals("Umbral inicio morph (Debug): 0.80")
 
         composeRule.onNodeWithTag("debug_morph_threshold_slider")
             .performScrollTo()
