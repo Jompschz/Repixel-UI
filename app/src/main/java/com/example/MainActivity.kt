@@ -578,6 +578,7 @@ fun RepixelLauncherRoot(
     val drawerProgress = remember { Animatable(if (uiState.isDrawerOpen) 1f else 0f) }
     var isDrawerInteractivelyDragging by remember { mutableStateOf(false) }
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
+    var isDrawerSearchFocused by remember { mutableStateOf(false) }
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
     val hostActivity = remember(context) { context.findActivity() }
@@ -1697,6 +1698,7 @@ fun RepixelLauncherRoot(
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,
                 rootCoordinates = { rootCoords },
+                isSearchInputFocused = { isDrawerSearchFocused },
                 onAppClick = launchWithFeedback,
                 onAppLongClick = onAppLongClick,
                 onShowAppContextMenu = { app, anchorBounds ->
@@ -1889,6 +1891,7 @@ fun RepixelLauncherRoot(
                     searchSpherePosition = uiState.searchSpherePosition,
                     drawerProgress = { drawerProgress.value },
                     onSearchFocusHandled = { shouldFocusDrawerSearch = false },
+                    onSearchFocusChanged = { isDrawerSearchFocused = it },
                     onWebSearchClick = {
                         if (uiState.invocationHaloEnabled) {
                             HapticsHelper.playGestureStart(view, haptic)

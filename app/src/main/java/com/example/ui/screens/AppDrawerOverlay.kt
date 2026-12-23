@@ -81,6 +81,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
@@ -99,7 +101,6 @@ import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -161,6 +162,7 @@ fun AppDrawerOverlay(
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
+    isSearchInputFocused: (() -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -190,7 +192,13 @@ fun AppDrawerOverlay(
     var hasFiredGestureStartHaptic by remember { mutableStateOf(false) }
     var hasDismissedKeyboardThisDrag by remember { mutableStateOf(false) }
 
+    val currentIsSearchInputFocused by rememberUpdatedState(isSearchInputFocused)
+
     fun dismissKeyboardOnScroll() {
+        val isImeVisible = ViewCompat.getRootWindowInsets(view)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val isSearchActive = currentIsSearchInputFocused?.invoke() ?: true
+        if (!isImeVisible && !isSearchActive) return
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
@@ -245,20 +253,9 @@ fun AppDrawerOverlay(
             }
     }
 
-    LaunchedEffect(gridState) {
-        snapshotFlow { gridState.isScrollInProgress }
-            .distinctUntilChanged()
-            .collect { scrolling ->
-                if (scrolling) {
-                    dismissKeyboardOnScroll()
-                } else {
-                    hasDismissedKeyboardThisDrag = false
-                }
-            }
-    }
-
     val dismissThresholdPx = with(density) { 44.dp.toPx() }
     val dismissVelocityPxPerSec = with(density) { 300.dp.toPx() }
+    val keyboardDismissDragSlopPx = with(density) { 6.dp.toPx() }
 
     fun snapProgressByDelta(deltaY: Float): Float {
         val current = drawerProgress.value
@@ -320,14 +317,18 @@ fun AppDrawerOverlay(
         }
     }
 
-    val drawerNestedScrollConnection = remember(gridState, drawerProgress, dismissThresholdPx, dismissVelocityPxPerSec) {
+    val drawerNestedScrollConnection = remember(gridState, drawerProgress, dismissThresholdPx, dismissVelocityPxPerSec, keyboardDismissDragSlopPx) {
         var releasedViaPreFling = false
+        var keyboardDismissAccumulatedDy = 0f
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isDismissing) return Offset.Zero
-                if (source == NestedScrollSource.UserInput && abs(available.y) > 0.5f && !hasDismissedKeyboardThisDrag) {
-                    hasDismissedKeyboardThisDrag = true
-                    dismissKeyboardOnScroll()
+                if (source == NestedScrollSource.UserInput && !hasDismissedKeyboardThisDrag) {
+                    keyboardDismissAccumulatedDy += available.y
+                    if (abs(keyboardDismissAccumulatedDy) >= keyboardDismissDragSlopPx) {
+                        hasDismissedKeyboardThisDrag = true
+                        dismissKeyboardOnScroll()
+                    }
                 }
                 if (source == NestedScrollSource.UserInput && available.y < 0f && drawerProgress.value < 1f) {
                     releasedViaPreFling = false
@@ -356,6 +357,7 @@ fun AppDrawerOverlay(
 
             override suspend fun onPreFling(available: Velocity): Velocity {
                 hasDismissedKeyboardThisDrag = false
+                keyboardDismissAccumulatedDy = 0f
                 if (isDismissing) return available
                 if (drawerProgress.value < 1f) {
                     releasedViaPreFling = true
@@ -372,6 +374,7 @@ fun AppDrawerOverlay(
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
                 hasDismissedKeyboardThisDrag = false
+                keyboardDismissAccumulatedDy = 0f
                 if (!isDismissing && !releasedViaPreFling && drawerProgress.value < 1f) {
                     handleGestureRelease(available.y)
                 }
@@ -403,19 +406,23 @@ fun AppDrawerOverlay(
                     containerBoundsInRoot = bounds
                 }
             }
-            .pointerInput(drawerProgress) {
+            .pointerInput(drawerProgress, keyboardDismissDragSlopPx) {
                 val velocityTracker = VelocityTracker()
+                var dragAccumulatedForKeyboard = 0f
                 detectVerticalDragGestures(
                     onDragStart = {
                         velocityTracker.resetTracking()
+                        dragAccumulatedForKeyboard = 0f
                         hasDismissedKeyboardThisDrag = false
                     },
                     onDragEnd = {
+                        dragAccumulatedForKeyboard = 0f
                         hasDismissedKeyboardThisDrag = false
                         val velocity = velocityTracker.calculateVelocity()
                         handleGestureRelease(velocity.y)
                     },
                     onDragCancel = {
+                        dragAccumulatedForKeyboard = 0f
                         hasDismissedKeyboardThisDrag = false
                         hasFiredGestureStartHaptic = false
                         if (drawerProgress.value < 1f) {
@@ -426,9 +433,12 @@ fun AppDrawerOverlay(
                     },
                     onVerticalDrag = { change, dragAmount ->
                         if (isDismissing) return@detectVerticalDragGestures
-                        if (!hasDismissedKeyboardThisDrag && abs(dragAmount) > 0.5f) {
-                            hasDismissedKeyboardThisDrag = true
-                            dismissKeyboardOnScroll()
+                        if (!hasDismissedKeyboardThisDrag) {
+                            dragAccumulatedForKeyboard += dragAmount
+                            if (abs(dragAccumulatedForKeyboard) >= keyboardDismissDragSlopPx) {
+                                hasDismissedKeyboardThisDrag = true
+                                dismissKeyboardOnScroll()
+                            }
                         }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val consumedY = snapProgressByDelta(dragAmount)

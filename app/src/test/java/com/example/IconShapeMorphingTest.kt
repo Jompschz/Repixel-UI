@@ -949,9 +949,9 @@ class IconShapeMorphingTest {
         composeRule.mainClock.advanceTimeBy(64L)
         assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
 
-        // Dragging smoothly through mid-range (90% with default 0.80f threshold) drives proportional continuous morph progress (0.5f)
+        // Dragging smoothly through mid-range (95% with default 0.90f threshold) drives proportional continuous morph progress (0.5f)
         composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.90f) }
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.95f) }
         }
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(0.5f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
@@ -1194,12 +1194,13 @@ class IconShapeMorphingTest {
 
     @Test
     fun computeDrawerIconMorphProgress_clampsAndRemapsContinuousRange() {
-        // Default threshold = 0.80f
-        assertEquals(0.80f, DebugFlags().morphStartThreshold, 0.0001f)
+        // Default threshold = 0.90f
+        assertEquals(0.90f, DebugFlags().morphStartThreshold, 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(-0.25f), 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(0f), 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(0.80f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.90f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.90f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.95f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1.20f), 0.0001f)
 
@@ -1768,7 +1769,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val vm = LauncherViewModel(app)
-        assertEquals(0.80f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
+        assertEquals(0.90f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
 
         var debugFlagsState by mutableStateOf(vm.debugFlags.value)
 
@@ -1811,7 +1812,7 @@ class IconShapeMorphingTest {
 
         composeRule.onNodeWithTag("debug_morph_threshold_value")
             .performScrollTo()
-            .assertTextEquals("Umbral inicio morph (Debug): 0.80")
+            .assertTextEquals("Umbral inicio morph (Debug): 0.90")
 
         composeRule.onNodeWithTag("debug_morph_threshold_slider")
             .performScrollTo()
@@ -1824,16 +1825,16 @@ class IconShapeMorphingTest {
             .assertTextEquals("Umbral inicio morph (Debug): 0.85")
 
         composeRule.onNodeWithTag("debug_morph_threshold_slider")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.90f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.80f) }
         composeRule.waitForIdle()
 
-        assertEquals(0.90f, debugFlagsState.morphStartThreshold, 0.001f)
-        assertEquals(0.90f, vm.debugFlags.value.morphStartThreshold, 0.001f)
+        assertEquals(0.80f, debugFlagsState.morphStartThreshold, 0.001f)
+        assertEquals(0.80f, vm.debugFlags.value.morphStartThreshold, 0.001f)
         composeRule.onNodeWithTag("debug_morph_threshold_value")
-            .assertTextEquals("Umbral inicio morph (Debug): 0.90")
+            .assertTextEquals("Umbral inicio morph (Debug): 0.80")
 
         val reloaded = LauncherViewModel(app)
-        assertEquals(0.90f, reloaded.debugFlags.value.morphStartThreshold, 0.001f)
+        assertEquals(0.80f, reloaded.debugFlags.value.morphStartThreshold, 0.001f)
     }
 
     @Test

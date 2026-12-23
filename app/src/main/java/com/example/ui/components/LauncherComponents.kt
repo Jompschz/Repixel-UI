@@ -1986,6 +1986,7 @@ fun UnifiedSearchBar(
     overviewProgress: Float = 0f,
     drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
+    onSearchFocusChanged: (Boolean) -> Unit = {},
     onWebSearchClick: (() -> Unit)? = null,
     onOpenDrawerAndFocusSearch: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
@@ -2000,9 +2001,11 @@ fun UnifiedSearchBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
+    val currentOnSearchFocusChanged by rememberUpdatedState(onSearchFocusChanged)
     LaunchedEffect(isDrawerOpen) {
         if (!isDrawerOpen) {
             isSearchFocused = false
+            currentOnSearchFocusChanged(false)
         }
     }
     val horizontalBias by animateFloatAsState(
@@ -2289,6 +2292,7 @@ fun UnifiedSearchBar(
                                 .align(Alignment.CenterStart)
                                 .onFocusChanged { focusState ->
                                     isSearchFocused = focusState.isFocused
+                                    currentOnSearchFocusChanged(focusState.isFocused)
                                 }
                                 .focusRequester(focusRequester)
                                 .testTag("drawer_search_input"),
