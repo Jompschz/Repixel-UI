@@ -1027,7 +1027,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("home_icon_context_menu").assertIsDisplayed()
         composeRule.onNodeWithTag("context_menu_app_info").assertIsDisplayed()
         composeRule.onNodeWithTag("context_menu_remove_home").assertIsDisplayed()
-        composeRule.onNodeWithTag("context_menu_uninstall").assertIsDisplayed()
+        composeRule.onNodeWithTag("context_menu_uninstall").assertDoesNotExist()
         assertFalse(settingsOpened)
 
         // Moving finger beyond touchSlop immediately dismisses menu and enters Drag & Drop
@@ -1136,16 +1136,6 @@ class RepixelLauncherTest {
         assertEquals(sampleApps[0], appInfoTarget)
         composeRule.onNodeWithTag("home_icon_context_menu").assertDoesNotExist()
 
-        // Re-open and tap Uninstall
-        homeCell.performTouchInput { down(center) }
-        composeRule.mainClock.advanceTimeBy(360)
-        composeRule.waitForIdle()
-        homeCell.performTouchInput { up() }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("context_menu_uninstall").performClick()
-        assertEquals(sampleApps[0], uninstalledApp)
-
         // Re-open and tap Remove from Home
         homeCell.performTouchInput { down(center) }
         composeRule.mainClock.advanceTimeBy(360)
@@ -1153,6 +1143,7 @@ class RepixelLauncherTest {
         homeCell.performTouchInput { up() }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("context_menu_uninstall").assertDoesNotExist()
         composeRule.onNodeWithTag("context_menu_remove_home").performClick()
         assertEquals(placed, removedItem)
     }

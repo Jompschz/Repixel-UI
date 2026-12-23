@@ -138,9 +138,12 @@ data class ResolvedHomeItem(
 @Immutable
 data class HomeContextMenuState(
     val app: AppInfo,
-    val placement: HomeItemPlacement,
+    val placement: HomeItemPlacement? = null,
     val anchorBounds: Rect,
-)
+) {
+    val isFromHome: Boolean
+        get() = placement != null
+}
 
 enum class DragSource {
     DRAWER,

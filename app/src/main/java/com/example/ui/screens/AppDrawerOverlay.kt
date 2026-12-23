@@ -134,6 +134,8 @@ fun AppDrawerOverlay(
     onAppLongClick: (AppInfo) -> Unit,
     onStartAppDrag: (AppInfo, Offset) -> Unit,
     onStartAppDragWithIcon: ((AppInfo, Offset, Offset?) -> Unit)? = null,
+    onShowAppContextMenu: ((AppInfo, Rect) -> Unit)? = null,
+    onDismissAppContextMenu: (() -> Unit)? = null,
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
@@ -572,6 +574,10 @@ fun AppDrawerOverlay(
                                                 handler(app, rootPos, iconTopLeft)
                                             }
                                         },
+                                        onShowContextMenu = onShowAppContextMenu?.let { handler ->
+                                            { anchorBounds -> handler(app, anchorBounds) }
+                                        },
+                                        onDismissContextMenu = onDismissAppContextMenu,
                                         morphFromCircleProgress = if (isDrawerIconMorphEnabled) {
                                             {
                                                 computeDrawerIconMorphProgress(

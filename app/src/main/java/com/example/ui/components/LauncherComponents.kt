@@ -1572,8 +1572,8 @@ fun AppGridItem(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = labelColor,
@@ -2284,199 +2284,6 @@ internal fun launchGoogleWebSearch(context: Context): Boolean {
 }
 
 @Composable
-fun HomeIconContextMenu(
-    menuState: HomeContextMenuState,
-    onAppInfo: (AppInfo) -> Unit,
-    onEditShape: (AppInfo) -> Unit = {},
-    onRemoveFromHome: (HomeItemPlacement) -> Unit,
-    onUninstall: (AppInfo) -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    BackHandler(enabled = true) {
-        onDismiss()
-    }
-
-    val view = LocalView.current
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-
-    val scaleAnim = remember(menuState) { Animatable(0.90f) }
-    val alphaAnim = remember(menuState) { Animatable(0f) }
-    LaunchedEffect(menuState) {
-        scaleAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium,
-            ),
-        )
-    }
-    LaunchedEffect(menuState) {
-        alphaAnim.animateTo(1f, animationSpec = tween(140))
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { onDismiss() })
-            }
-            .testTag("home_icon_context_menu_backdrop"),
-    ) {
-        val containerWidthPx = with(density) { maxWidth.toPx() }
-        val containerHeightPx = with(density) { maxHeight.toPx() }
-        val menuWidth = 224.dp
-        val menuWidthPx = with(density) { menuWidth.toPx() }
-        val estimatedMenuHeightPx = with(density) { 216.dp.toPx() }
-        val edgeMarginPx = with(density) { 16.dp.toPx() }
-        val anchorGapPx = with(density) { 10.dp.toPx() }
-        val topSafeMarginPx = with(density) { 48.dp.toPx() }
-
-        val targetX = (menuState.anchorBounds.center.x - menuWidthPx / 2f)
-            .coerceIn(edgeMarginPx, (containerWidthPx - menuWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx))
-
-        val canPlaceAbove = (menuState.anchorBounds.top - anchorGapPx - estimatedMenuHeightPx) >= topSafeMarginPx
-        val rawY = if (canPlaceAbove) {
-            menuState.anchorBounds.top - anchorGapPx - estimatedMenuHeightPx
-        } else {
-            menuState.anchorBounds.bottom + anchorGapPx
-        }
-        val targetY = rawY.coerceIn(
-            edgeMarginPx,
-            (containerHeightPx - estimatedMenuHeightPx - edgeMarginPx).coerceAtLeast(edgeMarginPx),
-        )
-
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 0.dp,
-            shadowElevation = 10.dp,
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-            ),
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = targetX.roundToInt(),
-                        y = targetY.roundToInt(),
-                    )
-                }
-                .width(menuWidth)
-                .graphicsLayer {
-                    scaleX = scaleAnim.value
-                    scaleY = scaleAnim.value
-                    alpha = alphaAnim.value
-                }
-                .pointerInput(Unit) {
-                    // Consume taps on the card surface itself without dismissing backdrop
-                    detectTapGestures { }
-                }
-                .testTag("home_icon_context_menu"),
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                ContextMenuRow(
-                    icon = Icons.Rounded.Category,
-                    label = stringResource(R.string.context_menu_icon_shape),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    testTag = "context_menu_icon_shape",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onEditShape(menuState.app)
-                    },
-                )
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                )
-
-                ContextMenuRow(
-                    icon = Icons.Rounded.Info,
-                    label = stringResource(R.string.context_menu_app_info),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    testTag = "context_menu_app_info",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onAppInfo(menuState.app)
-                    },
-                )
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                )
-
-                ContextMenuRow(
-                    icon = Icons.Rounded.RemoveCircleOutline,
-                    label = stringResource(R.string.context_menu_remove_home),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    testTag = "context_menu_remove_home",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onRemoveFromHome(menuState.placement)
-                    },
-                )
-
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                )
-
-                ContextMenuRow(
-                    icon = Icons.Rounded.DeleteOutline,
-                    label = stringResource(R.string.context_menu_uninstall),
-                    tint = MaterialTheme.colorScheme.error,
-                    testTag = "context_menu_uninstall",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onUninstall(menuState.app)
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContextMenuRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    tint: Color,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(20.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
 fun FloatingDragGhost(
     app: AppInfo,
     fingerPosition: Offset,
@@ -2558,8 +2365,8 @@ fun FloatingDragGhost(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -2680,8 +2487,8 @@ fun LandingDragOverlay(
             Text(
                 text = landingState.app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
@@ -3068,8 +2875,8 @@ fun ActiveDragIconOverlay(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.Medium,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,

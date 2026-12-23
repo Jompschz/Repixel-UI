@@ -1671,6 +1671,16 @@ fun RepixelLauncherRoot(
                 rootCoordinates = { rootCoords },
                 onAppClick = launchWithFeedback,
                 onAppLongClick = onAppLongClick,
+                onShowAppContextMenu = { app, anchorBounds ->
+                    if (!dragState.isDragging && landingOverlayState == null) {
+                        homeContextMenuState = HomeContextMenuState(
+                            app = app,
+                            placement = null,
+                            anchorBounds = anchorBounds,
+                        )
+                    }
+                },
+                onDismissAppContextMenu = { homeContextMenuState = null },
                 onStartAppDrag = { app, rootPos ->
                     Snapshot.withMutableSnapshot {
                         val baseline = committedOverrideItems ?: uiState.homeItems
@@ -1998,8 +2008,22 @@ fun RepixelLauncherRoot(
             )
         }
 
+        LaunchedEffect(uiState.isDrawerOpen) {
+            homeContextMenuState = null
+        }
+
         val activeContextMenu = homeContextMenuState
-        if (activeContextMenu != null && !dragState.isDragging && !uiState.isDrawerOpen && !uiState.isSettingsOpen) {
+        val menuMatchesSurface = activeContextMenu != null &&
+            if (uiState.isDrawerOpen) !activeContextMenu.isFromHome else activeContextMenu.isFromHome
+        val menuBottomSafeClearancePx = remember(searchBarBounds, rootHeightPx, density) {
+            val barTop = searchBarBounds?.top
+            if (barTop != null && barTop > 0f && rootHeightPx > barTop) {
+                (rootHeightPx - barTop) + with(density) { 10.dp.toPx() }
+            } else {
+                null
+            }
+        }
+        if (activeContextMenu != null && menuMatchesSurface && !dragState.isDragging && !uiState.isSettingsOpen) {
             HomeIconContextMenu(
                 menuState = activeContextMenu,
                 onAppInfo = { app -> onOpenAppInfo(app) },
@@ -2007,6 +2031,7 @@ fun RepixelLauncherRoot(
                 onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
                 onUninstall = { app -> onUninstallApp(app) },
                 onDismiss = { homeContextMenuState = null },
+                bottomSafeClearancePx = menuBottomSafeClearancePx,
             )
         }
 

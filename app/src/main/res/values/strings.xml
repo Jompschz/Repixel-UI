@@ -32,6 +32,9 @@
     <string name="context_menu_icon_shape">Shape</string>
     <string name="context_menu_remove_home">Remove from Home</string>
     <string name="context_menu_uninstall">Uninstall</string>
+    <string name="context_menu_shortcuts">Shortcuts</string>
+    <string name="cd_context_menu_expand_shortcuts">Expand app shortcuts</string>
+    <string name="cd_context_menu_collapse_shortcuts">Collapse app shortcuts</string>
     <string name="icon_shape_sheet_title">Icon shape</string>
     <string name="icon_shape_sheet_subtitle">Customize icon shape for %1$s</string>
     <string name="icon_shape_reset">Reset</string>

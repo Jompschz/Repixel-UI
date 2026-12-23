@@ -32,6 +32,9 @@
     <string name="context_menu_icon_shape">Forma</string>
     <string name="context_menu_remove_home">Quitar de la Home</string>
     <string name="context_menu_uninstall">Desinstalar</string>
+    <string name="context_menu_shortcuts">Accesos directos</string>
+    <string name="cd_context_menu_expand_shortcuts">Expandir accesos directos</string>
+    <string name="cd_context_menu_collapse_shortcuts">Contraer accesos directos</string>
     <string name="icon_shape_sheet_title">Forma del ícono</string>
     <string name="icon_shape_sheet_subtitle">Personaliza la forma para %1$s</string>
     <string name="icon_shape_reset">Restablecer</string>
