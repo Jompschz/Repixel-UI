@@ -504,7 +504,7 @@ fun HomeIconContextMenu(
                             shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
                             color = blockContainerColor,
                             tonalElevation = 0.dp,
-                            shadowElevation = 6.dp,
+                            shadowElevation = 0.dp,
                             border = blockBorder,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -592,7 +592,7 @@ private fun TopCapsuleAction(
         shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
         color = containerColor,
         tonalElevation = 0.dp,
-        shadowElevation = 6.dp,
+        shadowElevation = 0.dp,
         border = border,
         modifier = modifier
             .heightIn(min = 50.dp)
@@ -695,7 +695,7 @@ private fun ShortcutsExpandableBlock(
         shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
         color = containerColor,
         tonalElevation = 0.dp,
-        shadowElevation = 6.dp,
+        shadowElevation = 0.dp,
         border = border,
         modifier = Modifier
             .fillMaxWidth()

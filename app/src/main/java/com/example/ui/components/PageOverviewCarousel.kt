@@ -982,7 +982,7 @@ private fun NativeScaledPagePreviewGrid(
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontSize = 11.sp,
                                                 lineHeight = 13.sp,
-                                                fontWeight = FontWeight.Medium,
+                                                fontWeight = FontWeight.SemiBold,
                                             ),
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,

@@ -1630,7 +1630,7 @@ fun AppGridItem(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = labelColor,
                 maxLines = 1,
@@ -2183,6 +2183,9 @@ fun UnifiedSearchBar(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = drawerSearchContentColor,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Start,
                             ),
                             cursorBrush = SolidColor(searchCursorColor),
@@ -2213,8 +2216,9 @@ fun UnifiedSearchBar(
                         Text(
                             text = stringResource(R.string.search_bar_short_placeholder),
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
                             ),
                             color = hintColor,
                             maxLines = 1,
@@ -2423,7 +2427,7 @@ fun FloatingDragGhost(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -2545,7 +2549,7 @@ fun LandingDragOverlay(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -2933,7 +2937,7 @@ fun ActiveDragIconOverlay(
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
