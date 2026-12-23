@@ -1,15 +1,19 @@
 package com.example.ui.components
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +34,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,7 +83,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
@@ -91,6 +98,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -104,7 +112,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -123,6 +130,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -313,10 +321,10 @@ internal object FrostedGlassTokens {
 
     const val SOLID_SURFACE_ALPHA = 1f
 
-    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_LIGHT = 0.52f
-    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_DARK = 0.58f
-    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_LIGHT = 0.28f
-    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_DARK = 0.32f
+    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_LIGHT = 0f
+    const val GLOBAL_WALLPAPER_SURFACE_TINT_ALPHA_DARK = 0f
+    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_LIGHT = 0.72f
+    const val DRAWER_GLOBAL_BLUR_OVERLAY_ALPHA_DARK = 0.78f
 
     const val HOME_SURFACE_TINT_ALPHA_LIGHT = 0.84f
     const val HOME_SURFACE_TINT_ALPHA_DARK = 0.78f
@@ -512,7 +520,6 @@ fun GlobalBlurredWallpaperBackdrop(
     shouldBlurGlobalWallpaper: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val isDarkTheme = LocalIconBevelDarkTheme.current
     val animatedBlurRadius by animateDpAsState(
         targetValue = if (shouldBlurGlobalWallpaper) {
             FrostedGlassTokens.GLOBAL_WALLPAPER_BLUR_RADIUS
@@ -529,9 +536,6 @@ fun GlobalBlurredWallpaperBackdrop(
     )
 
     if (blurredWallpaper != null && animatedBackdropAlpha > 0.001f) {
-        val surfaceTint = MaterialTheme.colorScheme.surface.copy(
-            alpha = FrostedGlassTokens.globalWallpaperSurfaceTintAlpha(isDarkTheme),
-        )
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -556,12 +560,6 @@ fun GlobalBlurredWallpaperBackdrop(
                         }
                     )
                     .testTag("global_blurred_wallpaper_image"),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(surfaceTint)
-                    .testTag("global_blurred_wallpaper_tint"),
             )
         }
     }
@@ -973,6 +971,7 @@ fun AppIconGraphic(
     }
 
     val scrimColor = MaterialTheme.colorScheme.scrim
+    val needsContainerBackdrop = loaded == null || loaded.iconType == IconType.LEGACY_TRANSPARENT
 
     Box(
         modifier = modifier
@@ -984,7 +983,13 @@ fun AppIconGraphic(
                 spotColor = scrimColor.copy(alpha = 0.24f),
             )
             .clip(CircleShape)
-            .background(containerColor)
+            .then(
+                if (needsContainerBackdrop) {
+                    Modifier.background(containerColor)
+                } else {
+                    Modifier
+                }
+            )
             .iconBevelOverlay(
                 enabled = loaded != null,
                 shape = CircleShape,
@@ -1000,9 +1005,13 @@ fun AppIconGraphic(
                     Image(
                         bitmap = loaded.bitmap,
                         contentDescription = stringResource(R.string.cd_app_icon, app.label),
-                        contentScale = ContentScale.Fit,
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.03f
+                                scaleY = 1.03f
+                            }
                             .clip(CircleShape),
                     )
                 }
@@ -1055,22 +1064,28 @@ fun AppGridItem(
     requireDragMovement: Boolean = false,
     rootCoordinates: (() -> LayoutCoordinates?)? = null,
     onDragStart: ((Offset) -> Unit)? = null,
+    onDragStartWithIconPos: ((fingerPos: Offset, iconTopLeft: Offset?) -> Unit)? = null,
+    onIconPositioned: ((Offset) -> Unit)? = null,
     onShowContextMenu: ((Rect) -> Unit)? = null,
     onDismissContextMenu: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val itemCoordsHolder = remember { CoordsHolder() }
+    val iconCoordsHolder = remember { CoordsHolder() }
 
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragStartWithIconPos by rememberUpdatedState(onDragStartWithIconPos)
+    val currentOnIconPositioned by rememberUpdatedState(onIconPositioned)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnShowContextMenu by rememberUpdatedState(onShowContextMenu)
     val currentOnDismissContextMenu by rememberUpdatedState(onDismissContextMenu)
 
+    val hasDragHandler = onDragStart != null || onDragStartWithIconPos != null
     val interactionModifier = when {
-        onShowContextMenu != null && onDragStart != null -> {
+        onShowContextMenu != null && hasDragHandler -> {
             // Single atomic gesture handler:
             // - Quick tap (< 300ms): launches app
             // - Move > touchSlop before 300ms: exits unconsumed for HorizontalPager / drawer drag
@@ -1152,7 +1167,12 @@ fun AppGridItem(
                                     currentRootCoordinates?.invoke(),
                                     change.position,
                                 ) ?: change.position
-                                currentOnDragStart?.invoke(rootOffset)
+                                val iconTopLeft = iconCoordsHolder.coords?.relativeOffsetTo(
+                                    currentRootCoordinates?.invoke(),
+                                    Offset.Zero,
+                                )
+                                currentOnDragStartWithIconPos?.invoke(rootOffset, iconTopLeft)
+                                    ?: currentOnDragStart?.invoke(rootOffset)
                                 break
                             }
                         }
@@ -1160,7 +1180,7 @@ fun AppGridItem(
                 }
         }
 
-        onDragStart != null -> {
+        hasDragHandler -> {
             Modifier
                 .pointerInput(app.componentKey, requireDragMovement) {
                     var started = false
@@ -1176,7 +1196,12 @@ fun AppGridItem(
                                     currentRootCoordinates?.invoke(),
                                     localOffset,
                                 ) ?: localOffset
-                                currentOnDragStart?.invoke(rootOffset)
+                                val iconTopLeft = iconCoordsHolder.coords?.relativeOffsetTo(
+                                    currentRootCoordinates?.invoke(),
+                                    Offset.Zero,
+                                )
+                                currentOnDragStartWithIconPos?.invoke(rootOffset, iconTopLeft)
+                                    ?: currentOnDragStart?.invoke(rootOffset)
                             }
                         },
                         onDragEnd = {
@@ -1200,7 +1225,12 @@ fun AppGridItem(
                                         currentRootCoordinates?.invoke(),
                                         change.position,
                                     ) ?: change.position
-                                    currentOnDragStart?.invoke(rootOffset)
+                                    val iconTopLeft = iconCoordsHolder.coords?.relativeOffsetTo(
+                                        currentRootCoordinates?.invoke(),
+                                        Offset.Zero,
+                                    )
+                                    currentOnDragStartWithIconPos?.invoke(rootOffset, iconTopLeft)
+                                        ?: currentOnDragStart?.invoke(rootOffset)
                                 }
                             } else if (started) {
                                 change.consume()
@@ -1276,7 +1306,13 @@ fun AppGridItem(
             loadIcon = loadIcon,
             getCachedIcon = getCachedIcon,
             size = iconSize,
-            modifier = Modifier.testTag("grid_icon_${app.packageName}"),
+            modifier = Modifier
+                .onGloballyPositioned { coords ->
+                    iconCoordsHolder.coords = coords
+                    val iconTopLeft = coords.relativeOffsetTo(currentRootCoordinates?.invoke(), Offset.Zero)
+                    currentOnIconPositioned?.invoke(iconTopLeft)
+                }
+                .testTag("grid_icon_${app.packageName}"),
         )
         if (showLabel) {
             Spacer(modifier = Modifier.height(labelSpacing))
@@ -1530,7 +1566,7 @@ fun UnifiedSearchBar(
     overviewProgress: Float = 0f,
     drawerProgress: () -> Float = { 0f },
     onSearchFocusHandled: () -> Unit,
-    onWebSearchClick: () -> Unit,
+    onWebSearchClick: (() -> Unit)? = null,
     onOpenDrawerAndFocusSearch: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onSubmitTopSearchMatch: () -> Unit,
@@ -1538,10 +1574,33 @@ fun UnifiedSearchBar(
     onPillPositioned: (LayoutCoordinates) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    var isSearchFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(isDrawerOpen) {
+        if (!isDrawerOpen) {
+            isSearchFocused = false
+        }
+    }
+    val placeholderHorizontalBias by animateFloatAsState(
+        targetValue = if (isSearchFocused) -1f else 0f,
+        animationSpec = tween(
+            durationMillis = 220,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "search_placeholder_horizontal_bias",
+    )
+    val placeholderAlpha by animateFloatAsState(
+        targetValue = if (isSearchFocused) 0.6f else 1f,
+        animationSpec = tween(
+            durationMillis = 220,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "search_placeholder_alpha",
+    )
 
     val webInteraction = remember { MutableInteractionSource() }
     val isWebPressed by webInteraction.collectIsPressedAsState()
@@ -1643,7 +1702,11 @@ fun UnifiedSearchBar(
                     role = Role.Button,
                     onClick = {
                         RepixelHaptics.performSubtleTick(view, haptic)
-                        onWebSearchClick()
+                        if (onWebSearchClick != null) {
+                            onWebSearchClick()
+                        } else {
+                            launchGoogleWebSearch(context)
+                        }
                     },
                 )
                 .semantics { contentDescription = webSearchCd }
@@ -1667,13 +1730,17 @@ fun UnifiedSearchBar(
                 blurRadius = activeBarBlurRadius,
                 modifier = Modifier.matchParentSize(),
             )
-            BoldSearchIcon(
+            Icon(
+                painter = painterResource(R.drawable.ic_google_g),
+                contentDescription = "Google",
                 tint = if (isWebPressed) {
                     MaterialTheme.colorScheme.onSecondaryContainer
                 } else {
                     drawerSearchContentColor
                 },
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier
+                    .size(28.dp)
+                    .testTag("web_search_google_g_icon"),
             )
         }
     }
@@ -1681,7 +1748,7 @@ fun UnifiedSearchBar(
     val renderSearchPill: @Composable (Modifier) -> Unit = { pillModifier ->
         if (!isDrawerOpen) {
             Box(
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = Alignment.Center,
                 modifier = pillModifier
                     .height(60.dp)
                     .onGloballyPositioned { coords ->
@@ -1729,14 +1796,17 @@ fun UnifiedSearchBar(
                     modifier = Modifier.matchParentSize(),
                 )
                 Box(
-                    contentAlignment = Alignment.CenterStart,
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 24.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.search_bar_short_placeholder),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        ),
                         color = if (isPillPressed) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
@@ -1786,16 +1856,19 @@ fun UnifiedSearchBar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pointerInput(isDragging) {
+                                detectTapGestures {
+                                    if (!isDragging) {
+                                        focusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    }
+                                }
+                            },
                         contentAlignment = Alignment.CenterStart,
                     ) {
-                        if (searchQuery.isEmpty()) {
-                            Text(
-                                text = stringResource(R.string.search_bar_short_placeholder),
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-                                color = drawerSearchContentColor.copy(alpha = 0.78f),
-                            )
-                        }
                         BasicTextField(
                             value = searchQuery,
                             onValueChange = onSearchQueryChanged,
@@ -1803,6 +1876,7 @@ fun UnifiedSearchBar(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = drawerSearchContentColor,
+                                textAlign = TextAlign.Start,
                             ),
                             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -1814,9 +1888,37 @@ fun UnifiedSearchBar(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .align(Alignment.CenterStart)
+                                .onFocusChanged { focusState ->
+                                    isSearchFocused = focusState.isFocused
+                                }
                                 .focusRequester(focusRequester)
                                 .testTag("drawer_search_input"),
                         )
+
+                        if (searchQuery.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = placeholderAlpha
+                                    },
+                                contentAlignment = BiasAlignment(
+                                    horizontalBias = placeholderHorizontalBias,
+                                    verticalBias = 0f,
+                                ),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.search_bar_short_placeholder),
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        fontWeight = FontWeight.Medium,
+                                    ),
+                                    color = drawerSearchContentColor,
+                                    maxLines = 1,
+                                    modifier = Modifier.testTag("drawer_search_placeholder"),
+                                )
+                            }
+                        }
                     }
 
                     if (searchQuery.isNotEmpty()) {
@@ -1864,31 +1966,70 @@ fun UnifiedSearchBar(
     }
 }
 
-@Composable
-private fun BoldSearchIcon(
-    tint: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier.testTag("web_search_bold_icon")) {
-        val strokeWidth = size.minDimension * 0.145f
-        val center = Offset(size.width * 0.43f, size.height * 0.43f)
-        val radius = size.minDimension * 0.275f
-        drawCircle(
-            color = tint,
-            radius = radius,
-            center = center,
-            style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-        )
-        val handleStartOffset = radius * 0.7071f
-        val start = Offset(center.x + handleStartOffset, center.y + handleStartOffset)
-        val end = Offset(size.width * 0.84f, size.height * 0.84f)
-        drawLine(
-            color = tint,
-            start = start,
-            end = end,
-            strokeWidth = strokeWidth,
-            cap = StrokeCap.Round,
-        )
+private const val GOOGLE_SEARCH_PACKAGE = "com.google.android.googlequicksearchbox"
+
+/**
+ * Launches Google Search directly via [Intent.ACTION_WEB_SEARCH] / Google Quick Search Box,
+ * with a safe `try/catch` fallback to generic web search or browser [Intent.ACTION_VIEW]
+ * if the Google app is not installed or cannot handle the intent.
+ */
+internal fun launchGoogleWebSearch(context: Context): Boolean {
+    val packageManager = context.packageManager
+
+    // 1. Direct Google App Web Search intent
+    try {
+        val googleWebSearchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+            setPackage(GOOGLE_SEARCH_PACKAGE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (googleWebSearchIntent.resolveActivity(packageManager) != null) {
+            context.startActivity(googleWebSearchIntent)
+            return true
+        }
+    } catch (_: Exception) {
+        // Fall through to launch intent / fallback
+    }
+
+    // 2. Direct launch of Google App search screen
+    try {
+        val googleAppIntent = packageManager.getLaunchIntentForPackage(GOOGLE_SEARCH_PACKAGE)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (googleAppIntent != null) {
+            context.startActivity(googleAppIntent)
+            return true
+        }
+    } catch (_: Exception) {
+        // Fall through to generic web search / browser fallback
+    }
+
+    // 3. Generic ACTION_WEB_SEARCH
+    try {
+        val genericWebSearch = Intent(Intent.ACTION_WEB_SEARCH).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (genericWebSearch.resolveActivity(packageManager) != null) {
+            context.startActivity(genericWebSearch)
+            return true
+        }
+    } catch (_: Exception) {
+        // Fall through to browser ACTION_VIEW fallback
+    }
+
+    // 4. Safe fallback to default browser with ACTION_VIEW
+    return try {
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (browserIntent.resolveActivity(packageManager) != null) {
+            context.startActivity(browserIntent)
+            true
+        } else {
+            false
+        }
+    } catch (_: Exception) {
+        false
     }
 }
 
@@ -2315,14 +2456,14 @@ fun LandingDragOverlay(
     }
 }
 
+private class DragPositionRef(var offset: Offset)
+
 /**
  * Single persistent overlay shared seamlessly across both the active drag gesture (`landingState == null`)
  * and the post-drop spring landing settle (`landingState != null`). Because this composable stays mounted
  * under `key(activeDraggingItemId)` across release, its icon, scale, tilt, label alpha, shadow, and pixel
  * coordinates transition continuously into the destination cell with zero reset or flicker.
  */
-private class DragOffsetHolder(var value: Offset)
-
 @Composable
 fun ActiveDragIconOverlay(
     app: AppInfo,
@@ -2333,6 +2474,9 @@ fun ActiveDragIconOverlay(
     showLabel: Boolean,
     loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    initialIconTopLeft: Offset? = null,
+    targetIconTopLeft: Offset? = null,
+    labelSpacing: Dp = 2.dp,
     onImpactTouchdown: () -> Unit = {},
     onLandingComplete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -2396,27 +2540,46 @@ fun ActiveDragIconOverlay(
         }
     }
 
-    val liveDragTopLeftX = fingerPosition.x - iconSizePx / 2f
-    val liveDragTopLeftY = fingerPosition.y - iconSizePx / 2f - liftOffsetPx
-    val lastDragTopLeft = remember { DragOffsetHolder(Offset(liveDragTopLeftX, liveDragTopLeftY)) }
-    if (landingState == null) {
-        lastDragTopLeft.value = Offset(liveDragTopLeftX, liveDragTopLeftY)
+    val fingerTargetTopLeft = Offset(
+        x = fingerPosition.x - iconSizePx / 2f,
+        y = fingerPosition.y - iconSizePx / 2f - liftOffsetPx,
+    )
+    // Initialize at the icon's exact resting position on screen so pickup has zero sudden jump.
+    val startTopLeft = remember {
+        initialIconTopLeft ?: Offset(
+            x = fingerPosition.x - iconSizePx / 2f,
+            y = fingerPosition.y - iconSizePx / 2f,
+        )
     }
+    val pickupLockProgress = remember { Animatable(0f) }
+    val lastActivePos = remember { DragPositionRef(startTopLeft) }
+    val landingPosition = remember {
+        Animatable(
+            initialValue = startTopLeft,
+            typeConverter = Offset.VectorConverter,
+        )
+    }
+    var isLandingPositionSynced by remember(landingState) { mutableStateOf(false) }
 
-    val posX = remember { Animatable(liveDragTopLeftX) }
-    val posY = remember { Animatable(liveDragTopLeftY) }
     val scale = remember { Animatable(1f) }
     val tilt = remember { Animatable(0f) }
     val labelAlpha = remember { Animatable(1f) }
     val shadowDp = remember { Animatable(14f) }
     val shapeToCircleProgress = remember { Animatable(0f) }
-    var landingInitializedFor by remember { mutableStateOf<HomeLandingOverlayState?>(null) }
 
+    val latestFingerTarget by rememberUpdatedState(fingerTargetTopLeft)
+    val latestMeasuredTarget by rememberUpdatedState(targetIconTopLeft)
     val currentOnImpactTouchdown by rememberUpdatedState(onImpactTouchdown)
     val currentOnLandingComplete by rememberUpdatedState(onLandingComplete)
 
-    // Initial lift-up on drag start (morphing custom icon shapes smoothly into a Circle)
+    // Initial lift-up & gentle pickup acceleration onto the finger (0 -> 1 lock, then 1:1 finger tracking)
     LaunchedEffect(Unit) {
+        launch {
+            pickupLockProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = HomeGridDragPhysics.DragPickupLockSpec,
+            )
+        }
         launch {
             scale.animateTo(
                 targetValue = HomeGridDragPhysics.DRAG_LIFT_SCALE,
@@ -2445,8 +2608,9 @@ fun ActiveDragIconOverlay(
         }
     }
 
-    // Live velocity-based tilt while dragging
     val isActivelyDragging = landingState == null
+
+    // Live velocity-based tilt while dragging
     LaunchedEffect(horizontalVelocityPxPerSec, isActivelyDragging) {
         if (isActivelyDragging) {
             tilt.animateTo(
@@ -2459,28 +2623,34 @@ fun ActiveDragIconOverlay(
         }
     }
 
-    // Seamless transition into spring landing settle when released (morphing back to custom shape)
+    // Seamless landing flight directly onto the destination AppIconGraphic's exact positionInRoot().
+    // Floating state is NEVER reset until all settling animations finish completely.
     LaunchedEffect(landingState) {
         val active = landingState ?: return@LaunchedEffect
-        val startTopLeft = lastDragTopLeft.value
-        val targetX = active.targetPosition.x - iconSizePx / 2f
-        val targetY = active.targetPosition.y - iconSizePx / 2f
-
-        posX.snapTo(startTopLeft.x)
-        posY.snapTo(startTopLeft.y)
-        landingInitializedFor = active
-
-        val moveXJob = launch {
-            posX.animateTo(
-                targetValue = targetX,
-                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
-            )
+        landingPosition.snapTo(lastActivePos.offset)
+        isLandingPositionSynced = true
+        if (latestMeasuredTarget == null) {
+            withFrameNanos { }
         }
-        val moveYJob = launch {
-            posY.animateTo(
-                targetValue = targetY,
-                animationSpec = HomeGridDragPhysics.LandingPositionSpring,
+        val initialDestTopLeft = latestMeasuredTarget
+            ?: Offset(
+                x = active.targetPosition.x - iconSizePx / 2f,
+                y = active.targetPosition.y - iconSizePx / 2f,
             )
+
+        val moveJob = launch {
+            landingPosition.animateTo(
+                targetValue = initialDestTopLeft,
+                animationSpec = HomeGridDragPhysics.LandingPositionOffsetSpring,
+            )
+            val refinedTarget = latestMeasuredTarget
+            if (refinedTarget != null && (refinedTarget - landingPosition.value).getDistance() > 0.5f) {
+                landingPosition.animateTo(
+                    targetValue = refinedTarget,
+                    animationSpec = HomeGridDragPhysics.LandingPositionOffsetSpring,
+                )
+            }
+            landingPosition.snapTo(latestMeasuredTarget ?: initialDestTopLeft)
         }
         val tiltJob = launch {
             tilt.animateTo(
@@ -2520,40 +2690,47 @@ fun ActiveDragIconOverlay(
             null
         }
         if (shapeMorphJob != null) {
-            joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob, shapeMorphJob)
+            joinAll(moveJob, tiltJob, labelJob, shadowJob, scaleJob, shapeMorphJob)
         } else {
-            joinAll(moveXJob, moveYJob, tiltJob, labelJob, shadowJob, scaleJob)
+            joinAll(moveJob, tiltJob, labelJob, shadowJob, scaleJob)
         }
         currentOnImpactTouchdown()
         currentOnLandingComplete()
     }
 
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    // Root Box is sized strictly to `iconSize` so its top-left (0, 0) always coincides 1:1 with the
+    // real AppIconGraphic node's positionInRoot() regardless of whether labels are shown or hidden.
+    Box(
         modifier = modifier
             .zIndex(10f)
             .offset {
-                val drawX = when {
-                    landingState == null -> liveDragTopLeftX
-                    landingInitializedFor === landingState -> posX.value
-                    else -> lastDragTopLeft.value.x
-                }
-                val drawY = when {
-                    landingState == null -> liveDragTopLeftY
-                    landingInitializedFor === landingState -> posY.value
-                    else -> lastDragTopLeft.value.y
+                val pos = if (landingState == null) {
+                    val lock = pickupLockProgress.value.coerceIn(0f, 1f)
+                    val live = Offset(
+                        x = floatLerp(startTopLeft.x, latestFingerTarget.x, lock),
+                        y = floatLerp(startTopLeft.y, latestFingerTarget.y, lock),
+                    )
+                    lastActivePos.offset = live
+                    live
+                } else if (!isLandingPositionSynced) {
+                    lastActivePos.offset
+                } else {
+                    landingPosition.value
                 }
                 IntOffset(
-                    x = drawX.roundToInt(),
-                    y = drawY.roundToInt(),
+                    x = pos.x.roundToInt(),
+                    y = pos.y.roundToInt(),
                 )
             }
+            .size(iconSize)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
                 rotationZ = tilt.value
+                clip = false
             }
             .testTag(if (landingState != null) "landing_drag_overlay" else "floating_drag_ghost"),
+        contentAlignment = Alignment.TopCenter,
     ) {
         Box(
             modifier = Modifier
@@ -2620,7 +2797,6 @@ fun ActiveDragIconOverlay(
             }
         }
         if (showLabel) {
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
@@ -2638,6 +2814,9 @@ fun ActiveDragIconOverlay(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = iconSize + labelSpacing)
+                    .wrapContentWidth(unbounded = true)
                     .widthIn(max = iconSize + 24.dp)
                     .graphicsLayer { alpha = labelAlpha.value }
                     .testTag(

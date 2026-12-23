@@ -8,7 +8,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
@@ -103,6 +106,14 @@ internal val DrawerSpringSpec: SpringSpec<Float> = spring(
     visibilityThreshold = 0.001f,
 )
 
+// Dissolve icons with a clean 16.dp gap above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp)
+private val DRAWER_SEARCH_BAR_TOP_DP = 60.dp + 14.dp // 74.dp
+private val DRAWER_SEARCH_BAR_FADE_MARGIN_DP = 16.dp
+private val DRAWER_BOTTOM_FADE_END_DP = DRAWER_SEARCH_BAR_TOP_DP + DRAWER_SEARCH_BAR_FADE_MARGIN_DP // 90.dp
+private val DRAWER_BOTTOM_FADE_TRANSITION_DP = 32.dp
+private val DRAWER_BOTTOM_FADE_START_DP = DRAWER_BOTTOM_FADE_END_DP + DRAWER_BOTTOM_FADE_TRANSITION_DP // 122.dp
+private val DRAWER_GRID_BOTTOM_PADDING_DP = DRAWER_BOTTOM_FADE_START_DP + 4.dp // 126.dp
+
 @Composable
 fun AppDrawerOverlay(
     apps: List<AppInfo>,
@@ -119,6 +130,7 @@ fun AppDrawerOverlay(
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
     onStartAppDrag: (AppInfo, Offset) -> Unit,
+    onStartAppDragWithIcon: ((AppInfo, Offset, Offset?) -> Unit)? = null,
     onInteractiveDrawerDraggingChanged: (Boolean) -> Unit,
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
@@ -505,13 +517,6 @@ fun AppDrawerOverlay(
                                 cellWidth = cellWidth,
                             )
 
-                            // Dissolve icons with a clean 16.dp gap above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp)
-                            val searchBarTopDp = 60.dp + 14.dp // 74.dp
-                            val searchBarFadeMarginDp = 16.dp
-                            val bottomFadeEndDp = searchBarTopDp + searchBarFadeMarginDp // 90.dp
-                            val bottomFadeTransitionDp = 32.dp
-                            val bottomFadeStartDp = bottomFadeEndDp + bottomFadeTransitionDp // 122.dp
-                            val gridBottomPaddingDp = bottomFadeStartDp + 4.dp // 126.dp
                             val isScrolledDown by remember(gridState) {
                                 derivedStateOf { gridState.canScrollBackward }
                             }
@@ -525,15 +530,15 @@ fun AppDrawerOverlay(
                                 columns = GridCells.Fixed(gridSize.columns),
                                 state = gridState,
                                 // Top padding sits cleanly below drag handle; bottom keeps last row fully above fade start
-                                contentPadding = PaddingValues(top = 14.dp, bottom = gridBottomPaddingDp),
+                                contentPadding = PaddingValues(top = 14.dp, bottom = DRAWER_GRID_BOTTOM_PADDING_DP),
                                 horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .drawerScrollAlphaMask(
                                         topFadeStrength = topFadeStrength,
-                                        bottomFadeStartDp = bottomFadeStartDp,
-                                        bottomFadeEndDp = bottomFadeEndDp,
+                                        bottomFadeStartDp = DRAWER_BOTTOM_FADE_START_DP,
+                                        bottomFadeEndDp = DRAWER_BOTTOM_FADE_END_DP,
                                     )
                                     .testTag("drawer_apps_grid"),
                             ) {
@@ -556,6 +561,11 @@ fun AppDrawerOverlay(
                                         requireDragMovement = true,
                                         rootCoordinates = rootCoordinates,
                                         onDragStart = { rootPos -> onStartAppDrag(app, rootPos) },
+                                        onDragStartWithIconPos = onStartAppDragWithIcon?.let { handler ->
+                                            { rootPos, iconTopLeft ->
+                                                handler(app, rootPos, iconTopLeft)
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -564,6 +574,24 @@ fun AppDrawerOverlay(
                 }
             }
                 }
+
+                // Consume all taps over the bottom fade strip & search-bar zone so touches slightly
+                // outside the search pill never fall through to faded/hidden grid icons underneath.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .zIndex(1f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .height(DRAWER_BOTTOM_FADE_START_DP)
+                        .testTag("drawer_bottom_touch_shield"),
+                )
             }
         }
     }

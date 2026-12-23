@@ -90,8 +90,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
-        val raw = prefs[Keys.ICON_BEVEL_STRENGTH]
-        IconBevelStrength.entries.firstOrNull { it.name == raw } ?: IconBevelStrength.LOW
+        IconBevelStrength.fromPersistedName(prefs[Keys.ICON_BEVEL_STRENGTH])
     }
 
     val iconBevelSoftGlowEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->

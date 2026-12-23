@@ -61,6 +61,23 @@ object HomeGridDragPhysics {
         stiffness = Spring.StiffnessMediumLow,
     )
 
+    val DragPickupLockSpec = tween<Float>(
+        durationMillis = 170,
+        easing = androidx.compose.animation.core.CubicBezierEasing(0.35f, 0.0f, 0.20f, 1.0f),
+    )
+
+    val DragChaseSpring = spring<Offset>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessHigh,
+        visibilityThreshold = Offset(0.5f, 0.5f),
+    )
+
+    val LandingPositionOffsetSpring = spring<Offset>(
+        dampingRatio = 0.84f,
+        stiffness = Spring.StiffnessMedium,
+        visibilityThreshold = Offset(0.5f, 0.5f),
+    )
+
     val LandingPositionSpring = spring<Float>(
         dampingRatio = 0.84f,
         stiffness = Spring.StiffnessMedium,
@@ -576,8 +593,8 @@ fun Modifier.homeGridItemMotion(
         .zIndex(if (isGlidingState.value) 2f else 0f)
         .offset {
             IntOffset(
-                x = animatedX.value.roundToInt(),
-                y = animatedY.value.roundToInt(),
+                x = if (isHiddenForActiveDrag) targetOffsetXPx.roundToInt() else animatedX.value.roundToInt(),
+                y = if (isHiddenForActiveDrag) targetOffsetYPx.roundToInt() else animatedY.value.roundToInt(),
             )
         }
         .graphicsLayer {

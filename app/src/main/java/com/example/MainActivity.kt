@@ -52,6 +52,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -168,6 +170,7 @@ import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.UnifiedSearchBar
+import com.example.ui.components.launchGoogleWebSearch
 import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.rememberInvocationHaloController
@@ -241,7 +244,7 @@ class MainActivity : ComponentActivity() {
                     onToggleDockPin = viewModel::toggleDockPin,
                     onOpenAppInfo = viewModel::openAppInfo,
                     onUninstallApp = viewModel::uninstallApp,
-                    onOpenSystemWebSearch = viewModel::openSystemWebSearch,
+                    onOpenSystemWebSearch = { launchGoogleWebSearch(this@MainActivity) },
                     onDismissAppActions = viewModel::dismissAppActions,
                     onResetDock = viewModel::resetDock,
                     onDropOnHomeCell = viewModel::dropOnHomeCell,
@@ -462,6 +465,8 @@ fun RepixelLauncherRoot(
     var committedOverrideItems by remember { mutableStateOf<List<ResolvedHomeItem>?>(null) }
     var lastAppliedHoverCell by remember { mutableStateOf<DropTarget.HomeCell?>(null) }
     var landingOverlayState by remember { mutableStateOf<HomeLandingOverlayState?>(null) }
+    var dragInitialIconTopLeft by remember { mutableStateOf<Offset?>(null) }
+    var activeDraggedIconAnchor by remember { mutableStateOf<Pair<Triple<Int, Int, Int>, Offset>?>(null) }
     var dropImpactEvent by remember { mutableStateOf<HomeDropImpactEvent?>(null) }
     var dropImpactNonce by remember { mutableLongStateOf(0L) }
     var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
@@ -787,6 +792,8 @@ fun RepixelLauncherRoot(
                 originalItems = null
                 lastAppliedHoverCell = null
                 landingOverlayState = null
+                dragInitialIconTopLeft = null
+                activeDraggedIconAnchor = null
             }
             return
         }
@@ -801,6 +808,8 @@ fun RepixelLauncherRoot(
                     originalItems = null
                     lastAppliedHoverCell = null
                     landingOverlayState = null
+                    dragInitialIconTopLeft = null
+                    activeDraggedIconAnchor = null
                 }
                 snapshot.sourceHomeItem?.let { item ->
                     RepixelHaptics.performSubtleTick(view, haptic)
@@ -816,6 +825,8 @@ fun RepixelLauncherRoot(
                     originalItems = null
                     lastAppliedHoverCell = null
                     landingOverlayState = null
+                    dragInitialIconTopLeft = null
+                    activeDraggedIconAnchor = null
                 }
                 RepixelHaptics.performSubtleTick(view, haptic)
                 onDropOnDockSlot(
@@ -903,6 +914,8 @@ fun RepixelLauncherRoot(
                     originalItems = null
                     lastAppliedHoverCell = null
                     landingOverlayState = null
+                    dragInitialIconTopLeft = null
+                    activeDraggedIconAnchor = null
                 }
             }
         }
@@ -1261,6 +1274,8 @@ fun RepixelLauncherRoot(
                                     homeContextMenuState = null
                                     landingOverlayState = null
                                     committedOverrideItems = null
+                                    dragInitialIconTopLeft = null
+                                    activeDraggedIconAnchor = null
                                     activeDraggingItemId = item.id
                                     originalItems = baseline
                                     previewItems = baseline
@@ -1278,12 +1293,48 @@ fun RepixelLauncherRoot(
                                     )
                                 }
                             },
+                            onStartHomeItemDragWithIcon = { item, rootPos, iconTopLeft ->
+                                Snapshot.withMutableSnapshot {
+                                    val baseline = committedOverrideItems ?: uiState.homeItems
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    committedOverrideItems = null
+                                    dragInitialIconTopLeft = iconTopLeft
+                                    activeDraggedIconAnchor = iconTopLeft?.let {
+                                        Triple(item.placement.page, item.placement.column, item.placement.row) to it
+                                    }
+                                    activeDraggingItemId = item.id
+                                    originalItems = baseline
+                                    previewItems = baseline
+                                    lastAppliedHoverCell = DropTarget.HomeCell(
+                                        page = item.placement.page,
+                                        column = item.placement.column,
+                                        row = item.placement.row,
+                                    )
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = item.app,
+                                        source = DragSource.HOME,
+                                        sourceHomeItem = item.placement,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
+                            },
+                            onRegisterDraggedIconPosition = { page, col, row, iconTopLeft ->
+                                val key = Triple(page, col, row)
+                                val current = activeDraggedIconAnchor
+                                if (current == null || current.first != key || (current.second - iconTopLeft).getDistance() > 0.5f) {
+                                    activeDraggedIconAnchor = key to iconTopLeft
+                                }
+                            },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
                                 Snapshot.withMutableSnapshot {
                                     val baseline = committedOverrideItems ?: uiState.homeItems
                                     homeContextMenuState = null
                                     landingOverlayState = null
                                     committedOverrideItems = null
+                                    dragInitialIconTopLeft = dockSlotBounds[slotIdx]?.topLeft
+                                    activeDraggedIconAnchor = null
                                     activeDraggingItemId = java.util.UUID.randomUUID().toString()
                                     originalItems = baseline
                                     previewItems = baseline
@@ -1413,6 +1464,8 @@ fun RepixelLauncherRoot(
                                     homeContextMenuState = null
                                     landingOverlayState = null
                                     committedOverrideItems = null
+                                    dragInitialIconTopLeft = null
+                                    activeDraggedIconAnchor = null
                                     activeDraggingItemId = item.id
                                     originalItems = baseline
                                     previewItems = baseline
@@ -1430,12 +1483,48 @@ fun RepixelLauncherRoot(
                                     )
                                 }
                             },
+                            onStartHomeItemDragWithIcon = { item, rootPos, iconTopLeft ->
+                                Snapshot.withMutableSnapshot {
+                                    val baseline = committedOverrideItems ?: effectiveHomeOnlyItems
+                                    homeContextMenuState = null
+                                    landingOverlayState = null
+                                    committedOverrideItems = null
+                                    dragInitialIconTopLeft = iconTopLeft
+                                    activeDraggedIconAnchor = iconTopLeft?.let {
+                                        Triple(item.placement.page, item.placement.column, item.placement.row) to it
+                                    }
+                                    activeDraggingItemId = item.id
+                                    originalItems = baseline
+                                    previewItems = baseline
+                                    lastAppliedHoverCell = DropTarget.HomeCell(
+                                        page = item.placement.page,
+                                        column = item.placement.column,
+                                        row = item.placement.row,
+                                    )
+                                    dragState = DragState(
+                                        isDragging = true,
+                                        draggedApp = item.app,
+                                        source = DragSource.HOME,
+                                        sourceHomeItem = item.placement,
+                                        fingerPosition = rootPos,
+                                    )
+                                }
+                            },
+                            onRegisterDraggedIconPosition = { page, col, row, iconTopLeft ->
+                                val key = Triple(page, col, row)
+                                val current = activeDraggedIconAnchor
+                                if (current == null || current.first != key || (current.second - iconTopLeft).getDistance() > 0.5f) {
+                                    activeDraggedIconAnchor = key to iconTopLeft
+                                }
+                            },
                             onStartDockSlotDrag = { slotIdx, app, rootPos ->
                                 Snapshot.withMutableSnapshot {
                                     val baseline = committedOverrideItems ?: effectiveHomeOnlyItems
                                     homeContextMenuState = null
                                     landingOverlayState = null
                                     committedOverrideItems = null
+                                    dragInitialIconTopLeft = dockSlotBounds[slotIdx]?.topLeft
+                                    activeDraggedIconAnchor = null
                                     activeDraggingItemId = java.util.UUID.randomUUID().toString()
                                     originalItems = baseline
                                     previewItems = baseline
@@ -1510,6 +1599,29 @@ fun RepixelLauncherRoot(
                         val baseline = committedOverrideItems ?: uiState.homeItems
                         landingOverlayState = null
                         committedOverrideItems = null
+                        dragInitialIconTopLeft = null
+                        activeDraggedIconAnchor = null
+                        activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                        originalItems = baseline
+                        previewItems = baseline
+                        lastAppliedHoverCell = null
+                        dragState = DragState(
+                            isDragging = true,
+                            draggedApp = app,
+                            source = DragSource.DRAWER,
+                            fingerPosition = rootPos,
+                        )
+                        isDrawerInteractivelyDragging = false
+                    }
+                    onCloseDrawer()
+                },
+                onStartAppDragWithIcon = { app, rootPos, iconTopLeft ->
+                    Snapshot.withMutableSnapshot {
+                        val baseline = committedOverrideItems ?: uiState.homeItems
+                        landingOverlayState = null
+                        committedOverrideItems = null
+                        dragInitialIconTopLeft = iconTopLeft
+                        activeDraggedIconAnchor = null
                         activeDraggingItemId = java.util.UUID.randomUUID().toString()
                         originalItems = baseline
                         previewItems = baseline
@@ -1633,67 +1745,86 @@ fun RepixelLauncherRoot(
             } else {
                 isHomeOnlySearchOpen
             }
-            UnifiedSearchBar(
-                isDrawerOpen = barActiveMode,
-                isDragging = dragState.isDragging,
-                searchQuery = uiState.searchQuery,
-                requestSearchFocus = shouldFocusDrawerSearch,
-                searchSpherePosition = uiState.searchSpherePosition,
-                drawerProgress = { drawerProgress.value },
-                onSearchFocusHandled = { shouldFocusDrawerSearch = false },
-                onWebSearchClick = {
-                    if (uiState.invocationHaloEnabled) {
-                        HapticsHelper.playGestureStart(view, haptic)
-                        invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
-                    }
-                    onOpenSystemWebSearch()
-                },
-                onOpenDrawerAndFocusSearch = {
-                    homeContextMenuState = null
-                    shouldFocusDrawerSearch = true
-                    if (uiState.invocationHaloEnabled) {
-                        HapticsHelper.playGestureStart(view, haptic)
-                        invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
-                    }
-                    if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
-                        onOpenDrawer()
-                    } else {
-                        isHomeOnlySearchOpen = true
-                    }
-                },
-                onSearchQueryChanged = onSearchQueryChanged,
-                onSubmitTopSearchMatch = {
-                    uiState.filteredApps.firstOrNull()?.let { topMatch ->
-                        isHomeOnlySearchOpen = false
-                        onSearchQueryChanged("")
-                        launchWithFeedback(topMatch)
-                    }
-                },
-                onCloseDrawer = {
-                    invocationHaloController.retractAndCancel()
-                    if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
-                        onCloseDrawer()
-                    } else {
-                        isHomeOnlySearchOpen = false
-                        shouldFocusDrawerSearch = false
-                        onSearchQueryChanged("")
-                    }
-                },
-                onPillPositioned = { coords ->
-                    searchPillBounds = coords.relativeBoundsTo(rootCoords)
-                },
-                isInteractionEnabled = !isOverviewVisible,
-                overviewProgress = overviewProgress.coerceIn(0f, 1f),
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = horizontalBarPad, vertical = 14.dp)
-                    .onGloballyPositioned { coords ->
-                        searchBarBounds = coords.relativeBoundsTo(rootCoords)
-                    }
-                    .overviewMutedChrome(overviewProgress = overviewProgress.coerceIn(0f, 1f)),
-            )
+                    .fillMaxWidth()
+                    .testTag("bottom_search_bar_container"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (barActiveMode && !isOverviewVisible) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {},
+                            )
+                            .testTag("bottom_search_bar_padding_shield"),
+                    )
+                }
+                UnifiedSearchBar(
+                    isDrawerOpen = barActiveMode,
+                    isDragging = dragState.isDragging,
+                    searchQuery = uiState.searchQuery,
+                    requestSearchFocus = shouldFocusDrawerSearch,
+                    searchSpherePosition = uiState.searchSpherePosition,
+                    drawerProgress = { drawerProgress.value },
+                    onSearchFocusHandled = { shouldFocusDrawerSearch = false },
+                    onWebSearchClick = {
+                        if (uiState.invocationHaloEnabled) {
+                            HapticsHelper.playGestureStart(view, haptic)
+                            invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
+                        }
+                        onOpenSystemWebSearch()
+                    },
+                    onOpenDrawerAndFocusSearch = {
+                        homeContextMenuState = null
+                        shouldFocusDrawerSearch = true
+                        if (uiState.invocationHaloEnabled) {
+                            HapticsHelper.playGestureStart(view, haptic)
+                            invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
+                        }
+                        if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                            onOpenDrawer()
+                        } else {
+                            isHomeOnlySearchOpen = true
+                        }
+                    },
+                    onSearchQueryChanged = onSearchQueryChanged,
+                    onSubmitTopSearchMatch = {
+                        uiState.filteredApps.firstOrNull()?.let { topMatch ->
+                            isHomeOnlySearchOpen = false
+                            onSearchQueryChanged("")
+                            launchWithFeedback(topMatch)
+                        }
+                    },
+                    onCloseDrawer = {
+                        invocationHaloController.retractAndCancel()
+                        if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                            onCloseDrawer()
+                        } else {
+                            isHomeOnlySearchOpen = false
+                            shouldFocusDrawerSearch = false
+                            onSearchQueryChanged("")
+                        }
+                    },
+                    onPillPositioned = { coords ->
+                        searchPillBounds = coords.relativeBoundsTo(rootCoords)
+                    },
+                    isInteractionEnabled = !isOverviewVisible,
+                    overviewProgress = overviewProgress.coerceIn(0f, 1f),
+                    modifier = Modifier
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = horizontalBarPad, vertical = 14.dp)
+                        .onGloballyPositioned { coords ->
+                            searchBarBounds = coords.relativeBoundsTo(rootCoords)
+                        }
+                        .overviewMutedChrome(overviewProgress = overviewProgress.coerceIn(0f, 1f)),
+                )
+            }
         }
 
         if (isOverviewVisible || overviewProgress > 0.01f) {
@@ -1831,6 +1962,12 @@ fun RepixelLauncherRoot(
         val activeLanding = landingOverlayState
         val overlayApp = if (dragState.isDragging) dragState.draggedApp else activeLanding?.app
         val overlayKey = activeDraggingItemId ?: activeLanding?.itemId ?: overlayApp?.componentKey
+        val measuredLandingTargetTopLeft = activeLanding?.let { landing ->
+            activeDraggedIconAnchor
+                ?.takeIf { it.first == Triple(landing.targetPage, landing.targetColumn, landing.targetRow) }
+                ?.second
+        }
+        val overlayLabelSpacing = if (uiState.homeGridSize.rows >= 6) 2.dp else 4.dp
         if (overlayApp != null && overlayKey != null && (dragState.isDragging || activeLanding != null)) {
             key(overlayKey) {
                 ActiveDragIconOverlay(
@@ -1842,6 +1979,9 @@ fun RepixelLauncherRoot(
                     showLabel = uiState.showHomeAppLabels,
                     loadIcon = loadIcon,
                     getCachedIcon = getCachedIcon,
+                    initialIconTopLeft = dragInitialIconTopLeft,
+                    targetIconTopLeft = measuredLandingTargetTopLeft,
+                    labelSpacing = overlayLabelSpacing,
                     onLandingComplete = {
                         val landing = landingOverlayState ?: return@ActiveDragIconOverlay
                         Snapshot.withMutableSnapshot {
@@ -1851,6 +1991,8 @@ fun RepixelLauncherRoot(
                             committedOverrideItems = finalItems
                             activeDraggingItemId = null
                             landingOverlayState = null
+                            dragInitialIconTopLeft = null
+                            activeDraggedIconAnchor = null
                             previewItems = null
                             originalItems = null
                             lastAppliedHoverCell = null

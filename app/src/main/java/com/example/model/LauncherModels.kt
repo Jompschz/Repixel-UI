@@ -56,7 +56,15 @@ enum class AppIconSizeOption(val sizeDp: Int) {
 enum class IconBevelStrength(val strokeWidthDp: Float) {
     LOW(0.95f),
     MEDIUM(1.75f),
-    HIGH(2.65f),
+    ;
+
+    companion object {
+        fun fromPersistedName(rawName: String?): IconBevelStrength = when (rawName) {
+            "MEDIUM", "HIGH", "HARD" -> MEDIUM
+            "LOW", "SOFT" -> LOW
+            else -> LOW
+        }
+    }
 }
 
 enum class IconShape(val visualScale: Float) {

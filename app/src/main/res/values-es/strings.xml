@@ -14,7 +14,7 @@
     <string name="clock_date_format">EEEE, d \'de\' MMMM</string>
 
     <string name="search_apps_placeholder">Buscar aplicaciones</string>
-    <string name="search_bar_short_placeholder">Buscar</string>
+    <string name="search_bar_short_placeholder">Buscador</string>
     <string name="open_drawer_hint">Desliza hacia arriba o toca para ver tus apps</string>
     <string name="drawer_title">Todas las apps</string>
     <string name="empty_search_title">Sin resultados</string>
@@ -76,10 +76,9 @@
     <string name="settings_show_drawer_labels_desc">Muestra los nombres debajo de los íconos en el cajón de apps.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
-    <string name="settings_bevel_strength_title">Fuerza del bisel</string>
+    <string name="settings_bevel_strength_title">Estilo de bisel</string>
     <string name="bevel_strength_low_label">Suave</string>
-    <string name="bevel_strength_medium_label">Medio</string>
-    <string name="bevel_strength_high_label">Alto</string>
+    <string name="bevel_strength_medium_label">Duro</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
 

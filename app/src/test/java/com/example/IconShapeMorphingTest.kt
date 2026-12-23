@@ -30,11 +30,14 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,7 @@ import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.DragSource
 import com.example.model.HomeContextMenuState
+import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
@@ -57,6 +61,7 @@ import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.toComposeShape
 import com.example.ui.components.toRoundedPolygon
+import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.IconsAppearanceSettingsContent
 import com.example.ui.theme.RepixelTheme
 import com.example.ui.util.IconLayerCacheKey
@@ -507,5 +512,166 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("landing_drag_overlay").assertIsDisplayed()
         assertTrue("Expected impact touchdown callback after landing morph", touchdownFired)
         assertTrue("Expected landing complete callback after landing morph", landingCompleted)
+    }
+
+    @Test
+    fun activeDragIconOverlay_hiddenLabels_chasesFingerSmoothlyAndLandsOnExactMeasuredIconTarget() {
+        var fingerPos by mutableStateOf(Offset(180f, 220f))
+        var landingState by mutableStateOf<HomeLandingOverlayState?>(null)
+        var measuredTargetTopLeft by mutableStateOf<Offset?>(null)
+        var touchdownFired = false
+        var landingCompleted = false
+
+        val initialRestingTopLeft = Offset(48f, 72f)
+        val exactDestinationTopLeft = Offset(156f, 218f)
+
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            RepixelTheme {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    ActiveDragIconOverlay(
+                        app = testApp,
+                        fingerPosition = fingerPos,
+                        horizontalVelocityPxPerSec = 0f,
+                        landingState = landingState,
+                        iconSize = 60.dp,
+                        showLabel = false,
+                        loadIcon = { null },
+                        getCachedIcon = { null },
+                        initialIconTopLeft = initialRestingTopLeft,
+                        targetIconTopLeft = measuredTargetTopLeft,
+                        onImpactTouchdown = { touchdownFired = true },
+                        onLandingComplete = { landingCompleted = true },
+                    )
+                }
+            }
+        }
+
+        // Frame 0: floating overlay starts at the icon's exact resting position (no sudden snap)
+        composeRule.mainClock.advanceTimeByFrame()
+        val startBounds = composeRule.onNodeWithTag("floating_drag_ghost")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .positionInRoot
+        assertEquals(initialRestingTopLeft.x, startBounds.x, 8f)
+        assertEquals(initialRestingTopLeft.y, startBounds.y, 8f)
+
+        // Move finger smoothly during pickup -> finishes initial acceleration lock (~170ms)
+        fingerPos = Offset(180f, 210f)
+        composeRule.mainClock.advanceTimeBy(220L)
+        val lockedPos = composeRule.onNodeWithTag("floating_drag_ghost")
+            .fetchSemanticsNode()
+            .positionInRoot
+        assertTrue("Expected icon to move rightward onto finger", lockedPos.x > startBounds.x + 20f)
+        assertTrue("Expected icon to move downward onto finger", lockedPos.y > startBounds.y + 20f)
+
+        // Subsequent finger movement after initial pickup must track 1:1 immediately with zero lag
+        composeRule.runOnUiThread {
+            fingerPos = Offset(230f, 250f)
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeByFrame()
+        val immediateTrackedPos = composeRule.onNodeWithTag("floating_drag_ghost")
+            .fetchSemanticsNode()
+            .positionInRoot
+        assertEquals(lockedPos.x + 50f, immediateTrackedPos.x, 1.5f)
+        assertEquals(lockedPos.y + 40f, immediateTrackedPos.y, 1.5f)
+
+        // Release onto destination cell with exact onGloballyPositioned targetIconTopLeft (labels hidden)
+        measuredTargetTopLeft = exactDestinationTopLeft
+        landingState = HomeLandingOverlayState(
+            itemId = "drag-item-hidden-label",
+            app = testApp,
+            source = DragSource.HOME,
+            sourceHomeItem = HomeItemPlacement(
+                packageName = testApp.packageName,
+                componentKey = testApp.componentKey,
+                page = 0,
+                column = 0,
+                row = 0,
+            ),
+            sourceDockIndex = null,
+            startPosition = fingerPos,
+            // Intentionally pass an inaccurate fallback targetPosition to prove exact measured targetIconTopLeft wins
+            targetPosition = Offset(50f, 50f),
+            startVelocityX = 0f,
+            committedItems = emptyList(),
+            targetPage = 0,
+            targetColumn = 2,
+            targetRow = 3,
+        )
+
+        // Mid-flight: floating state must NOT be reset / completed prematurely
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertFalse("Landing should not complete before settling finishes", landingCompleted)
+        assertFalse("Touchdown should not fire mid-flight", touchdownFired)
+
+        // After settling completes: floating icon aligns 1:1 with exactDestinationTopLeft and invokes completion
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        val landedPos = composeRule.onNodeWithTag("landing_drag_overlay")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .positionInRoot
+        assertEquals(exactDestinationTopLeft.x, landedPos.x, 1.5f)
+        assertEquals(exactDestinationTopLeft.y, landedPos.y, 1.5f)
+        assertTrue("Expected touchdown callback after full landing", touchdownFired)
+        assertTrue("Expected landing complete callback after full landing", landingCompleted)
+    }
+
+    @Test
+    fun appDrawerOverlay_bottomFadeTouchShieldConsumesTapsWithoutLaunchingHiddenApps() {
+        val sampleApps = List(40) { index ->
+            AppInfo(
+                label = "App $index",
+                packageName = "com.example.app$index",
+                activityName = "com.example.app$index.MainActivity",
+            )
+        }
+        val clickedApps = mutableListOf<AppInfo>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                val drawerProgress = remember { Animatable(1f) }
+                AppDrawerOverlay(
+                    apps = sampleApps,
+                    gridSize = HomeGridSize.GRID_4X6,
+                    iconSizeOption = AppIconSizeOption.MEDIUM,
+                    isLoading = false,
+                    searchQuery = "",
+                    isDrawerOpen = true,
+                    drawerProgress = drawerProgress,
+                    containerHeightPx = 800f,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    rootCoordinates = { null },
+                    onAppClick = { clickedApps += it },
+                    onAppLongClick = {},
+                    onStartAppDrag = { _, _ -> },
+                    onInteractiveDrawerDraggingChanged = {},
+                    onCloseDrawer = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // Tapping multiple points across the bottom fade/search-bar padding zone must NOT open hidden apps
+        composeRule.onNodeWithTag("drawer_bottom_touch_shield")
+            .assertIsDisplayed()
+            .performTouchInput {
+                click(Offset(width * 0.2f, height * 0.5f))
+                click(Offset(width * 0.5f, height * 0.25f))
+                click(Offset(width * 0.8f, height * 0.8f))
+            }
+        composeRule.waitForIdle()
+        assertTrue("No hidden app underneath bottom fade should be launched", clickedApps.isEmpty())
+
+        // Tapping a visible app at the top of the drawer grid still works normally
+        composeRule.onNodeWithText("App 0").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, clickedApps.size)
+        assertEquals("com.example.app0", clickedApps.first().packageName)
     }
 }

@@ -87,10 +87,9 @@
     <string name="settings_show_drawer_labels_desc">Show app names below icons in the app drawer.</string>
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
-    <string name="settings_bevel_strength_title">Bevel strength</string>
+    <string name="settings_bevel_strength_title">Bevel style</string>
     <string name="bevel_strength_low_label">Soft</string>
-    <string name="bevel_strength_medium_label">Medium</string>
-    <string name="bevel_strength_high_label">High</string>
+    <string name="bevel_strength_medium_label">Hard</string>
     <string name="settings_bevel_soft_glow_title">Soft bevel glow</string>
     <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
     <string name="settings_themed_icons_title">Themed icons</string>

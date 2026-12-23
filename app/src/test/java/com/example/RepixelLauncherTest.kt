@@ -2,8 +2,13 @@ package com.example
 
 import android.app.Activity
 import android.app.WallpaperColors
+import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.AdaptiveIconDrawable
@@ -16,16 +21,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -98,6 +106,8 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
+import com.example.ui.components.launchGoogleWebSearch
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w412dp-h915dp-420dpi")
@@ -161,6 +171,9 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("home_drawer_mode_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
         composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("Google")
         composeRule.onNodeWithTag("web_search_circle_button").performClick()
         assertTrue(webSearchOpened)
 
@@ -3350,7 +3363,7 @@ class RepixelLauncherTest {
         }
 
         composeRule.mainClock.advanceTimeByFrame()
-        composeRule.onNodeWithTag("web_search_bold_icon", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("invocation_halo_overlay").assertDoesNotExist()
 
         // Tap search pill -> halo expands from search bar contour while drawer opens
@@ -3498,49 +3511,39 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("enhanced_icons_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("icon_bevel_card").assertDoesNotExist()
         composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
         composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
         assertFalse(enhancedState)
 
-        // Enable Enhanced Icons -> Bevel strength slider and Soft bevel glow toggle become visible
+        // Enable Enhanced Icons -> Bevel style 2-card selector (Soft / Hard) and Soft bevel glow toggle become visible
         composeRule.onNodeWithTag("enhanced_icons_switch").performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedState)
         assertEquals(0, loadIconCalls)
 
-        val slider = composeRule.onNodeWithTag("icon_bevel_strength_slider").performScrollTo()
-        slider.assertIsDisplayed()
+        composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("bevel_strength_high_option").assertDoesNotExist()
+        composeRule.onNodeWithText("Bevel style").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_style_selector").performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasTestTag("bevel_strength_low_option") and hasText("Soft"))
             .assertIsDisplayed()
-        composeRule.onNode(hasTestTag("bevel_strength_medium_option") and hasText("Medium"))
+        composeRule.onNodeWithTag("bevel_strength_low_option_preview", useUnmergedTree = true)
             .assertIsDisplayed()
-        composeRule.onNode(hasTestTag("bevel_strength_high_option") and hasText("High"))
+        composeRule.onNode(hasTestTag("bevel_strength_medium_option") and hasText("Hard"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_medium_option_preview", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // Thickness increases strictly across Soft -> Medium -> High
+        // Only 2 bevel styles exist, thickness increases from Soft -> Hard, and legacy HIGH migrates safely to Hard
+        assertEquals(2, IconBevelStrength.entries.size)
         assertTrue(IconBevelStrength.LOW.strokeWidthDp < IconBevelStrength.MEDIUM.strokeWidthDp)
-        assertTrue(IconBevelStrength.MEDIUM.strokeWidthDp < IconBevelStrength.HIGH.strokeWidthDp)
+        assertEquals(IconBevelStrength.MEDIUM, IconBevelStrength.fromPersistedName("HIGH"))
 
-        // Default is Low (Soft / Suave) -> move across Step 1 (Medium / Medio) -> Step 2 (High / Alto) -> Step 0 (Soft / Suave)
+        // Default is Soft (LOW) -> tap Hard (MEDIUM) -> tap Soft (LOW)
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
-        composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
-
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
-        composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
-
-        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
-
-        // Tap Medium, High, then Low option labels
         composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
-        composeRule.onNodeWithTag("bevel_strength_high_option").performClick()
-        composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.HIGH, bevelStrengthState)
         composeRule.onNodeWithTag("bevel_strength_low_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
@@ -6033,10 +6036,13 @@ class RepixelLauncherTest {
         isSettingsOpen = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_image").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_tint").assertDoesNotExist()
 
         isDrawerOpen = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_blurred_wallpaper_tint").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
 
@@ -6156,5 +6162,176 @@ class RepixelLauncherTest {
                 }
             }
         }
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "es-w412dp-h915dp-420dpi")
+    fun unifiedSearchBar_spanishBuscadorCenteredAndGoogleGLaunchesWebSearchWithFallback() {
+        val baseContext = ApplicationProvider.getApplicationContext<Application>()
+        assertEquals("Buscador", baseContext.getString(R.string.search_bar_short_placeholder))
+
+        // Verify default English resource remains "Search"
+        val enConfig = Configuration(baseContext.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }
+        val enContext = baseContext.createConfigurationContext(enConfig)
+        assertEquals("Search", enContext.getString(R.string.search_bar_short_placeholder))
+
+        var drawerOpenRequested = false
+        composeRule.setContent {
+            RepixelTheme {
+                com.example.ui.components.UnifiedSearchBar(
+                    isDrawerOpen = false,
+                    searchQuery = "",
+                    requestSearchFocus = false,
+                    onSearchFocusHandled = {},
+                    onSearchQueryChanged = {},
+                    onOpenDrawerAndFocusSearch = { drawerOpenRequested = true },
+                    onSubmitTopSearchMatch = {},
+                    onCloseDrawer = {},
+                    drawerProgress = { 0f },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Left button shows Google "G" vector icon centered and right pill shows centered "Buscador"
+        composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("Google")
+        composeRule.onNodeWithContentDescription("Google", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Buscador", useUnmergedTree = true).assertIsDisplayed()
+
+        val pillBounds = composeRule.onNodeWithTag("open_drawer_button").getBoundsInRoot()
+        val labelBounds = composeRule.onNodeWithText("Buscador", useUnmergedTree = true).getBoundsInRoot()
+        val pillCenterX = (pillBounds.left.value + pillBounds.right.value) / 2f
+        val labelCenterX = (labelBounds.left.value + labelBounds.right.value) / 2f
+        assertEquals("Buscador label should be centered inside the pill", pillCenterX, labelCenterX, 1.5f)
+
+        // Clicking pill still invokes local search/drawer action
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        assertTrue(drawerOpenRequested)
+
+        // Verify launchGoogleWebSearch fallback when Google app is not installed (and no crash when empty)
+        assertFalse(launchGoogleWebSearch(baseContext))
+
+        // Register a browser for ACTION_VIEW -> safe fallback succeeds with https://www.google.com
+        val shadowPm = Shadows.shadowOf(baseContext.packageManager)
+        val browserComponent = ComponentName("com.example.browser", "com.example.browser.BrowserActivity")
+        shadowPm.addActivityIfNotPresent(browserComponent)
+        shadowPm.addIntentFilterForActivity(
+            browserComponent,
+            IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addDataScheme("https")
+            },
+        )
+        assertTrue(launchGoogleWebSearch(baseContext))
+        val fallbackIntent = Shadows.shadowOf(baseContext).nextStartedActivity
+        assertNotNull(fallbackIntent)
+        assertEquals(Intent.ACTION_VIEW, fallbackIntent.action)
+        assertEquals("https://www.google.com", fallbackIntent.dataString)
+
+        // Register Google Quick Search Box for ACTION_WEB_SEARCH -> preferred directly
+        val googleComponent = ComponentName(
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.googlequicksearchbox.SearchActivity",
+        )
+        shadowPm.addActivityIfNotPresent(googleComponent)
+        shadowPm.addIntentFilterForActivity(
+            googleComponent,
+            IntentFilter(Intent.ACTION_WEB_SEARCH).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+            },
+        )
+        assertTrue(launchGoogleWebSearch(baseContext))
+        val googleIntent = Shadows.shadowOf(baseContext).nextStartedActivity
+        assertNotNull(googleIntent)
+        assertEquals(Intent.ACTION_WEB_SEARCH, googleIntent.action)
+        assertEquals("com.google.android.googlequicksearchbox", googleIntent.`package`)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "es-w412dp-h915dp-420dpi")
+    fun unifiedSearchBar_placeholderAnimatesCenterToLeftOnFocusAndHidesOnInput() {
+        var queryState by mutableStateOf("")
+        var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            focusManagerRef = androidx.compose.ui.platform.LocalFocusManager.current
+            RepixelTheme {
+                com.example.ui.components.UnifiedSearchBar(
+                    isDrawerOpen = true,
+                    searchQuery = queryState,
+                    requestSearchFocus = false,
+                    onSearchFocusHandled = {},
+                    onSearchQueryChanged = { queryState = it },
+                    onOpenDrawerAndFocusSearch = {},
+                    onSubmitTopSearchMatch = {},
+                    onCloseDrawer = {},
+                    drawerProgress = { 1f },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        // 1. Resting state (unfocused, empty): "Buscador" is horizontally centered inside the input area
+        composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+        val inputBounds = composeRule.onNodeWithTag("drawer_search_input").getBoundsInRoot()
+        val restingPlaceholderBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        val inputCenterX = (inputBounds.left.value + inputBounds.right.value) / 2f
+        val restingCenterX = (restingPlaceholderBounds.left.value + restingPlaceholderBounds.right.value) / 2f
+        assertEquals("Resting placeholder should be centered", inputCenterX, restingCenterX, 1.5f)
+
+        // 2. Focus search bar: animates smoothly from center toward left (no instant jump)
+        composeRule.onNodeWithTag("drawer_search_input").performClick()
+        composeRule.mainClock.advanceTimeBy(16)
+        composeRule.onNodeWithTag("drawer_search_input").assertIsFocused()
+
+        composeRule.mainClock.advanceTimeBy(110)
+        val midPlaceholderBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertTrue(
+            "Mid-animation placeholder should slide left from center (${restingPlaceholderBounds.left} -> ${midPlaceholderBounds.left})",
+            midPlaceholderBounds.left.value < restingPlaceholderBounds.left.value - 2f &&
+                midPlaceholderBounds.left.value > inputBounds.left.value + 2f,
+        )
+
+        composeRule.mainClock.advanceTimeBy(200)
+        val focusedPlaceholderBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertEquals(
+            "Focused placeholder should settle flush at left edge",
+            inputBounds.left.value,
+            focusedPlaceholderBounds.left.value,
+            1.5f,
+        )
+
+        // 3. First character typed hides placeholder immediately
+        composeRule.onNodeWithTag("drawer_search_input").performTextInput("C")
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.onNodeWithTag("drawer_search_placeholder").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_search_input").assertTextContains("C")
+
+        // 4. Clearing text keeps placeholder on left while focused; losing focus animates back to center
+        queryState = ""
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        val clearedFocusedBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertEquals(inputBounds.left.value, clearedFocusedBounds.left.value, 1.5f)
+
+        composeRule.runOnUiThread {
+            focusManagerRef?.clearFocus(force = true)
+        }
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+        val unfocusedReturnBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        val returnedCenterX = (unfocusedReturnBounds.left.value + unfocusedReturnBounds.right.value) / 2f
+        assertEquals(
+            "Unfocused empty placeholder should animate back to center",
+            inputCenterX,
+            returnedCenterX,
+            1.5f,
+        )
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -68,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -91,6 +94,8 @@ import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
+import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.iconBevelOverlay
 import com.example.ui.theme.HaloVibrantAzure
 import com.example.ui.theme.HaloVibrantCyan
 import com.example.ui.theme.HaloVibrantLavender
@@ -654,10 +659,7 @@ private fun EnhancedIconsCard(
     val options = listOf(
         Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
         Triple(IconBevelStrength.MEDIUM, stringResource(R.string.bevel_strength_medium_label), "bevel_strength_medium_option"),
-        Triple(IconBevelStrength.HIGH, stringResource(R.string.bevel_strength_high_label), "bevel_strength_high_option"),
     )
-    val currentLabel = options.first { it.first == currentBevelStrength }.second
-    val sliderCd = "${stringResource(R.string.settings_bevel_strength_title)}: $currentLabel"
 
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -747,69 +749,30 @@ private fun EnhancedIconsCard(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Slider(
-                        value = currentBevelStrength.ordinal.toFloat(),
-                        onValueChange = { rawValue ->
-                            val stepIndex = rawValue.roundToInt().coerceIn(0, IconBevelStrength.entries.lastIndex)
-                            val newStrength = IconBevelStrength.entries[stepIndex]
-                            if (newStrength != currentBevelStrength) {
-                                onSelectBevelStrength(newStrength)
-                            }
-                        },
-                        valueRange = 0f..2f,
-                        steps = 1,
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
-                            inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                        ),
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .semantics { contentDescription = sliderCd }
-                            .testTag("icon_bevel_strength_slider"),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .height(IntrinsicSize.Max)
+                            .testTag("bevel_style_selector"),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        options.forEachIndexed { index, (strength, label, tag) ->
-                            val selected = currentBevelStrength == strength
-                            val stepAlignment = when (index) {
-                                0 -> Alignment.CenterStart
-                                options.lastIndex -> Alignment.CenterEnd
-                                else -> Alignment.Center
-                            }
-                            val textAlign = when (index) {
-                                0 -> TextAlign.Start
-                                options.lastIndex -> TextAlign.End
-                                else -> TextAlign.Center
-                            }
-                            Box(
+                        options.forEach { (strength, label, tag) ->
+                            val isSelected = currentBevelStrength == strength
+                            BevelStyleOptionCard(
+                                label = label,
+                                strength = strength,
+                                bevelSoftGlowEnabled = bevelSoftGlowEnabled,
+                                selected = isSelected,
+                                onClick = { onSelectBevelStrength(strength) },
+                                testTag = tag,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onSelectBevelStrength(strength) }
-                                    .padding(horizontal = 8.dp)
-                                    .testTag(tag),
-                                contentAlignment = stepAlignment,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    textAlign = textAlign,
-                                    maxLines = 1,
-                                )
-                            }
+                                    .fillMaxHeight(),
+                            )
                         }
                     }
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -875,6 +838,111 @@ private fun EnhancedIconsCard(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BevelStyleOptionCard(
+    label: String,
+    strength: IconBevelStrength,
+    bevelSoftGlowEnabled: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val iconBackdropColor = MaterialTheme.colorScheme.primary
+    val iconGlyphTint = MaterialTheme.colorScheme.onPrimary
+    val scrimColor = MaterialTheme.colorScheme.scrim
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        border = if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = modifier
+            .heightIn(min = 98.dp)
+            .semantics { this.selected = selected }
+            .testTag(testTag),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 14.dp),
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = stringResource(R.string.mode_active_badge),
+                    tint = contentColor,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(18.dp)
+                        .testTag("${testTag}_check"),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .shadow(
+                            elevation = 3.dp,
+                            shape = CircleShape,
+                            ambientColor = scrimColor.copy(alpha = 0.18f),
+                            spotColor = scrimColor.copy(alpha = 0.24f),
+                        )
+                        .clip(CircleShape)
+                        .background(iconBackdropColor)
+                        .iconBevelOverlay(
+                            enabled = true,
+                            shape = CircleShape,
+                            isDarkTheme = isDarkTheme,
+                            strength = strength,
+                            softGlowEnabled = bevelSoftGlowEnabled,
+                        )
+                        .testTag("${testTag}_preview"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Android,
+                        contentDescription = null,
+                        tint = iconGlyphTint,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = contentColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

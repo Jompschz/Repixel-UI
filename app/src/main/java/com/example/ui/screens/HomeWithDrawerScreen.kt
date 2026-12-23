@@ -125,6 +125,8 @@ fun HomeWithDrawerScreen(
     onExitEditGrid: () -> Unit = {},
     onOpenPageOverview: () -> Unit = {},
     onRegisterResolvedGridIconSize: (Dp) -> Unit = {},
+    onStartHomeItemDragWithIcon: ((ResolvedHomeItem, Offset, Offset?) -> Unit)? = null,
+    onRegisterDraggedIconPosition: (page: Int, column: Int, row: Int, iconTopLeft: Offset) -> Unit = { _, _, _, _ -> },
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -574,6 +576,16 @@ fun HomeWithDrawerScreen(
                                                     rootCoordinates = rootCoordinates,
                                                     onDragStart = { rootPos ->
                                                         onStartHomeItemDrag(item, rootPos)
+                                                    },
+                                                    onDragStartWithIconPos = onStartHomeItemDragWithIcon?.let { handler ->
+                                                        { rootPos, iconTopLeft ->
+                                                            handler(item, rootPos, iconTopLeft)
+                                                        }
+                                                    },
+                                                    onIconPositioned = { iconTopLeft ->
+                                                        if (isHiddenForActiveDrag) {
+                                                            onRegisterDraggedIconPosition(pageIndex, col, row, iconTopLeft)
+                                                        }
                                                     },
                                                     onShowContextMenu = { anchorBounds ->
                                                         onShowHomeContextMenu(item, anchorBounds)

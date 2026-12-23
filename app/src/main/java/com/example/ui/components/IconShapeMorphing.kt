@@ -371,8 +371,8 @@ internal fun UnclippedIconLayerStack(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = 1.08f
-                                scaleY = 1.08f
+                                scaleX = 1.03f
+                                scaleY = 1.03f
                             },
                     )
                 } else {
