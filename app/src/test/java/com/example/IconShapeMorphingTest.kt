@@ -49,6 +49,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
@@ -71,6 +72,7 @@ import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
+import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
@@ -79,6 +81,9 @@ import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.computeDrawerIconMorphProgress
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveReiIconShape
+import com.example.ui.components.rei.BaseShapePicker
+import com.example.ui.components.rei.ReiAccentShapesPicker
+import com.example.ui.components.rei.ResetCustomShapesRow
 import com.example.ui.components.toComposeShape
 import com.example.ui.components.toRoundedPolygon
 import com.example.ui.screens.AppDrawerOverlay
@@ -939,13 +944,13 @@ class IconShapeMorphingTest {
             }
         }
 
-        // While drawer is below 25% open, icons remain interactive and stay in base circle form
+        // While drawer is below 50% open, icons remain interactive and stay in base circle form
         composeRule.mainClock.advanceTimeBy(64L)
         assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
 
-        // Dragging smoothly through mid-range (62.5%) drives proportional continuous morph progress (0.5f)
+        // Dragging smoothly through mid-range (75%) drives proportional continuous morph progress (0.5f)
         composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.625f) }
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.75f) }
         }
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(0.5f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
@@ -960,9 +965,9 @@ class IconShapeMorphingTest {
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(1, clickedApps.size)
 
-        // Scrubbing back down below 0.25f returns smoothly to 0f
+        // Scrubbing back down below 0.50f returns smoothly to 0f
         composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.15f) }
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.40f) }
         }
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
@@ -1188,12 +1193,25 @@ class IconShapeMorphingTest {
 
     @Test
     fun computeDrawerIconMorphProgress_clampsAndRemapsContinuousRange() {
+        // Default threshold = 0.50f
+        assertEquals(0.50f, DebugFlags().morphStartThreshold, 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(-0.25f), 0.0001f)
         assertEquals(0f, computeDrawerIconMorphProgress(0f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.25f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.625f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.50f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.75f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1f), 0.0001f)
         assertEquals(1f, computeDrawerIconMorphProgress(1.20f), 0.0001f)
+
+        // Custom thresholds (0.00f, 0.85f, 0.90f, and safeStart upper clamp at 0.95f)
+        assertEquals(0.40f, computeDrawerIconMorphProgress(0.40f, morphStartThreshold = 0.0f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.85f, morphStartThreshold = 0.85f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.925f, morphStartThreshold = 0.85f), 0.001f)
+        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 0.85f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.90f, morphStartThreshold = 0.90f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.95f, morphStartThreshold = 0.90f), 0.001f)
+        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 0.90f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.975f, morphStartThreshold = 1.0f), 0.001f)
+        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 1.0f), 0.0001f)
     }
 
     @Test
@@ -1236,5 +1254,678 @@ class IconShapeMorphingTest {
             composeRule.waitForIdle()
             assertEquals(target, selectedShape)
         }
+    }
+
+    @Test
+    fun baseShapePicker_rendersAllSixShapesAndSelectsSingleBaseStatelessly() {
+        var selectedBase by mutableStateOf(IconShape.CIRCLE)
+        val selectedEvents = mutableListOf<IconShape>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                BaseShapePicker(
+                    availableShapes = IconShape.entries,
+                    baseShape = selectedBase,
+                    onSelectBaseShape = { next ->
+                        selectedEvents += next
+                        selectedBase = next
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("rei_base_shape_picker").assertIsDisplayed()
+        IconShape.entries.forEach { shape ->
+            composeRule.onNodeWithTag("rei_base_shape_option_${shape.name.lowercase()}")
+                .assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag("rei_base_shape_option_circle").assertIsSelected()
+        composeRule.onNodeWithTag("rei_base_shape_check_circle", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_base_shape_check_squircle", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithTag("rei_base_shape_option_squircle").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(IconShape.SQUIRCLE), selectedEvents)
+        assertEquals(IconShape.SQUIRCLE, selectedBase)
+        composeRule.onNodeWithTag("rei_base_shape_option_squircle").assertIsSelected()
+        composeRule.onNodeWithTag("rei_base_shape_check_squircle", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_base_shape_check_circle", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun reiAccentShapesPicker_locksBaseAndHidesCheckOnLastRemainingAccent() {
+        val baseShape = IconShape.CIRCLE
+        var enabledAccents by mutableStateOf<Set<IconShape>>(
+            IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape }
+        )
+        val toggledEvents = mutableListOf<IconShape>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                ReiAccentShapesPicker(
+                    availableShapes = IconShape.entries,
+                    baseShape = baseShape,
+                    enabledAccentShapes = enabledAccents,
+                    onToggleAccentShape = { shape ->
+                        toggledEvents += shape
+                        enabledAccents = if (shape in enabledAccents) {
+                            enabledAccents - shape
+                        } else {
+                            enabledAccents + shape
+                        }
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("rei_accent_shapes_picker").assertIsDisplayed()
+        // Base shape is shown active, locked (disabled), with Base badge and no check icon
+        composeRule.onNodeWithTag("rei_accent_shape_option_circle")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertIsOn()
+        composeRule.onNodeWithTag("rei_accent_shape_base_badge_circle", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_accent_shape_check_circle", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        // All 5 accent shapes start checked with corner check badge visible
+        IconShape.entries.filter { it != baseShape }.forEach { shape ->
+            composeRule.onNodeWithTag("rei_accent_shape_option_${shape.name.lowercase()}")
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .assertIsOn()
+            composeRule.onNodeWithTag(
+                "rei_accent_shape_check_${shape.name.lowercase()}",
+                useUnmergedTree = true,
+            ).assertIsDisplayed()
+        }
+
+        // Disable 4 accents, leaving only SQUIRCLE as the sole accent shape
+        listOf(
+            IconShape.COOKIE_6_SIDED,
+            IconShape.COOKIE_12_SIDED,
+            IconShape.ROUNDED_HEXAGON,
+            IconShape.SLANTED_PILL,
+        ).forEach { shape ->
+            composeRule.onNodeWithTag("rei_accent_shape_option_${shape.name.lowercase()}").performClick()
+        }
+        composeRule.waitForIdle()
+        assertEquals(setOf(IconShape.SQUIRCLE), enabledAccents)
+        // Last remaining accent stays highlighted (On) while hiding its check badge via AnimatedVisibility
+        composeRule.onNodeWithTag("rei_accent_shape_option_squircle").assertIsOn()
+        composeRule.onNodeWithTag("rei_accent_shape_check_squircle", useUnmergedTree = true)
+            .assertDoesNotExist()
+
+        // Tapping the single remaining accent ignores unchecking
+        toggledEvents.clear()
+        composeRule.onNodeWithTag("rei_accent_shape_option_squircle").performClick()
+        composeRule.waitForIdle()
+        assertTrue(toggledEvents.isEmpty())
+        assertEquals(setOf(IconShape.SQUIRCLE), enabledAccents)
+        composeRule.onNodeWithTag("rei_accent_shape_option_squircle").assertIsOn()
+
+        // Re-enabling COOKIE_6_SIDED brings back check badges on both accent shapes (base stays locked)
+        composeRule.onNodeWithTag("rei_accent_shape_option_cookie_6_sided").performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(IconShape.SQUIRCLE, IconShape.COOKIE_6_SIDED), enabledAccents)
+        composeRule.onNodeWithTag("rei_accent_shape_check_squircle", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_accent_shape_check_cookie_6_sided", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_accent_shape_base_badge_circle", useUnmergedTree = true)
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun resolveReiIconShape_usesBaseShapeAndEnabledAccentPoolAndKeepsCustomPriority() {
+        val seed = 7777777L
+        val packages = (1..80).map { "com.example.filtered$it" }
+        val customBase = IconShape.SQUIRCLE
+        val accentPool = setOf(IconShape.COOKIE_6_SIDED, IconShape.ROUNDED_HEXAGON)
+
+        // 100% probability -> always returns custom baseShape
+        val allBase = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 100,
+                baseShape = customBase,
+                enabledAccentShapes = accentPool,
+            )
+        }
+        assertTrue(allBase.all { it == customBase })
+
+        // 0% probability -> chooses exclusively within enabledAccentShapes (never baseShape)
+        val accentsOnly = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 0,
+                baseShape = customBase,
+                enabledAccentShapes = accentPool + customBase, // defensive even if base leaked
+            )
+        }
+        assertEquals(accentPool, accentsOnly.toSet())
+
+        // 50% probability -> mix of customBase and accentPool only
+        val mixed = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 50,
+                baseShape = customBase,
+                enabledAccentShapes = accentPool,
+            )
+        }
+        assertTrue(mixed.all { it == customBase || it in accentPool })
+        assertTrue(mixed.any { it == customBase })
+        assertTrue(mixed.any { it in accentPool })
+
+        // Empty accent set passed directly -> safe fallback to baseShape without exception
+        val emptyPool = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 0,
+                baseShape = customBase,
+                enabledAccentShapes = emptySet(),
+            )
+        }
+        assertTrue(emptyPool.all { it == customBase })
+
+        // reiCustomShapes still wins even if that shape is neither base nor in accentPool
+        assertEquals(
+            IconShape.SLANTED_PILL,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = seed,
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.SLANTED_PILL),
+                reiBaseShapeProbability = 100,
+                reiBaseShape = customBase,
+                reiEnabledAccentShapes = accentPool,
+            ),
+        )
+    }
+
+    @Test
+    fun launcherViewModel_enforcesDisjointBaseAndMinOneAccentAcrossBaseSwitchesAndReload() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val initialVm = LauncherViewModel(app)
+        assertEquals(IconShape.CIRCLE, initialVm.globalIconShape.value)
+        assertEquals(IconShape.CIRCLE, initialVm.reiBaseShape.value)
+        assertEquals(
+            IconShape.entries.filter { it != IconShape.CIRCLE }.toSet(),
+            initialVm.reiEnabledAccentShapes.value,
+        )
+
+        // Disable 4 accents, leaving only COOKIE_12_SIDED as the single active accent
+        listOf(
+            IconShape.SQUIRCLE,
+            IconShape.COOKIE_6_SIDED,
+            IconShape.ROUNDED_HEXAGON,
+            IconShape.SLANTED_PILL,
+        ).forEach { initialVm.toggleReiAccentShape(it) }
+        assertEquals(setOf(IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
+
+        // Attempting to toggle baseShape or uncheck the last accent is ignored
+        initialVm.toggleReiAccentShape(IconShape.CIRCLE)
+        initialVm.toggleReiAccentShape(IconShape.COOKIE_12_SIDED)
+        assertEquals(setOf(IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
+
+        // Switching baseShape to COOKIE_12_SIDED (the only accent) updates BOTH globalIconShape & reiBaseShape,
+        // removes it from accents, and automatically promotes the old baseShape (CIRCLE) into accents -> always 2 active shapes!
+        initialVm.setReiBaseShape(IconShape.COOKIE_12_SIDED)
+        assertEquals(IconShape.COOKIE_12_SIDED, initialVm.globalIconShape.value)
+        assertEquals(IconShape.COOKIE_12_SIDED, initialVm.reiBaseShape.value)
+        assertEquals(setOf(IconShape.CIRCLE), initialVm.reiEnabledAccentShapes.value)
+        assertFalse(initialVm.reiBaseShape.value in initialVm.reiEnabledAccentShapes.value)
+
+        // With REI OFF, resolveEffectiveIconShape uses the updated globalIconShape directly
+        assertEquals(
+            IconShape.COOKIE_12_SIDED,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = initialVm.globalIconShape.value,
+                customIconShapes = emptyMap(),
+                isReiEnabled = false,
+                reiSeed = initialVm.reiSeed.value,
+                reiCustomShapes = emptyMap(),
+            ),
+        )
+
+        // Add SQUIRCLE as a second accent, then switch baseShape to SQUIRCLE:
+        // SQUIRCLE is removed from accents, CIRCLE remains (no promotion needed since non-empty)
+        initialVm.toggleReiAccentShape(IconShape.SQUIRCLE)
+        assertEquals(setOf(IconShape.CIRCLE, IconShape.SQUIRCLE), initialVm.reiEnabledAccentShapes.value)
+        initialVm.setReiBaseShape(IconShape.SQUIRCLE)
+        assertEquals(IconShape.SQUIRCLE, initialVm.globalIconShape.value)
+        assertEquals(IconShape.SQUIRCLE, initialVm.reiBaseShape.value)
+        assertEquals(setOf(IconShape.CIRCLE), initialVm.reiEnabledAccentShapes.value)
+
+        // Reloading ViewModel preserves globalIconShape, reiBaseShape, and reiEnabledAccentShapes
+        val reloadedVm = LauncherViewModel(app)
+        assertEquals(IconShape.SQUIRCLE, reloadedVm.globalIconShape.value)
+        assertEquals(IconShape.SQUIRCLE, reloadedVm.reiBaseShape.value)
+        assertEquals(setOf(IconShape.CIRCLE), reloadedVm.reiEnabledAccentShapes.value)
+    }
+
+    @Test
+    fun iconsAppearanceSettings_baseAndAccentPickersCoordinateAndEnforceMinimumTwoShapes() {
+        var reiEnabled by mutableStateOf(false)
+        var baseShape by mutableStateOf(IconShape.CIRCLE)
+        var accentShapes by mutableStateOf(setOf(IconShape.SQUIRCLE, IconShape.COOKIE_6_SIDED))
+
+        composeRule.setContent {
+            RepixelTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = true,
+                        enhancedIconsEnabled = true,
+                        themedIconsEnabled = false,
+                        currentBevelStrength = IconBevelStrength.LOW,
+                        bevelSoftGlowEnabled = true,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = true,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = reiEnabled,
+                        onToggleRei = { reiEnabled = it },
+                        onShuffleReiSeed = {},
+                        reiBaseShape = baseShape,
+                        onSelectReiBaseShape = { nextBase ->
+                            val oldBase = baseShape
+                            if (nextBase != oldBase) {
+                                val remaining = accentShapes - nextBase
+                                baseShape = nextBase
+                                accentShapes = remaining.ifEmpty { setOf(oldBase) }
+                            }
+                        },
+                        reiEnabledAccentShapes = accentShapes,
+                        onToggleReiAccentShape = { shape ->
+                            if (shape != baseShape) {
+                                accentShapes = if (shape in accentShapes) {
+                                    if (accentShapes.size <= 1) accentShapes else accentShapes - shape
+                                } else {
+                                    accentShapes + shape
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // Even with REI OFF, BaseShapeSettingsCard is visible right at the top of the Icons section
+        composeRule.onNodeWithTag("base_shape_settings_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_base_shape_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_accent_shapes_picker").assertDoesNotExist()
+
+        // Selecting ROUNDED_HEXAGON while REI is OFF updates the base shape
+        composeRule.onNodeWithTag("rei_base_shape_option_rounded_hexagon").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconShape.ROUNDED_HEXAGON, baseShape)
+
+        // Switch back to CIRCLE and enable REI -> accent picker appears and stays coordinated
+        composeRule.onNodeWithTag("rei_base_shape_option_circle").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconShape.CIRCLE, baseShape)
+
+        composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(reiEnabled)
+
+        composeRule.onNodeWithTag("rei_accent_shapes_picker").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_min_shapes_warning").assertDoesNotExist()
+
+        // Uncheck COOKIE_6_SIDED -> leaves 1 accent (SQUIRCLE), hides its check, shows min-2 warning
+        composeRule.onNodeWithTag("rei_accent_shape_option_cookie_6_sided").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(setOf(IconShape.SQUIRCLE), accentShapes)
+        composeRule.onNodeWithTag("rei_accent_shape_check_squircle", useUnmergedTree = true)
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("rei_min_shapes_warning").performScrollTo().assertIsDisplayed()
+
+        // Switch Base shape to SQUIRCLE -> old Base (CIRCLE) automatically becomes the single accent!
+        composeRule.onNodeWithTag("rei_base_shape_option_squircle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconShape.SQUIRCLE, baseShape)
+        assertEquals(setOf(IconShape.CIRCLE), accentShapes)
+        composeRule.onNodeWithTag("rei_accent_shape_base_badge_squircle", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_accent_shape_option_circle").performScrollTo().assertIsOn()
+        composeRule.onNodeWithTag("rei_accent_shape_check_circle", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es")
+    fun resetCustomShapesRow_isAlwaysVisibleDisablesAtZeroAndShowsDynamicDialogCopy() {
+        var isReiEnabled by mutableStateOf(false)
+        var customCount by mutableIntStateOf(0)
+        var resetCalls by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            RepixelTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = true,
+                        enhancedIconsEnabled = true,
+                        themedIconsEnabled = false,
+                        currentBevelStrength = IconBevelStrength.LOW,
+                        bevelSoftGlowEnabled = true,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = true,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = isReiEnabled,
+                        onToggleRei = { isReiEnabled = it },
+                        customShapesCount = customCount,
+                        onResetCustomShapes = {
+                            resetCalls++
+                            customCount = 0
+                        },
+                    )
+                }
+            }
+        }
+
+        // Visible right under BaseShapePicker even when REI is OFF; disabled when count == 0
+        composeRule.onNodeWithTag("base_shape_settings_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("reset_custom_shapes_row")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("reset_custom_shapes_subtitle", useUnmergedTree = true)
+            .assertTextEquals("Ninguna app personalizada")
+
+        // With 2 customized apps and REI OFF -> enabled, shows base-shape confirmation message
+        customCount = 2
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reset_custom_shapes_row")
+            .assertIsDisplayed()
+            .assertIsEnabled()
+        composeRule.onNodeWithTag("reset_custom_shapes_subtitle", useUnmergedTree = true)
+            .assertTextEquals("2 apps personalizadas")
+
+        composeRule.onNodeWithTag("reset_custom_shapes_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog_title")
+            .assertTextEquals("¿Restablecer íconos?")
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog_message")
+            .assertTextEquals("Se quitarán las formas personalizadas de 2 apps y volverán a usar la forma base.")
+
+        // Cancel dismisses without resetting
+        composeRule.onNodeWithTag("reset_custom_shapes_cancel_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog").assertDoesNotExist()
+        assertEquals(0, resetCalls)
+        assertEquals(2, customCount)
+
+        // Enable REI -> dialog message switches to Motor REI wording, and Confirm triggers reset
+        isReiEnabled = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reset_custom_shapes_row").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog_message")
+            .assertTextEquals("Se quitarán las formas personalizadas de 2 apps y volverán a seguir el Motor REI.")
+        composeRule.onNodeWithTag("reset_custom_shapes_confirm_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, resetCalls)
+        assertEquals(0, customCount)
+        composeRule.onNodeWithTag("reset_custom_shapes_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("reset_custom_shapes_row").assertIsNotEnabled()
+        composeRule.onNodeWithTag("reset_custom_shapes_subtitle", useUnmergedTree = true)
+            .assertTextEquals("Ninguna app personalizada")
+    }
+
+    @Test
+    fun launcherViewModel_resetAllCustomIconShapesClearsOnlyCustomMapsAndPreservesReiConfig() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        vm.setReiBaseShape(IconShape.SQUIRCLE)
+        vm.toggleReiAccentShape(IconShape.SLANTED_PILL)
+        vm.setReiBaseShapeProbability(85)
+        vm.shuffleReiSeed()
+
+        val expectedSeed = vm.reiSeed.value
+        val expectedAccents = vm.reiEnabledAccentShapes.value
+
+        // Add normal-mode custom override and REI-mode custom overrides
+        vm.setReiEnabled(false)
+        vm.setCustomIconShape("com.example.a/Main", IconShape.COOKIE_6_SIDED)
+        vm.setReiEnabled(true)
+        vm.setCustomIconShape("com.example.a/Main", IconShape.COOKIE_12_SIDED)
+        vm.setCustomIconShape("com.example.b/Main", IconShape.ROUNDED_HEXAGON)
+
+        assertEquals(1, vm.customIconShapes.value.size)
+        assertEquals(2, vm.reiCustomShapes.value.size)
+
+        vm.resetAllCustomIconShapes()
+
+        assertTrue(vm.reiCustomShapes.value.isEmpty())
+        assertTrue(vm.customIconShapes.value.isEmpty())
+        assertTrue(vm.isReiEnabled.value)
+        assertEquals(IconShape.SQUIRCLE, vm.globalIconShape.value)
+        assertEquals(IconShape.SQUIRCLE, vm.reiBaseShape.value)
+        assertEquals(expectedAccents, vm.reiEnabledAccentShapes.value)
+        assertEquals(85, vm.reiBaseShapeProbability.value)
+        assertEquals(expectedSeed, vm.reiSeed.value)
+
+        // Reloading ViewModel confirms custom shapes stay empty and all REI/base config persists
+        val reloaded = LauncherViewModel(app)
+        assertTrue(reloaded.reiCustomShapes.value.isEmpty())
+        assertTrue(reloaded.customIconShapes.value.isEmpty())
+        assertTrue(reloaded.isReiEnabled.value)
+        assertEquals(IconShape.SQUIRCLE, reloaded.globalIconShape.value)
+        assertEquals(IconShape.SQUIRCLE, reloaded.reiBaseShape.value)
+        assertEquals(expectedAccents, reloaded.reiEnabledAccentShapes.value)
+        assertEquals(85, reloaded.reiBaseShapeProbability.value)
+        assertEquals(expectedSeed, reloaded.reiSeed.value)
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "es")
+    fun settingsDebugSlider_updatesMorphStartThresholdLiveAndViewModelPersists() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        assertEquals(0.50f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
+
+        var debugFlagsState by mutableStateOf(vm.debugFlags.value)
+
+        composeRule.setContent {
+            RepixelTheme {
+                SettingsScreen(
+                    currentMode = LauncherMode.APP_DRAWER,
+                    currentGridSize = HomeGridSize.GRID_4X6,
+                    currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    currentSearchSpherePosition = SearchSpherePosition.RIGHT,
+                    hapticsEnabled = false,
+                    pixelEdgeEnabled = false,
+                    currentThemeMode = ThemeMode.SYSTEM,
+                    dynamicColorEnabled = false,
+                    isDefaultLauncher = true,
+                    dockCount = 4,
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleShowDockBackground = {},
+                    onSelectSearchSpherePosition = {},
+                    onToggleHaptics = {},
+                    onTogglePixelEdge = {},
+                    onSelectThemeMode = {},
+                    onToggleDynamicColor = {},
+                    onOpenDefaultLauncherSettings = {},
+                    onResetDock = {},
+                    onBack = {},
+                    debugFlags = debugFlagsState,
+                    onChangeMorphStartThreshold = { next ->
+                        vm.setMorphStartThreshold(next)
+                        debugFlagsState = vm.debugFlags.value
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("debug_morph_threshold_value")
+            .performScrollTo()
+            .assertTextEquals("Umbral inicio morph (Debug): 0.50")
+
+        composeRule.onNodeWithTag("debug_morph_threshold_slider")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.85f) }
+        composeRule.waitForIdle()
+
+        assertEquals(0.85f, debugFlagsState.morphStartThreshold, 0.001f)
+        assertEquals(0.85f, vm.debugFlags.value.morphStartThreshold, 0.001f)
+        composeRule.onNodeWithTag("debug_morph_threshold_value")
+            .assertTextEquals("Umbral inicio morph (Debug): 0.85")
+
+        composeRule.onNodeWithTag("debug_morph_threshold_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.90f) }
+        composeRule.waitForIdle()
+
+        assertEquals(0.90f, debugFlagsState.morphStartThreshold, 0.001f)
+        assertEquals(0.90f, vm.debugFlags.value.morphStartThreshold, 0.001f)
+        composeRule.onNodeWithTag("debug_morph_threshold_value")
+            .assertTextEquals("Umbral inicio morph (Debug): 0.90")
+
+        val reloaded = LauncherViewModel(app)
+        assertEquals(0.90f, reloaded.debugFlags.value.morphStartThreshold, 0.001f)
+    }
+
+    @Test
+    fun drawerMorph_startsFromDynamicBaseShapeAndReusesPathAcrossBaseChanges() {
+        val density = Density(2f)
+        val canvasSize = Size(128f, 128f)
+        val sharedPath = android.graphics.Path()
+        val sharedMatrix = android.graphics.Matrix()
+
+        // Verify reusable Path + Matrix rewind cleanly for non-circle baseShape morphs
+        val pairs = listOf(
+            IconShape.SQUIRCLE to IconShape.CIRCLE,
+            IconShape.COOKIE_12_SIDED to IconShape.SLANTED_PILL,
+        )
+        pairs.forEach { (start, end) ->
+            val morph = Morph(start.toRoundedPolygon(), end.toRoundedPolygon())
+            listOf(0f, 0.5f, 1f).forEach { fraction ->
+                val outline = MorphPolygonShape(
+                    morph = morph,
+                    percentage = fraction,
+                    reusablePath = sharedPath,
+                    reusableMatrix = sharedMatrix,
+                ).createOutline(canvasSize, LayoutDirection.Ltr, density)
+                assertTrue(outline is Outline.Generic)
+                assertFalse((outline as Outline.Generic).path.getBounds().isEmpty)
+            }
+        }
+
+        // Verify AppDrawerOverlay morph reacts cleanly when baseShape changes live (CIRCLE -> SQUIRCLE -> COOKIE_12_SIDED)
+        val apps = listOf(
+            AppInfo("BaseMatch", "com.example.basematch", "Main"),
+            AppInfo("CustomCircle", "com.example.customcircle", "Main"),
+            AppInfo("AccentApp", "com.example.accentapp", "Main"),
+        )
+        var currentBase by mutableStateOf(IconShape.CIRCLE)
+        lateinit var drawerProgressRef: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
+        val clicked = mutableListOf<AppInfo>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                CompositionLocalProvider(
+                    LocalGlobalIconShape provides currentBase,
+                    LocalReiBaseShape provides currentBase,
+                    LocalReiEnabled provides true,
+                    LocalReiSeed provides 424242L,
+                    LocalReiBaseShapeProbability provides 50,
+                    LocalReiCustomIconShapes provides mapOf(
+                        "com.example.customcircle" to IconShape.CIRCLE,
+                        "com.example.basematch" to currentBase,
+                    ),
+                    LocalDrawerIconMorphEnabled provides true,
+                ) {
+                    val drawerProgress = remember { Animatable(0.75f) }
+                    drawerProgressRef = drawerProgress
+                    AppDrawerOverlay(
+                        apps = apps,
+                        gridSize = HomeGridSize.GRID_4X6,
+                        iconSizeOption = AppIconSizeOption.MEDIUM,
+                        isLoading = false,
+                        searchQuery = "",
+                        isDrawerOpen = true,
+                        drawerProgress = drawerProgress,
+                        containerHeightPx = 800f,
+                        loadIcon = { null },
+                        getCachedIcon = { null },
+                        rootCoordinates = { null },
+                        onAppClick = { clicked += it },
+                        onAppLongClick = {},
+                        onStartAppDrag = { _, _ -> },
+                        onInteractiveDrawerDraggingChanged = {},
+                        onCloseDrawer = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        listOf(IconShape.SQUIRCLE, IconShape.COOKIE_12_SIDED, IconShape.CIRCLE).forEach { nextBase ->
+            currentBase = nextBase
+            composeRule.waitForIdle()
+            composeRule.runOnUiThread {
+                kotlinx.coroutines.runBlocking {
+                    drawerProgressRef.snapTo(0.50f)
+                    drawerProgressRef.snapTo(0.75f)
+                    drawerProgressRef.snapTo(1.0f)
+                }
+            }
+            composeRule.waitForIdle()
+        }
+
+        composeRule.onNodeWithText("CustomCircle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, clicked.size)
+        assertEquals("com.example.customcircle", clicked.first().packageName)
     }
 }

@@ -93,6 +93,7 @@ import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
+import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
@@ -100,6 +101,9 @@ import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
+import com.example.ui.components.rei.BaseShapePicker
+import com.example.ui.components.rei.ReiAccentShapesPicker
+import com.example.ui.components.rei.ResetCustomShapesRow
 import com.example.ui.theme.HaloVibrantAzure
 import com.example.ui.theme.HaloVibrantCyan
 import com.example.ui.theme.HaloVibrantLavender
@@ -194,10 +198,24 @@ internal fun IconsAppearanceSettingsContent(
     isReiEnabled: Boolean = false,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
+    reiBaseShape: IconShape = IconShape.CIRCLE,
+    onSelectReiBaseShape: (IconShape) -> Unit = {},
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    onToggleReiAccentShape: (IconShape) -> Unit = {},
+    customShapesCount: Int = 0,
+    onResetCustomShapes: () -> Unit = {},
     isDrawerIconMorphEnabled: Boolean = true,
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
+
+    BaseShapeSettingsCard(
+        baseShape = reiBaseShape,
+        onSelectBaseShape = onSelectReiBaseShape,
+        customShapesCount = customShapesCount,
+        isReiEnabled = isReiEnabled,
+        onResetCustomShapes = onResetCustomShapes,
+    )
 
     IconSizeSelectorCard(
         currentIconSizeOption = currentIconSizeOption,
@@ -250,6 +268,9 @@ internal fun IconsAppearanceSettingsContent(
         isReiEnabled = isReiEnabled,
         onToggleRei = onToggleRei,
         onShuffleReiSeed = onShuffleReiSeed,
+        reiBaseShape = reiBaseShape,
+        reiEnabledAccentShapes = reiEnabledAccentShapes,
+        onToggleReiAccentShape = onToggleReiAccentShape,
     )
 
     SettingsToggleCard(
@@ -872,10 +893,72 @@ private fun EnhancedIconsCard(
 }
 
 @Composable
+private fun BaseShapeSettingsCard(
+    baseShape: IconShape,
+    onSelectBaseShape: (IconShape) -> Unit,
+    customShapesCount: Int,
+    isReiEnabled: Boolean,
+    onResetCustomShapes: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("base_shape_settings_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SettingsIconBadge(Icons.Rounded.Category)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_rei_base_shape_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_rei_base_shape_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            BaseShapePicker(
+                availableShapes = IconShape.entries,
+                baseShape = baseShape,
+                onSelectBaseShape = onSelectBaseShape,
+            )
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            ResetCustomShapesRow(
+                customShapesCount = customShapesCount,
+                isReiEnabled = isReiEnabled,
+                onResetCustomShapes = onResetCustomShapes,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ReiSettingsCard(
     isReiEnabled: Boolean,
     onToggleRei: (Boolean) -> Unit,
     onShuffleReiSeed: () -> Unit,
+    reiBaseShape: IconShape,
+    reiEnabledAccentShapes: Set<IconShape>,
+    onToggleReiAccentShape: (IconShape) -> Unit,
 ) {
     val reiTitle = stringResource(R.string.settings_rei_title)
     Surface(
@@ -968,6 +1051,49 @@ private fun ReiSettingsCard(
                             Text(
                                 text = stringResource(R.string.settings_rei_shuffle_button),
                                 style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_rei_accent_shapes_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_rei_accent_shapes_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    ReiAccentShapesPicker(
+                        availableShapes = IconShape.entries,
+                        baseShape = reiBaseShape,
+                        enabledAccentShapes = reiEnabledAccentShapes,
+                        onToggleAccentShape = onToggleReiAccentShape,
+                    )
+                    AnimatedVisibility(
+                        visible = (reiEnabledAccentShapes - reiBaseShape).size <= 1,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("rei_min_shapes_warning"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_rei_min_one_shape_warning),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
                     }

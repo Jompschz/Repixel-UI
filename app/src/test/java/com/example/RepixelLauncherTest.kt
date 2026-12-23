@@ -14,12 +14,14 @@ import android.graphics.Color as AndroidColor
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -85,6 +87,8 @@ import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.HomeGridDragPhysics
+import com.example.ui.components.UnifiedSearchBar
+import com.example.ui.components.resolveContrastingSearchContentColor
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.resolveGridIconSize
@@ -6521,5 +6525,72 @@ class RepixelLauncherTest {
         )
         assertEquals("Home pager bottom shifted for $mode", singlePagePager.bottom.value, multiPagePager.bottom.value, 0.5f)
         assertEquals("Dock top shifted for $mode", singlePageDock.top.value, multiPageDock.top.value, 0.5f)
+    }
+
+    @Test
+    fun unifiedSearchBar_preservesHighContrastWhenDynamicThemeUsesDarkOnPrimaryContainer() {
+        val darkBarBg = Color(0xFF141218)
+        val lightInk = Color(0xFFE6E1E5)
+        val resolvedOnDark = resolveContrastingSearchContentColor(
+            backgroundColor = darkBarBg,
+            preferredColor = lightInk,
+        )
+        assertEquals(lightInk, resolvedOnDark)
+        assertTrue(resolvedOnDark.luminance() > 0.6f)
+
+        // Even if preferred color were near-black on a dark bar, fallback enforces high contrast light ink
+        val fallbackOnDark = resolveContrastingSearchContentColor(
+            backgroundColor = darkBarBg,
+            preferredColor = Color.Black,
+        )
+        assertTrue(fallbackOnDark.luminance() > 0.6f)
+
+        // Conversely, on a bright light bar, low-contrast light preferred color falls back to dark ink
+        val fallbackOnLight = resolveContrastingSearchContentColor(
+            backgroundColor = Color.White,
+            preferredColor = Color.White,
+        )
+        assertTrue(fallbackOnLight.luminance() < 0.1f)
+
+        val dynamicDarkWithBlackOnPrimaryContainer = darkColorScheme(
+            primary = Color(0xFF0A0A0C),
+            primaryContainer = Color(0xFFD0BCFF),
+            onPrimaryContainer = Color.Black,
+            surface = Color(0xFF141218),
+            surfaceContainerLowest = Color(0xFF0F0D13),
+            surfaceContainerLow = darkBarBg,
+            surfaceContainerHigh = Color(0xFF2B2930),
+            onSurface = lightInk,
+        )
+
+        var isDrawerOpen by mutableStateOf(true)
+        var query by mutableStateOf("")
+
+        composeRule.setContent {
+            MaterialTheme(colorScheme = dynamicDarkWithBlackOnPrimaryContainer) {
+                UnifiedSearchBar(
+                    isDrawerOpen = isDrawerOpen,
+                    searchQuery = query,
+                    requestSearchFocus = false,
+                    onSearchFocusHandled = {},
+                    onSearchQueryChanged = { query = it },
+                    onOpenDrawerAndFocusSearch = {},
+                    onSubmitTopSearchMatch = {},
+                    onCloseDrawer = {},
+                    drawerProgress = { if (isDrawerOpen) 1f else 0f },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_search_input").performTextInput("Maps")
+        assertEquals("Maps", query)
+
+        isDrawerOpen = false
+        query = ""
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("web_search_google_g_icon", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).assertIsDisplayed()
     }
 }

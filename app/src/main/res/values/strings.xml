@@ -99,6 +99,34 @@
     <string name="settings_rei_desc">Assign a fixed Material 3 Expressive shape to each app deterministically.</string>
     <string name="settings_rei_shuffle_desc">Generate a new random distribution for Home, Dock, and Drawer icons.</string>
     <string name="settings_rei_shuffle_button">Shuffle</string>
+    <string name="settings_rei_base_shape_title">Base shape</string>
+    <string name="settings_rei_base_shape_desc">Default shape for all icons, and the main shape when REI is active.</string>
+    <string name="settings_reset_custom_shapes_title">Reset customized icons</string>
+    <string name="settings_reset_custom_shapes_empty">No customized apps</string>
+    <plurals name="settings_reset_custom_shapes_count">
+        <item quantity="one">%1$d customized app</item>
+        <item quantity="other">%1$d customized apps</item>
+    </plurals>
+    <string name="dialog_reset_custom_shapes_title">Reset icons?</string>
+    <plurals name="dialog_reset_custom_shapes_message_rei">
+        <item quantity="one">The custom shape for %1$d app will be removed and it will follow the REI Engine again.</item>
+        <item quantity="other">Custom shapes for %1$d apps will be removed and they will follow the REI Engine again.</item>
+    </plurals>
+    <plurals name="dialog_reset_custom_shapes_message_base">
+        <item quantity="one">The custom shape for %1$d app will be removed and it will use the base shape again.</item>
+        <item quantity="other">Custom shapes for %1$d apps will be removed and they will use the base shape again.</item>
+    </plurals>
+    <string name="dialog_reset_custom_shapes_cancel">Cancel</string>
+    <string name="dialog_reset_custom_shapes_confirm">Reset</string>
+    <string name="settings_rei_accent_shapes_title">Expressive accent shapes</string>
+    <string name="settings_rei_accent_shapes_desc">Choose which Expressive shapes mix with the base shape (minimum 2 active shapes).</string>
+    <string name="settings_rei_min_one_shape_warning">REI always keeps at least 2 active shapes (base + 1 accent).</string>
+    <string name="rei_shape_base_badge">Base</string>
+    <string name="cd_rei_base_shape_selected">%1$s selected as base icon shape</string>
+    <string name="cd_rei_base_shape_option">Select %1$s as base icon shape</string>
+    <string name="cd_rei_shape_locked_base">%1$s locked as REI base shape</string>
+    <string name="cd_rei_shape_enabled">%1$s accent shape enabled for REI</string>
+    <string name="cd_rei_shape_disabled">%1$s accent shape disabled for REI</string>
     <string name="settings_drawer_icon_morph_title">Drawer open animation</string>
     <string name="settings_drawer_icon_morph_desc">Morph icons from a circle into their target shape whenever the app drawer opens.</string>
 
@@ -213,4 +241,5 @@
     <string name="settings_debug_rei_base_prob">Base shape probability (circle): %1$d%%</string>
     <string name="settings_debug_rei_slider_desc">Calibrate live how often REI keeps the base shape versus expressive shapes.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
+    <string name="settings_debug_morph_threshold_label">Morph start threshold (Debug): %1$s</string>
 </resources>

@@ -125,6 +125,7 @@ import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
@@ -139,6 +140,7 @@ import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
@@ -166,9 +168,11 @@ import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.DEFAULT_REI_BASE_SHAPE_PROBABILITY
+import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
+import com.example.ui.components.LocalReiEnabledAccentShapes
 import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.LocalThemedIconsEnabled
@@ -221,7 +225,10 @@ class MainActivity : ComponentActivity() {
             val isReiEnabled by viewModel.isReiEnabled.collectAsStateWithLifecycle()
             val reiSeed by viewModel.reiSeed.collectAsStateWithLifecycle()
             val reiBaseShapeProbability by viewModel.reiBaseShapeProbability.collectAsStateWithLifecycle()
+            val reiBaseShape by viewModel.reiBaseShape.collectAsStateWithLifecycle()
+            val reiEnabledAccentShapes by viewModel.reiEnabledAccentShapes.collectAsStateWithLifecycle()
             val isDrawerIconMorphEnabled by viewModel.isDrawerIconMorphEnabled.collectAsStateWithLifecycle()
+            val debugFlags by viewModel.debugFlags.collectAsStateWithLifecycle()
             val darkTheme = when (uiState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -293,14 +300,21 @@ class MainActivity : ComponentActivity() {
                     reiCustomShapes = reiCustomShapes,
                     onSelectCustomIconShape = viewModel::setCustomIconShape,
                     onResetCustomIconShape = viewModel::resetCustomIconShape,
+                    onResetAllCustomIconShapes = viewModel::resetAllCustomIconShapes,
                     isReiEnabled = isReiEnabled,
                     reiSeed = reiSeed,
                     reiBaseShapeProbability = reiBaseShapeProbability,
+                    reiBaseShape = reiBaseShape,
+                    reiEnabledAccentShapes = reiEnabledAccentShapes,
                     isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
                     onToggleRei = viewModel::setReiEnabled,
                     onShuffleReiSeed = viewModel::shuffleReiSeed,
                     onChangeReiBaseShapeProbability = viewModel::setReiBaseShapeProbability,
+                    onSelectReiBaseShape = viewModel::setReiBaseShape,
+                    onToggleReiAccentShape = viewModel::toggleReiAccentShape,
                     onToggleDrawerIconMorph = viewModel::setDrawerIconMorphEnabled,
+                    debugFlags = debugFlags,
+                    onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -442,14 +456,21 @@ fun RepixelLauncherRoot(
     reiCustomShapes: Map<String, IconShape> = emptyMap(),
     onSelectCustomIconShape: (String, IconShape) -> Unit = { _, _ -> },
     onResetCustomIconShape: (String) -> Unit = {},
+    onResetAllCustomIconShapes: () -> Unit = {},
     isReiEnabled: Boolean = false,
     reiSeed: Long = DEFAULT_REI_SEED,
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
+    reiBaseShape: IconShape = IconShape.CIRCLE,
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
     isDrawerIconMorphEnabled: Boolean = true,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
+    onSelectReiBaseShape: (IconShape) -> Unit = {},
+    onToggleReiAccentShape: (IconShape) -> Unit = {},
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
+    debugFlags: DebugFlags = DebugFlags(),
+    onChangeMorphStartThreshold: (Float) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1093,7 +1114,10 @@ fun RepixelLauncherRoot(
         LocalReiEnabled provides isReiEnabled,
         LocalReiSeed provides reiSeed,
         LocalReiBaseShapeProbability provides reiBaseShapeProbability,
+        LocalReiBaseShape provides reiBaseShape,
+        LocalReiEnabledAccentShapes provides reiEnabledAccentShapes,
         LocalDrawerIconMorphEnabled provides isDrawerIconMorphEnabled,
+        LocalDebugFlags provides debugFlags,
         LocalBlurredWallpaper provides effectiveBlurredWallpaper,
         LocalUseBlurredSurfaces provides useBlurredSurfaces,
         LocalGlobalWallpaperBlurActive provides shouldBlurGlobalWallpaper,
@@ -1259,10 +1283,20 @@ fun RepixelLauncherRoot(
                         isReiEnabled = isReiEnabled,
                         onToggleRei = onToggleRei,
                         onShuffleReiSeed = onShuffleReiSeed,
+                        reiBaseShape = reiBaseShape,
+                        onSelectReiBaseShape = onSelectReiBaseShape,
+                        reiEnabledAccentShapes = reiEnabledAccentShapes,
+                        onToggleReiAccentShape = onToggleReiAccentShape,
+                        customShapesCount = remember(reiCustomShapes, customIconShapes) {
+                            (reiCustomShapes.keys + customIconShapes.keys).size
+                        },
+                        onResetCustomShapes = onResetAllCustomIconShapes,
                         isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
                         onToggleDrawerIconMorph = onToggleDrawerIconMorph,
                         reiBaseShapeProbability = reiBaseShapeProbability,
                         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
+                        debugFlags = debugFlags,
+                        onChangeMorphStartThreshold = onChangeMorphStartThreshold,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -2112,7 +2146,8 @@ fun RepixelLauncherRoot(
                     packageName = activeShapePickerApp.packageName,
                     reiSeed = reiSeed,
                     baseShapeProbability = reiBaseShapeProbability,
-                    baseShape = globalIconShape,
+                    baseShape = reiBaseShape,
+                    enabledAccentShapes = reiEnabledAccentShapes,
                 )
             } else {
                 globalIconShape

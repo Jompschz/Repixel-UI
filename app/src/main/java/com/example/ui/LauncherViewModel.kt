@@ -12,6 +12,7 @@ import com.example.data.WallpaperBlurCache
 import com.example.data.WallpaperBlurSnapshot
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
@@ -79,7 +80,7 @@ class LauncherViewModel(
     }
 
     private val uiShapePrefs = application.getSharedPreferences(UI_SHAPE_PREFS_NAME, Context.MODE_PRIVATE)
-    private val _globalIconShape = MutableStateFlow(IconShape.CIRCLE)
+    private val _globalIconShape = MutableStateFlow(loadSavedReiBaseShape())
     val globalIconShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
 
     private val _isReiEnabled = MutableStateFlow(
@@ -96,10 +97,26 @@ class LauncherViewModel(
     )
     val reiBaseShapeProbability: StateFlow<Int> = _reiBaseShapeProbability.asStateFlow()
 
+    val reiBaseShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
+
+    private val _reiEnabledAccentShapes = MutableStateFlow(
+        loadSavedReiEnabledAccentShapes(baseShape = _globalIconShape.value)
+    )
+    val reiEnabledAccentShapes: StateFlow<Set<IconShape>> = _reiEnabledAccentShapes.asStateFlow()
+
     private val _isDrawerIconMorphEnabled = MutableStateFlow(
         uiShapePrefs.getBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, true)
     )
     val isDrawerIconMorphEnabled: StateFlow<Boolean> = _isDrawerIconMorphEnabled.asStateFlow()
+
+    private val _debugFlags = MutableStateFlow(
+        DebugFlags(
+            morphStartThreshold = uiShapePrefs
+                .getFloat(KEY_DEBUG_MORPH_START_THRESHOLD, DebugFlags.DEFAULT_MORPH_START_THRESHOLD)
+                .coerceIn(DebugFlags.MIN_MORPH_START_THRESHOLD, DebugFlags.MAX_MORPH_START_THRESHOLD),
+        )
+    )
+    val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
 
     private val _customIconShapes = MutableStateFlow(loadSavedCustomIconShapes())
     val customIconShapes: StateFlow<Map<String, IconShape>> = _customIconShapes.asStateFlow()
@@ -144,6 +161,53 @@ class LauncherViewModel(
             .apply()
     }
 
+    fun setMorphStartThreshold(threshold: Float) {
+        val clamped = threshold.coerceIn(
+            DebugFlags.MIN_MORPH_START_THRESHOLD,
+            DebugFlags.MAX_MORPH_START_THRESHOLD,
+        )
+        if (_debugFlags.value.morphStartThreshold == clamped) return
+        _debugFlags.value = _debugFlags.value.copy(morphStartThreshold = clamped)
+        uiShapePrefs.edit()
+            .putFloat(KEY_DEBUG_MORPH_START_THRESHOLD, clamped)
+            .apply()
+    }
+
+    fun setReiBaseShape(newBaseShape: IconShape) {
+        val oldBaseShape = _globalIconShape.value
+        if (oldBaseShape == newBaseShape) return
+
+        val remainingAccents = _reiEnabledAccentShapes.value - newBaseShape
+        val updatedAccents = if (remainingAccents.isEmpty()) {
+            setOf(oldBaseShape)
+        } else {
+            remainingAccents
+        }
+        _globalIconShape.value = newBaseShape
+        _reiEnabledAccentShapes.value = updatedAccents
+        uiShapePrefs.edit()
+            .putString(KEY_REI_BASE_SHAPE, newBaseShape.name)
+            .putStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, updatedAccents.map { it.name }.toSet())
+            .apply()
+    }
+
+    fun toggleReiAccentShape(shape: IconShape) {
+        val currentBase = _globalIconShape.value
+        if (shape == currentBase) return
+        val currentAccents = _reiEnabledAccentShapes.value - currentBase
+        val updated = if (shape in currentAccents) {
+            // Always keep at least 1 accent shape (2 total shapes: base + >=1 accent).
+            if (currentAccents.size <= 1) return
+            currentAccents - shape
+        } else {
+            currentAccents + shape
+        }
+        _reiEnabledAccentShapes.value = updated
+        uiShapePrefs.edit()
+            .putStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, updated.map { it.name }.toSet())
+            .apply()
+    }
+
     fun setCustomIconShape(componentKey: String, shape: IconShape) {
         if (componentKey.isBlank()) return
         if (_isReiEnabled.value) {
@@ -172,6 +236,28 @@ class LauncherViewModel(
         } else {
             resetNormalCustomIconShape(componentKey)
         }
+    }
+
+    fun resetAllCustomIconShapes() {
+        val hasReiCustom = _reiCustomShapes.value.isNotEmpty()
+        val hasNormalCustom = _customIconShapes.value.isNotEmpty()
+        if (!hasReiCustom && !hasNormalCustom) return
+
+        if (hasReiCustom) {
+            _reiCustomShapes.value = emptyMap()
+        }
+        if (hasNormalCustom) {
+            _customIconShapes.value = emptyMap()
+        }
+        uiShapePrefs.edit().apply {
+            uiShapePrefs.all.keys.forEach { key ->
+                if (key.startsWith(KEY_REI_CUSTOM_SHAPE_PREFIX) ||
+                    key.startsWith(KEY_CUSTOM_SHAPE_PREFIX)
+                ) {
+                    remove(key)
+                }
+            }
+        }.apply()
     }
 
     private fun setReiCustomIconShape(key: String, shape: IconShape) {
@@ -260,6 +346,26 @@ class LauncherViewModel(
             }
         }
         return result
+    }
+
+    private fun loadSavedReiBaseShape(): IconShape {
+        val savedName = uiShapePrefs.getString(KEY_REI_BASE_SHAPE, null)
+        return IconShape.fromPersistedName(savedName)
+    }
+
+    private fun loadSavedReiEnabledAccentShapes(baseShape: IconShape): Set<IconShape> {
+        val defaultAccents = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape }
+        val savedNames = when {
+            uiShapePrefs.contains(KEY_REI_ENABLED_ACCENT_SHAPES) ->
+                uiShapePrefs.getStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, null).orEmpty()
+            uiShapePrefs.contains(KEY_REI_ENABLED_SHAPES) ->
+                uiShapePrefs.getStringSet(KEY_REI_ENABLED_SHAPES, null).orEmpty()
+            else -> return defaultAccents
+        }
+        val parsed = savedNames
+            .mapNotNull { raw -> IconShape.entries.firstOrNull { it.name == raw } }
+            .filterTo(LinkedHashSet()) { it != baseShape }
+        return parsed.ifEmpty { defaultAccents }
     }
 
     private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -1299,7 +1405,11 @@ class LauncherViewModel(
         const val KEY_REI_ENABLED = "rei_enabled"
         const val KEY_REI_SEED = "rei_seed"
         const val KEY_REI_BASE_SHAPE_PROBABILITY = "rei_base_shape_probability"
+        const val KEY_REI_BASE_SHAPE = "rei_base_shape"
+        const val KEY_REI_ENABLED_ACCENT_SHAPES = "rei_enabled_accent_shapes"
+        const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
+        const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 50
     }

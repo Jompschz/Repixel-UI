@@ -72,6 +72,8 @@ import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
+import com.example.model.DebugFlags
+import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
@@ -79,6 +81,8 @@ import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class SettingsRoute {
@@ -145,10 +149,18 @@ fun SettingsScreen(
     isReiEnabled: Boolean = false,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
+    reiBaseShape: IconShape = IconShape.CIRCLE,
+    onSelectReiBaseShape: (IconShape) -> Unit = {},
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    onToggleReiAccentShape: (IconShape) -> Unit = {},
+    customShapesCount: Int = 0,
+    onResetCustomShapes: () -> Unit = {},
     isDrawerIconMorphEnabled: Boolean = true,
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     reiBaseShapeProbability: Int = 50,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
+    debugFlags: DebugFlags = DebugFlags(),
+    onChangeMorphStartThreshold: (Float) -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -276,6 +288,13 @@ fun SettingsScreen(
                                     if (reiBaseShapeProbability != probability) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeReiBaseShapeProbability(probability)
+                                    }
+                                },
+                                debugFlags = debugFlags,
+                                onChangeMorphStartThreshold = { threshold ->
+                                    if (abs(debugFlags.morphStartThreshold - threshold) >= 0.001f) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeMorphStartThreshold(threshold)
                                     }
                                 },
                                 onNavigate = { target ->
@@ -411,6 +430,12 @@ fun SettingsScreen(
                                     RepixelHaptics.performSubtleTick(view, haptic)
                                     onShuffleReiSeed()
                                 },
+                                reiBaseShape = reiBaseShape,
+                                onSelectReiBaseShape = onSelectReiBaseShape,
+                                reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                onToggleReiAccentShape = onToggleReiAccentShape,
+                                customShapesCount = customShapesCount,
+                                onResetCustomShapes = onResetCustomShapes,
                                 isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
                                 onToggleDrawerIconMorph = { enabled ->
                                     if (isDrawerIconMorphEnabled != enabled) {
@@ -549,6 +574,8 @@ private fun SettingsMainMenu(
     onTogglePixelEdge: (Boolean) -> Unit,
     reiBaseShapeProbability: Int = 50,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
+    debugFlags: DebugFlags = DebugFlags(),
+    onChangeMorphStartThreshold: (Float) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
 ) {
     if (showOutdatedBlurBanner) {
@@ -660,6 +687,8 @@ private fun SettingsMainMenu(
     ReiDebugSettingsCard(
         reiBaseShapeProbability = reiBaseShapeProbability,
         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
+        morphStartThreshold = debugFlags.morphStartThreshold,
+        onChangeMorphStartThreshold = onChangeMorphStartThreshold,
     )
 }
 
@@ -667,10 +696,21 @@ private fun SettingsMainMenu(
 private fun ReiDebugSettingsCard(
     reiBaseShapeProbability: Int,
     onChangeReiBaseShapeProbability: (Int) -> Unit,
+    morphStartThreshold: Float,
+    onChangeMorphStartThreshold: (Float) -> Unit,
 ) {
     val probabilityLabel = stringResource(
         R.string.settings_debug_rei_base_prob,
         reiBaseShapeProbability,
+    )
+    val clampedThreshold = morphStartThreshold.coerceIn(
+        DebugFlags.MIN_MORPH_START_THRESHOLD,
+        DebugFlags.MAX_MORPH_START_THRESHOLD,
+    )
+    val formattedThreshold = String.format(Locale.US, "%.2f", clampedThreshold)
+    val morphThresholdLabel = stringResource(
+        R.string.settings_debug_morph_threshold_label,
+        formattedThreshold,
     )
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -766,6 +806,66 @@ private fun ReiDebugSettingsCard(
                 )
                 Text(
                     text = stringResource(R.string.settings_debug_percent_label, 100),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+
+            Text(
+                text = morphThresholdLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("debug_morph_threshold_value"),
+            )
+
+            Slider(
+                value = clampedThreshold,
+                onValueChange = { rawValue ->
+                    val step = DebugFlags.MORPH_START_THRESHOLD_STEP
+                    val stepped = ((rawValue / step).roundToInt() * step).coerceIn(
+                        DebugFlags.MIN_MORPH_START_THRESHOLD,
+                        DebugFlags.MAX_MORPH_START_THRESHOLD,
+                    )
+                    val rounded = (stepped * 100f).roundToInt() / 100f
+                    if (abs(rounded - clampedThreshold) >= 0.001f) {
+                        onChangeMorphStartThreshold(rounded)
+                    }
+                },
+                valueRange = DebugFlags.MIN_MORPH_START_THRESHOLD..DebugFlags.MAX_MORPH_START_THRESHOLD,
+                steps = 17,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = morphThresholdLabel }
+                    .testTag("debug_morph_threshold_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "0.00",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "0.45",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "0.90",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

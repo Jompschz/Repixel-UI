@@ -86,6 +86,7 @@ import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.HomeGridSize
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DrawerProgressiveBlurBackdrop
@@ -164,6 +165,7 @@ fun AppDrawerOverlay(
     }
 
     val isDrawerIconMorphEnabled = LocalDrawerIconMorphEnabled.current
+    val debugFlags = LocalDebugFlags.current
 
     LaunchedEffect(isDrawerOpen) {
         if (isDrawerOpen) {
@@ -469,7 +471,7 @@ fun AppDrawerOverlay(
                                     Icon(
                                         imageVector = Icons.Rounded.SearchOff,
                                         contentDescription = null,
-                                        tint = drawerContentColor,
+                                        tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(30.dp),
                                     )
                                 }
@@ -571,7 +573,12 @@ fun AppDrawerOverlay(
                                             }
                                         },
                                         morphFromCircleProgress = if (isDrawerIconMorphEnabled) {
-                                            { computeDrawerIconMorphProgress(drawerProgress.value) }
+                                            {
+                                                computeDrawerIconMorphProgress(
+                                                    drawerProgress = drawerProgress.value,
+                                                    morphStartThreshold = debugFlags.morphStartThreshold,
+                                                )
+                                            }
                                         } else {
                                             null
                                         },

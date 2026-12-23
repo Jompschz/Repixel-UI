@@ -88,6 +88,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.example.R
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
@@ -114,6 +115,12 @@ val LocalReiSeed = compositionLocalOf { DEFAULT_REI_SEED }
 
 val LocalReiBaseShapeProbability = compositionLocalOf { DEFAULT_REI_BASE_SHAPE_PROBABILITY }
 
+val LocalReiBaseShape = compositionLocalOf { IconShape.CIRCLE }
+
+val LocalReiEnabledAccentShapes = compositionLocalOf<Set<IconShape>> {
+    IconShape.entries.filterTo(LinkedHashSet()) { it != IconShape.CIRCLE }
+}
+
 val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
 
 val LocalThemedIconsEnabled = compositionLocalOf { false }
@@ -121,16 +128,15 @@ val LocalThemedIconsEnabled = compositionLocalOf { false }
 /**
  * Deterministically maps an app [packageName] and [reiSeed] to either [baseShape]
  * (when the deterministic `0..99` bucket is `< baseShapeProbability`) or uniformly across
- * the remaining Material 3 Expressive [IconShape] entries.
+ * the active [enabledAccentShapes] pool (excluding [baseShape]).
  */
 fun resolveReiIconShape(
     packageName: String,
     reiSeed: Long,
     baseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     baseShape: IconShape = IconShape.CIRCLE,
+    enabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape },
 ): IconShape {
-    val shapes = IconShape.entries
-    if (shapes.isEmpty()) return baseShape
     val clampedProbability = baseShapeProbability.coerceIn(0, 100)
 
     var z = (packageName.hashCode().toLong() shl 32) xor
@@ -145,10 +151,10 @@ fun resolveReiIconShape(
         return baseShape
     }
 
-    val expressiveShapes = shapes.filter { it != baseShape }
-    if (expressiveShapes.isEmpty()) return baseShape
-    val index = (z ushr 16).mod(expressiveShapes.size)
-    return expressiveShapes[index]
+    val accentPool = IconShape.entries.filter { it in enabledAccentShapes && it != baseShape }
+    if (accentPool.isEmpty()) return baseShape
+    val index = (z ushr 16).mod(accentPool.size)
+    return accentPool[index]
 }
 
 /**
@@ -165,6 +171,8 @@ fun resolveEffectiveIconShape(
     reiSeed: Long,
     reiCustomShapes: Map<String, IconShape> = emptyMap(),
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
+    reiBaseShape: IconShape = globalIconShape,
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
 ): IconShape {
     if (isReiEnabled) {
         (reiCustomShapes[componentKey] ?: reiCustomShapes[packageName])?.let { return it }
@@ -172,7 +180,8 @@ fun resolveEffectiveIconShape(
             packageName = packageName,
             reiSeed = reiSeed,
             baseShapeProbability = reiBaseShapeProbability,
-            baseShape = globalIconShape,
+            baseShape = reiBaseShape,
+            enabledAccentShapes = reiEnabledAccentShapes,
         )
     }
     (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }
@@ -183,9 +192,13 @@ fun resolveEffectiveIconShape(
  * Maps continuous drawer expansion progress (`0f` = closed .. `1f` = fully open, clamped to
  * prevent spring overshoot from distorting shapes) into the visible `[0f, 1f]` icon morph range.
  */
-internal fun computeDrawerIconMorphProgress(drawerProgress: Float): Float {
+internal fun computeDrawerIconMorphProgress(
+    drawerProgress: Float,
+    morphStartThreshold: Float = DebugFlags.DEFAULT_MORPH_START_THRESHOLD,
+): Float {
     val clamped = drawerProgress.coerceIn(0f, 1f)
-    return ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+    val safeStart = morphStartThreshold.coerceIn(0f, 0.95f)
+    return ((clamped - safeStart) / (1f - safeStart)).coerceIn(0f, 1f)
 }
 
 /**
@@ -311,7 +324,7 @@ private fun buildNormalizedSlantedPillPolygon(): RoundedPolygon {
         rounding = CornerRounding(radius = 0.86f, smoothing = 0.0f),
     ).rotatedAndScaledNormalized(
         degrees = -45f,
-        insetScale = 1.10f,
+        insetScale = 1.04f,
     )
 }
 
@@ -377,6 +390,8 @@ class RoundedPolygonShape(
 class MorphPolygonShape(
     private val morph: Morph,
     private val percentage: Float,
+    private val reusablePath: android.graphics.Path? = null,
+    private val reusableMatrix: Matrix? = null,
 ) : Shape {
     override fun createOutline(
         size: Size,
@@ -384,8 +399,9 @@ class MorphPolygonShape(
         density: Density,
     ): Outline {
         val clamped = percentage.coerceIn(0f, 1f)
-        val androidPath = morph.toPath(progress = clamped)
-        scaleNormalizedPathToSize(androidPath, size)
+        val androidPath = reusablePath?.apply { rewind() } ?: android.graphics.Path()
+        morph.toPath(progress = clamped, path = androidPath)
+        scaleNormalizedPathToSize(androidPath, size, reusableMatrix)
         return Outline.Generic(androidPath.asComposePath())
     }
 
@@ -406,9 +422,10 @@ class MorphPolygonShape(
 private fun scaleNormalizedPathToSize(
     androidPath: android.graphics.Path,
     size: Size,
+    reusableMatrix: Matrix? = null,
 ) {
     val minDim = size.minDimension.coerceAtLeast(1f)
-    val matrix = Matrix().apply {
+    val matrix = (reusableMatrix?.apply { reset() } ?: Matrix()).apply {
         setScale(minDim, minDim)
         postTranslate(
             (size.width - minDim) / 2f,

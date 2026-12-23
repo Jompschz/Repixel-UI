@@ -899,13 +899,21 @@ internal fun Modifier.morphingIconBevelOverlay(
             cap = StrokeCap.Round,
         )
 
+        val bevelMorphPath = android.graphics.Path()
+        val bevelMorphMatrix = android.graphics.Matrix()
+
         if (!softGlowEnabled) {
             onDrawWithContent {
                 val p = progressProvider().coerceIn(0f, 1f)
                 val outline = when {
                     p <= 0.001f -> startOutline
                     p >= 0.999f -> endOutline
-                    else -> MorphPolygonShape(activeMorph, p).createOutline(
+                    else -> MorphPolygonShape(
+                        morph = activeMorph,
+                        percentage = p,
+                        reusablePath = bevelMorphPath,
+                        reusableMatrix = bevelMorphMatrix,
+                    ).createOutline(
                         size = size,
                         layoutDirection = layoutDirection,
                         density = this,
@@ -954,7 +962,12 @@ internal fun Modifier.morphingIconBevelOverlay(
                 val outline = when {
                     p <= 0.001f -> startOutline
                     p >= 0.999f -> endOutline
-                    else -> MorphPolygonShape(activeMorph, p).createOutline(
+                    else -> MorphPolygonShape(
+                        morph = activeMorph,
+                        percentage = p,
+                        reusablePath = bevelMorphPath,
+                        reusableMatrix = bevelMorphMatrix,
+                    ).createOutline(
                         size = size,
                         layoutDirection = layoutDirection,
                         density = this,
@@ -1012,6 +1025,8 @@ fun AppIconGraphic(
     val isReiEnabled = LocalReiEnabled.current
     val reiSeed = LocalReiSeed.current
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
+    val reiBaseShape = LocalReiBaseShape.current
+    val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
     val activeOverride = if (isReiEnabled) {
         reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
     } else {
@@ -1026,32 +1041,37 @@ fun AppIconGraphic(
         reiSeed = reiSeed,
         reiCustomShapes = reiCustomShapes,
         reiBaseShapeProbability = reiBaseShapeProbability,
+        reiBaseShape = reiBaseShape,
+        reiEnabledAccentShapes = reiEnabledAccentShapes,
     )
-    val activeMorph = remember(effectiveIconShape) {
-        if (effectiveIconShape == IconShape.CIRCLE) {
+    val startShape = if (isReiEnabled) reiBaseShape else globalShape
+    val endShape = effectiveIconShape
+    val activeMorph = remember(startShape, endShape) {
+        if (startShape == endShape) {
             null
         } else {
             runCatching {
                 Morph(
-                    start = IconShape.CIRCLE.toRoundedPolygon(),
-                    end = effectiveIconShape.toRoundedPolygon(),
+                    start = startShape.toRoundedPolygon(),
+                    end = endShape.toRoundedPolygon(),
                 )
             }.getOrNull()
         }
     }
     val liveMorph = if (morphFromCircleProgress != null &&
         shapeOverride == null &&
-        effectiveIconShape != IconShape.CIRCLE
+        startShape != endShape
     ) {
         activeMorph
     } else {
         null
     }
-    val resolvedShape: Shape = shapeOverride ?: effectiveIconShape.toComposeShape()
+    val resolvedShape: Shape = shapeOverride ?: endShape.toComposeShape()
     val useUnclippedOrThemedLayer = themedIconsEnabled ||
         shapeOverride != null ||
         activeOverride != null ||
-        effectiveIconShape != IconShape.CIRCLE
+        endShape != IconShape.CIRCLE ||
+        liveMorph != null
 
     if (useUnclippedOrThemedLayer) {
         val context = LocalContext.current
@@ -1079,13 +1099,15 @@ fun AppIconGraphic(
         val bevelEnabled = enhancedIcons && (unclippedLayers != null || loaded != null)
         val containerModifier = if (liveMorph != null && morphFromCircleProgress != null) {
             val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
+            val morphClipPath = remember(startShape, endShape) { android.graphics.Path() }
+            val morphClipMatrix = remember(startShape, endShape) { android.graphics.Matrix() }
             modifier
                 .size(size)
                 .graphicsLayer {
                     val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
                     val currentOpticalScale = floatLerp(
-                        start = IconShape.CIRCLE.visualScale,
-                        stop = effectiveIconShape.visualScale,
+                        start = startShape.visualScale,
+                        stop = endShape.visualScale,
                         fraction = frameProgress,
                     )
                     scaleX = currentOpticalScale
@@ -1094,7 +1116,7 @@ fun AppIconGraphic(
                         0f
                     } else {
                         floatLerp(
-                            start = effectiveIconShape.morphRotationImpulseDegrees(),
+                            start = endShape.morphRotationImpulseDegrees(),
                             stop = 0f,
                             fraction = frameProgress,
                         )
@@ -1107,19 +1129,21 @@ fun AppIconGraphic(
                     ambientShadowColor = scrimColor.copy(alpha = 0.18f)
                     spotShadowColor = scrimColor.copy(alpha = 0.24f)
                     shape = when {
-                        frameProgress <= 0.001f -> IconShape.CIRCLE.toComposeShape()
-                        frameProgress >= 0.999f -> effectiveIconShape.toComposeShape()
+                        frameProgress <= 0.001f -> startShape.toComposeShape()
+                        frameProgress >= 0.999f -> endShape.toComposeShape()
                         else -> MorphPolygonShape(
                             morph = liveMorph,
                             percentage = frameProgress,
+                            reusablePath = morphClipPath,
+                            reusableMatrix = morphClipMatrix,
                         )
                     }
                     clip = true
                 }
                 .morphingIconBevelOverlay(
                     enabled = bevelEnabled,
-                    startShape = IconShape.CIRCLE,
-                    endShape = effectiveIconShape,
+                    startShape = startShape,
+                    endShape = endShape,
                     activeMorph = liveMorph,
                     progressProvider = morphFromCircleProgress,
                     isDarkTheme = isDarkTheme,
@@ -1517,16 +1541,6 @@ fun AppGridItem(
         Modifier
     }
 
-    val labelShadow = if (useWallpaperTextShadow) {
-        Shadow(
-            color = Color.Black.copy(alpha = 0.48f),
-            offset = Offset(0f, 1f),
-            blurRadius = 3f,
-        )
-    } else {
-        null
-    }
-
     Column(
         modifier = modifier
             .onGloballyPositioned { itemCoordsHolder.coords = it }
@@ -1558,10 +1572,9 @@ fun AppGridItem(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = labelShadow,
                 ),
                 color = labelColor,
                 maxLines = 1,
@@ -1794,6 +1807,30 @@ fun DockBar(
     }
 }
 
+internal fun resolveContrastingSearchContentColor(
+    backgroundColor: Color,
+    preferredColor: Color,
+    minContrastRatio: Float = 4.5f,
+    lightFallback: Color = Color(0xFFF2F0EC),
+    darkFallback: Color = Color(0xFF1B1B1F),
+): Color {
+    fun contrastRatio(a: Color, b: Color): Float {
+        val la = a.luminance()
+        val lb = b.luminance()
+        val lighter = maxOf(la, lb)
+        val darker = minOf(la, lb)
+        return (lighter + 0.05f) / (darker + 0.05f)
+    }
+    if (preferredColor != Color.Unspecified &&
+        contrastRatio(preferredColor, backgroundColor) >= minContrastRatio
+    ) {
+        return preferredColor
+    }
+    val lightContrast = contrastRatio(lightFallback, backgroundColor)
+    val darkContrast = contrastRatio(darkFallback, backgroundColor)
+    return if (lightContrast >= darkContrast) lightFallback else darkFallback
+}
+
 @Composable
 fun UnifiedSearchBar(
     isDrawerOpen: Boolean,
@@ -1882,7 +1919,8 @@ fun UnifiedSearchBar(
     val useBlurredSurfaces = LocalUseBlurredSurfaces.current
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
-    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val isDarkTheme = LocalIconBevelDarkTheme.current ||
+        MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val pressedContainerColor = MaterialTheme.colorScheme.secondaryContainer
 
     val homeBarTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1891,11 +1929,22 @@ fun UnifiedSearchBar(
         surfaceContainerLow = MaterialTheme.colorScheme.surfaceContainerLow,
         isDarkTheme = isDarkTheme,
     )
-    val drawerSearchContentColor = if (isDrawerOpen) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
+    val activeBarSurfaceColor = if (isDrawerOpen) expandedBarTintColor else homeBarTintColor
+    val drawerSearchContentColor = resolveContrastingSearchContentColor(
+        backgroundColor = activeBarSurfaceColor,
+        preferredColor = MaterialTheme.colorScheme.onSurface,
+    )
+    val pressedContentColor = resolveContrastingSearchContentColor(
+        backgroundColor = pressedContainerColor,
+        preferredColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    )
+    val searchCursorColor = resolveContrastingSearchContentColor(
+        backgroundColor = expandedBarTintColor,
+        preferredColor = MaterialTheme.colorScheme.primary,
+        minContrastRatio = 3.0f,
+        lightFallback = drawerSearchContentColor,
+        darkFallback = drawerSearchContentColor,
+    )
     val homeBlurTintAlpha = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
     val homeFallbackTintAlpha = if (useBlurredSurfaces) {
         FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
@@ -1973,7 +2022,7 @@ fun UnifiedSearchBar(
                 painter = painterResource(R.drawable.ic_google_g),
                 contentDescription = "Google",
                 tint = if (isWebPressed) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
+                    pressedContentColor
                 } else {
                     drawerSearchContentColor
                 },
@@ -2080,7 +2129,7 @@ fun UnifiedSearchBar(
                                 color = drawerSearchContentColor,
                                 textAlign = TextAlign.Start,
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            cursorBrush = SolidColor(searchCursorColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(
                                 onSearch = {
@@ -2101,7 +2150,7 @@ fun UnifiedSearchBar(
 
                     if (!isDrawerOpen || searchQuery.isEmpty()) {
                         val hintColor = if (!isDrawerOpen && isPillPressed) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            pressedContentColor
                         } else {
                             drawerSearchContentColor
                         }
@@ -2509,14 +2558,9 @@ fun FloatingDragGhost(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 3f,
-                    ),
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -2636,14 +2680,9 @@ fun LandingDragOverlay(
             Text(
                 text = landingState.app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 3f,
-                    ),
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -2694,6 +2733,8 @@ fun ActiveDragIconOverlay(
     val isReiEnabled = LocalReiEnabled.current
     val reiSeed = LocalReiSeed.current
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
+    val reiBaseShape = LocalReiBaseShape.current
+    val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
 
@@ -2706,6 +2747,8 @@ fun ActiveDragIconOverlay(
         isReiEnabled,
         reiSeed,
         reiBaseShapeProbability,
+        reiBaseShape,
+        reiEnabledAccentShapes,
     ) {
         resolveEffectiveIconShape(
             componentKey = app.componentKey,
@@ -2716,6 +2759,8 @@ fun ActiveDragIconOverlay(
             reiSeed = reiSeed,
             reiCustomShapes = reiCustomShapes,
             reiBaseShapeProbability = reiBaseShapeProbability,
+            reiBaseShape = reiBaseShape,
+            reiEnabledAccentShapes = reiEnabledAccentShapes,
         )
     }
     val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE
@@ -3023,14 +3068,9 @@ fun ActiveDragIconOverlay(
             Text(
                 text = app.label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 14.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.48f),
-                        offset = Offset(0f, 1f),
-                        blurRadius = 3f,
-                    ),
                 ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,

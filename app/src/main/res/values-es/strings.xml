@@ -97,6 +97,34 @@
     <string name="settings_rei_desc">Asigna de forma determinista una forma Material 3 Expressive fija a cada app.</string>
     <string name="settings_rei_shuffle_desc">Genera una nueva distribución aleatoria para los íconos de Home, Dock y Cajón.</string>
     <string name="settings_rei_shuffle_button">Re-mezclar</string>
+    <string name="settings_rei_base_shape_title">Forma base</string>
+    <string name="settings_rei_base_shape_desc">Forma predeterminada para todos los íconos y forma principal cuando REI está activo.</string>
+    <string name="settings_reset_custom_shapes_title">Restablecer íconos personalizados</string>
+    <string name="settings_reset_custom_shapes_empty">Ninguna app personalizada</string>
+    <plurals name="settings_reset_custom_shapes_count">
+        <item quantity="one">%1$d app personalizada</item>
+        <item quantity="other">%1$d apps personalizadas</item>
+    </plurals>
+    <string name="dialog_reset_custom_shapes_title">¿Restablecer íconos?</string>
+    <plurals name="dialog_reset_custom_shapes_message_rei">
+        <item quantity="one">Se quitará la forma personalizada de %1$d app y volverá a seguir el Motor REI.</item>
+        <item quantity="other">Se quitarán las formas personalizadas de %1$d apps y volverán a seguir el Motor REI.</item>
+    </plurals>
+    <plurals name="dialog_reset_custom_shapes_message_base">
+        <item quantity="one">Se quitará la forma personalizada de %1$d app y volverá a usar la forma base.</item>
+        <item quantity="other">Se quitarán las formas personalizadas de %1$d apps y volverán a usar la forma base.</item>
+    </plurals>
+    <string name="dialog_reset_custom_shapes_cancel">Cancelar</string>
+    <string name="dialog_reset_custom_shapes_confirm">Restablecer</string>
+    <string name="settings_rei_accent_shapes_title">Formas Expressive de acento</string>
+    <string name="settings_rei_accent_shapes_desc">Elige qué formas Expressive se combinan con la forma base (mínimo 2 formas activas).</string>
+    <string name="settings_rei_min_one_shape_warning">REI conserva siempre al menos 2 formas activas (base + 1 de acento).</string>
+    <string name="rei_shape_base_badge">Base</string>
+    <string name="cd_rei_base_shape_selected">%1$s seleccionada como forma base de los íconos</string>
+    <string name="cd_rei_base_shape_option">Seleccionar %1$s como forma base de los íconos</string>
+    <string name="cd_rei_shape_locked_base">%1$s fijada como forma base de REI</string>
+    <string name="cd_rei_shape_enabled">%1$s activada como acento en REI</string>
+    <string name="cd_rei_shape_disabled">%1$s desactivada como acento en REI</string>
     <string name="settings_drawer_icon_morph_title">Animación al abrir el cajón</string>
     <string name="settings_drawer_icon_morph_desc">Transforma los íconos desde un círculo hacia su forma asignada cada vez que se abre el cajón.</string>
 
@@ -211,4 +239,5 @@
     <string name="settings_debug_rei_base_prob">Probabilidad forma base (círculo): %1$d%%</string>
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
+    <string name="settings_debug_morph_threshold_label">Umbral inicio morph (Debug): %1$s</string>
 </resources>
