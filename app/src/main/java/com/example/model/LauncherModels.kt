@@ -242,3 +242,23 @@ data class LauncherUiState(
     val useBlurredSurfaces: Boolean
         get() = realBlurEnabled && hasBlurWallpaper
 }
+
+@Immutable
+data class InitialSetupState(
+    val isVisible: Boolean = false,
+    val progress: Float = 0f,
+    val processedCount: Int = 0,
+    val totalCount: Int = 0,
+    val isReadyToContinue: Boolean = false,
+) {
+    companion object {
+        val Completed = InitialSetupState(
+            isVisible = false,
+            progress = 1f,
+            processedCount = 0,
+            totalCount = 0,
+            isReadyToContinue = true,
+        )
+    }
+}
+

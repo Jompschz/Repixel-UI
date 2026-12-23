@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.example.data.IconDiskCache
 import com.example.model.AppInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
@@ -128,6 +130,20 @@ object UnclippedAppIconLoader {
         }
     }
 
+    fun evictPackage(packageName: String?, context: Context? = null) {
+        if (packageName.isNullOrBlank()) return
+        val prefix = "$packageName/"
+        val snapshotKeys = layerCache.snapshot().keys
+        for (key in snapshotKeys) {
+            if (key.componentKey.startsWith(prefix)) {
+                layerCache.remove(key)
+            }
+        }
+        if (context != null) {
+            IconDiskCache.evictPackage(context, packageName)
+        }
+    }
+
     fun clearCache() {
         layerCache.evictAll()
     }
@@ -143,6 +159,7 @@ object UnclippedAppIconLoader {
             isThemed = isThemed,
             isDarkTheme = isDarkTheme,
         )
+        // 1. Fast path: in-memory LRU cache
         layerCache.get(cacheKey)?.let { return it }
         inFlightLoads[cacheKey]?.let { return it.await() }
 
@@ -155,6 +172,19 @@ object UnclippedAppIconLoader {
         return try {
             val result = withContext(decodeDispatcher) {
                 layerCache.get(cacheKey)?.let { return@withContext it }
+
+                // 2. Persistent disk cache under context.cacheDir (validated by app version)
+                val fromDisk = IconDiskCache.readUnclippedLayers(
+                    context = context,
+                    app = app,
+                    isThemed = isThemed,
+                )?.toUnclippedIconLayers()
+                if (fromDisk != null) {
+                    layerCache.put(cacheKey, fromDisk)
+                    return@withContext fromDisk
+                }
+
+                // 3. Cold miss: read PackageManager, rasterize layers, extract dominant color, persist to disk
                 val pm = context.packageManager
                 val rawDrawable = runCatching {
                     pm.getActivityIcon(ComponentName(app.packageName, app.activityName))
@@ -162,12 +192,18 @@ object UnclippedAppIconLoader {
                     runCatching { pm.getApplicationIcon(app.packageName) }.getOrNull()
                 } ?: return@withContext null
 
-                val layers = extractUnclippedLayers(
+                val extracted = extractUnclippedLayersWithRecord(
                     drawable = rawDrawable,
                     isThemed = isThemed,
                 )
-                layerCache.put(cacheKey, layers)
-                layers
+                IconDiskCache.writeUnclippedLayers(
+                    context = context,
+                    app = app,
+                    isThemed = isThemed,
+                    record = extracted.diskRecord,
+                )
+                layerCache.put(cacheKey, extracted.layers)
+                extracted.layers
             }
             deferred.complete(result)
             result
@@ -204,11 +240,56 @@ object UnclippedAppIconLoader {
         }
     }
 
+    private data class ExtractedLayersResult(
+        val layers: UnclippedIconLayers,
+        val diskRecord: IconDiskCache.UnclippedLayersRecord,
+    )
+
+    private fun IconDiskCache.UnclippedLayersRecord.toUnclippedIconLayers(): UnclippedIconLayers? {
+        return when (kind) {
+            IconDiskCache.UnclippedKind.THEMED_MONOCHROME -> {
+                val bmp = primaryBitmap ?: return null
+                UnclippedIconLayers.ThemedMonochrome(monochrome = bmp.asImageBitmap())
+            }
+            IconDiskCache.UnclippedKind.ADAPTIVE -> {
+                UnclippedIconLayers.Adaptive(
+                    background = primaryBitmap?.asImageBitmap(),
+                    foreground = secondaryBitmap?.asImageBitmap(),
+                    fallbackBackgroundColor = Color(colorArgb),
+                )
+            }
+            IconDiskCache.UnclippedKind.LEGACY_SOLID -> {
+                val bmp = primaryBitmap ?: return null
+                UnclippedIconLayers.LegacySolid(
+                    bitmap = bmp.asImageBitmap(),
+                    dominantColor = Color(colorArgb),
+                )
+            }
+            IconDiskCache.UnclippedKind.LEGACY_TRANSPARENT -> {
+                val bmp = primaryBitmap ?: return null
+                UnclippedIconLayers.LegacyTransparent(
+                    bitmap = bmp.asImageBitmap(),
+                    backgroundColor = Color(colorArgb),
+                )
+            }
+        }
+    }
+
     internal fun extractUnclippedLayers(
         drawable: Drawable,
         sizePx: Int = LAYER_RENDER_SIZE_PX,
         isThemed: Boolean = false,
-    ): UnclippedIconLayers {
+    ): UnclippedIconLayers = extractUnclippedLayersWithRecord(
+        drawable = drawable,
+        sizePx = sizePx,
+        isThemed = isThemed,
+    ).layers
+
+    private fun extractUnclippedLayersWithRecord(
+        drawable: Drawable,
+        sizePx: Int = LAYER_RENDER_SIZE_PX,
+        isThemed: Boolean = false,
+    ): ExtractedLayersResult {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
             val safeDrawable = (drawable.constantState?.newDrawable()?.mutate() as? AdaptiveIconDrawable)
                 ?: drawable
@@ -221,8 +302,16 @@ object UnclippedAppIconLoader {
                         sizePx = sizePx,
                         extraScale = 1.0f,
                     )
-                    return UnclippedIconLayers.ThemedMonochrome(
-                        monochrome = monochromeBitmap.asImageBitmap(),
+                    return ExtractedLayersResult(
+                        layers = UnclippedIconLayers.ThemedMonochrome(
+                            monochrome = monochromeBitmap.asImageBitmap(),
+                        ),
+                        diskRecord = IconDiskCache.UnclippedLayersRecord(
+                            kind = IconDiskCache.UnclippedKind.THEMED_MONOCHROME,
+                            primaryBitmap = monochromeBitmap,
+                            secondaryBitmap = null,
+                            colorArgb = 0,
+                        ),
                     )
                 }
             }
@@ -248,24 +337,49 @@ object UnclippedAppIconLoader {
                 ?: fgBitmap?.let { deriveHarmoniousBackdrop(extractDominantColor(it), it) }
                 ?: Color.White
 
-            return UnclippedIconLayers.Adaptive(
-                background = bgBitmap?.asImageBitmap(),
-                foreground = fgBitmap?.asImageBitmap(),
-                fallbackBackgroundColor = fallbackBg,
+            return ExtractedLayersResult(
+                layers = UnclippedIconLayers.Adaptive(
+                    background = bgBitmap?.asImageBitmap(),
+                    foreground = fgBitmap?.asImageBitmap(),
+                    fallbackBackgroundColor = fallbackBg,
+                ),
+                diskRecord = IconDiskCache.UnclippedLayersRecord(
+                    kind = IconDiskCache.UnclippedKind.ADAPTIVE,
+                    primaryBitmap = bgBitmap,
+                    secondaryBitmap = fgBitmap,
+                    colorArgb = fallbackBg.toArgb(),
+                ),
             )
         }
 
         val rawBitmap = renderLegacyBitmap(drawable, sizePx)
         val dominantColor = extractDominantColor(rawBitmap)
         return if (hasOpaqueCorners(rawBitmap)) {
-            UnclippedIconLayers.LegacySolid(
-                bitmap = rawBitmap.asImageBitmap(),
-                dominantColor = dominantColor,
+            ExtractedLayersResult(
+                layers = UnclippedIconLayers.LegacySolid(
+                    bitmap = rawBitmap.asImageBitmap(),
+                    dominantColor = dominantColor,
+                ),
+                diskRecord = IconDiskCache.UnclippedLayersRecord(
+                    kind = IconDiskCache.UnclippedKind.LEGACY_SOLID,
+                    primaryBitmap = rawBitmap,
+                    secondaryBitmap = null,
+                    colorArgb = dominantColor.toArgb(),
+                ),
             )
         } else {
-            UnclippedIconLayers.LegacyTransparent(
-                bitmap = rawBitmap.asImageBitmap(),
-                backgroundColor = deriveHarmoniousBackdrop(dominantColor, rawBitmap),
+            val backdropColor = deriveHarmoniousBackdrop(dominantColor, rawBitmap)
+            ExtractedLayersResult(
+                layers = UnclippedIconLayers.LegacyTransparent(
+                    bitmap = rawBitmap.asImageBitmap(),
+                    backgroundColor = backdropColor,
+                ),
+                diskRecord = IconDiskCache.UnclippedLayersRecord(
+                    kind = IconDiskCache.UnclippedKind.LEGACY_TRANSPARENT,
+                    primaryBitmap = rawBitmap,
+                    secondaryBitmap = null,
+                    colorArgb = backdropColor.toArgb(),
+                ),
             )
         }
     }

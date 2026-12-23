@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppInfo
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
+import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +36,11 @@ import java.text.Collator
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
+
+data class PackageChangeEvent(
+    val packageName: String?,
+    val action: String?,
+)
 
 class InstalledAppsRepository(private val context: Context) {
 
@@ -134,6 +140,13 @@ class InstalledAppsRepository(private val context: Context) {
     }
 
     private fun decodeAndCacheIcon(app: AppInfo): ProcessedAppIcon? {
+        // 2. Persistent disk cache under context.cacheDir (validated by app version)
+        IconDiskCache.readProcessedIcon(context, app)?.let { fromDisk ->
+            iconCache.put(app.componentKey, fromDisk)
+            return fromDisk
+        }
+
+        // 3. Cold miss: read PackageManager, rasterize, analyze, and persist to disk
         val drawable = runCatching {
             val component = ComponentName(app.packageName, app.activityName)
             packageManager.getActivityIcon(component)
@@ -141,9 +154,16 @@ class InstalledAppsRepository(private val context: Context) {
             runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull()
         } ?: return null
 
-        val processed = processDrawableIcon(drawable)
-        iconCache.put(app.componentKey, processed)
-        return processed
+        val processedWithBitmap = processDrawableIconWithBitmap(drawable)
+        IconDiskCache.writeProcessedIcon(
+            context = context,
+            app = app,
+            bitmap = processedWithBitmap.rawBitmap,
+            iconType = processedWithBitmap.processed.iconType,
+            averageColor = processedWithBitmap.processed.averageColor,
+        )
+        iconCache.put(app.componentKey, processedWithBitmap.processed)
+        return processedWithBitmap.processed
     }
 
     fun getCachedIcon(componentKey: String): ProcessedAppIcon? = iconCache.get(componentKey)
@@ -157,6 +177,8 @@ class InstalledAppsRepository(private val context: Context) {
                 iconCache.remove(key)
             }
         }
+        UnclippedAppIconLoader.evictPackage(packageName = packageName, context = context)
+        IconDiskCache.evictPackage(context, packageName)
     }
 
     fun clearIconCache() {
@@ -164,13 +186,24 @@ class InstalledAppsRepository(private val context: Context) {
     }
 
     fun observePackageChanges(): Flow<Unit> = callbackFlow {
+        observePackageChangeEvents().collect {
+            trySend(Unit)
+        }
+    }
+
+    fun observePackageChangeEvents(): Flow<PackageChangeEvent> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val changedPkg = intent?.data?.schemeSpecificPart
                 if (!changedPkg.isNullOrBlank()) {
                     evictPackageIcons(changedPkg)
                 }
-                trySend(Unit)
+                trySend(
+                    PackageChangeEvent(
+                        packageName = changedPkg,
+                        action = intent?.action,
+                    )
+                )
             }
         }
         val filter = IntentFilter().apply {
@@ -433,7 +466,15 @@ class InstalledAppsRepository(private val context: Context) {
         val fallbackKeywords: List<String>,
     )
 
-    internal fun processDrawableIcon(drawable: Drawable): ProcessedAppIcon {
+    private data class ProcessedIconWithBitmap(
+        val processed: ProcessedAppIcon,
+        val rawBitmap: Bitmap,
+    )
+
+    internal fun processDrawableIcon(drawable: Drawable): ProcessedAppIcon =
+        processDrawableIconWithBitmap(drawable).processed
+
+    private fun processDrawableIconWithBitmap(drawable: Drawable): ProcessedIconWithBitmap {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
             val bitmap = Bitmap.createBitmap(
                 ICON_RENDER_SIZE_PX,
@@ -443,18 +484,24 @@ class InstalledAppsRepository(private val context: Context) {
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, ICON_RENDER_SIZE_PX, ICON_RENDER_SIZE_PX)
             drawable.draw(canvas)
-            return ProcessedAppIcon(
-                bitmap = bitmap.asImageBitmap(),
-                iconType = IconType.ADAPTIVE,
+            return ProcessedIconWithBitmap(
+                processed = ProcessedAppIcon(
+                    bitmap = bitmap.asImageBitmap(),
+                    iconType = IconType.ADAPTIVE,
+                ),
+                rawBitmap = bitmap,
             )
         }
 
         val bitmap = drawableToBitmap(drawable, ICON_RENDER_SIZE_PX)
         val analysis = analyzeLegacyIconBitmap(bitmap)
-        return ProcessedAppIcon(
-            bitmap = bitmap.asImageBitmap(),
-            iconType = analysis.iconType,
-            averageColor = analysis.averageColor,
+        return ProcessedIconWithBitmap(
+            processed = ProcessedAppIcon(
+                bitmap = bitmap.asImageBitmap(),
+                iconType = analysis.iconType,
+                averageColor = analysis.averageColor,
+            ),
+            rawBitmap = bitmap,
         )
     }
 

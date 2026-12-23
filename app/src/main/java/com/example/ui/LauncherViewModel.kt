@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.IconDiskCache
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
@@ -20,6 +21,7 @@ import com.example.model.HomeItemPlacement
 import com.example.model.HomeNavigationState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
+import com.example.model.InitialSetupState
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -27,7 +29,10 @@ import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.util.UnclippedAppIconLoader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +42,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 class LauncherViewModel(
     application: Application,
@@ -45,6 +53,23 @@ class LauncherViewModel(
     private val appsRepository = InstalledAppsRepository(application)
     private val preferencesRepository = LauncherPreferencesRepository(application)
     private val wallpaperBlurCache = WallpaperBlurCache(application)
+
+    private val _initialSetupState = MutableStateFlow(
+        if (IconDiskCache.hasWarmCache(application)) {
+            InitialSetupState.Completed
+        } else {
+            InitialSetupState(
+                isVisible = true,
+                progress = 0f,
+                processedCount = 0,
+                totalCount = 0,
+            )
+        }
+    )
+    val initialSetupState: StateFlow<InitialSetupState> = _initialSetupState.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val initialWarmupDispatcher = Dispatchers.Default.limitedParallelism(4)
 
     private val realBlurEnabledFlow = MutableStateFlow(false)
     private val hasBlurWallpaperFlow = MutableStateFlow(wallpaperBlurCache.hasSavedBlurWallpaper())
@@ -708,8 +733,8 @@ class LauncherViewModel(
             }
         }
         viewModelScope.launch {
-            appsRepository.observePackageChanges().collect {
-                refreshInstalledApps()
+            appsRepository.observePackageChangeEvents().collect { event ->
+                refreshInstalledApps(changedPackageName = event.packageName)
                 refreshDefaultLauncherStatus()
             }
         }
@@ -730,8 +755,9 @@ class LauncherViewModel(
     }
 
     private var iconPreloadJob: Job? = null
+    private var initialWarmupJob: Job? = null
 
-    fun refreshInstalledApps() {
+    fun refreshInstalledApps(changedPackageName: String? = null) {
         viewModelScope.launch {
             val apps = appsRepository.loadLaunchableApps()
             val resolvedDefaultDock = appsRepository.resolveDefaultDockApps(apps)
@@ -748,8 +774,167 @@ class LauncherViewModel(
                 defaultDockAppsFlow.value = resolvedDefaultDock
                 isLoadingFlow.value = false
             }
-            if (apps.isNotEmpty()) {
+
+            if (_initialSetupState.value.isVisible && initialWarmupJob == null) {
+                if (apps.isEmpty()) {
+                    _initialSetupState.value = InitialSetupState.Completed
+                } else {
+                    startInitialIconWarmup(
+                        apps = apps,
+                        defaultDock = resolvedDefaultDock,
+                        extraHomePlacements = seededHomePlacements,
+                    )
+                }
+            } else if (!changedPackageName.isNullOrBlank()) {
+                val affectedApps = apps.filter { it.packageName == changedPackageName }
+                if (affectedApps.isNotEmpty()) {
+                    preloadSpecificApps(affectedApps)
+                }
+            } else if (apps.isNotEmpty() && !_initialSetupState.value.isVisible) {
                 scheduleIconPreload(apps, resolvedDefaultDock, seededHomePlacements)
+            }
+        }
+    }
+
+    private fun resolveDarkThemeForIconCache(): Boolean {
+        val appContext = getApplication<Application>()
+        return when (uiState.value.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> {
+                (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+    }
+
+    private fun prioritizeAppsForPreload(
+        apps: List<AppInfo>,
+        defaultDock: List<AppInfo>,
+        extraHomePlacements: List<HomeItemPlacement>,
+    ): List<AppInfo> {
+        val state = uiState.value
+        val priorityKeys = buildSet {
+            state.dockSlots.forEach { if (it != null) add(it.componentKey) }
+            defaultDock.forEach { add(it.componentKey) }
+            state.homeItems.forEach { add(it.app.componentKey) }
+            extraHomePlacements.forEach { add(it.componentKey) }
+        }
+        return buildList(apps.size) {
+            apps.forEach { if (it.componentKey in priorityKeys) add(it) }
+            apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
+        }
+    }
+
+    private fun startInitialIconWarmup(
+        apps: List<AppInfo>,
+        defaultDock: List<AppInfo>,
+        extraHomePlacements: List<HomeItemPlacement> = emptyList(),
+    ) {
+        val prioritizedApps = prioritizeAppsForPreload(apps, defaultDock, extraHomePlacements)
+        val totalCount = prioritizedApps.size
+        if (totalCount == 0) {
+            _initialSetupState.value = InitialSetupState.Completed
+            return
+        }
+
+        val appContext = getApplication<Application>()
+        val isThemed = uiState.value.themedIconsEnabled
+        val isDarkTheme = resolveDarkThemeForIconCache()
+
+        _initialSetupState.value = InitialSetupState(
+            isVisible = true,
+            progress = 0f,
+            processedCount = 0,
+            totalCount = totalCount,
+        )
+
+        initialWarmupJob = viewModelScope.launch {
+            try {
+                withContext(initialWarmupDispatcher) {
+                    val queue = ConcurrentLinkedQueue(prioritizedApps)
+                    val completedCounter = AtomicInteger(0)
+                    val workerCount = totalCount.coerceAtMost(INITIAL_WARMUP_CONCURRENCY)
+
+                    coroutineScope {
+                        repeat(workerCount) {
+                            launch {
+                                while (true) {
+                                    val app = queue.poll() ?: break
+                                    runCatching {
+                                        appsRepository.loadAppIcon(app)
+                                    }
+                                    runCatching {
+                                        UnclippedAppIconLoader.load(
+                                            context = appContext,
+                                            app = app,
+                                            isThemed = isThemed,
+                                            isDarkTheme = isDarkTheme,
+                                        )
+                                    }
+                                    val done = completedCounter.incrementAndGet()
+                                    val progress = (done.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
+                                    _initialSetupState.update { current ->
+                                        if (!current.isVisible || done <= current.processedCount) {
+                                            current
+                                        } else {
+                                            current.copy(
+                                                progress = progress,
+                                                processedCount = done,
+                                                totalCount = totalCount,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    IconDiskCache.markWarmCacheComplete(appContext)
+                }
+
+                _initialSetupState.value = InitialSetupState(
+                    isVisible = true,
+                    progress = 1f,
+                    processedCount = totalCount,
+                    totalCount = totalCount,
+                    isReadyToContinue = true,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                _initialSetupState.update { current ->
+                    current.copy(
+                        isVisible = true,
+                        progress = 1f,
+                        isReadyToContinue = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun completeInitialSetup() {
+        if (!_initialSetupState.value.isReadyToContinue) return
+        _initialSetupState.value = InitialSetupState.Completed
+    }
+
+    private fun preloadSpecificApps(apps: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        val appContext = getApplication<Application>()
+        val isThemed = uiState.value.themedIconsEnabled
+        val isDarkTheme = resolveDarkThemeForIconCache()
+        viewModelScope.launch(initialWarmupDispatcher) {
+            for (app in apps) {
+                runCatching { appsRepository.loadAppIcon(app) }
+                runCatching {
+                    UnclippedAppIconLoader.load(
+                        context = appContext,
+                        app = app,
+                        isThemed = isThemed,
+                        isDarkTheme = isDarkTheme,
+                    )
+                }
             }
         }
     }
@@ -761,25 +946,9 @@ class LauncherViewModel(
     ) {
         if (apps.isEmpty()) return
         val state = uiState.value
-        val priorityKeys = buildSet {
-            state.dockSlots.forEach { if (it != null) add(it.componentKey) }
-            defaultDock.forEach { add(it.componentKey) }
-            state.homeItems.forEach { add(it.app.componentKey) }
-            extraHomePlacements.forEach { add(it.componentKey) }
-        }
-        val prioritizedApps = buildList(apps.size) {
-            apps.forEach { if (it.componentKey in priorityKeys) add(it) }
-            apps.forEach { if (it.componentKey !in priorityKeys) add(it) }
-        }
+        val prioritizedApps = prioritizeAppsForPreload(apps, defaultDock, extraHomePlacements)
         val appContext = getApplication<Application>()
-        val isDarkTheme = when (state.themeMode) {
-            ThemeMode.DARK -> true
-            ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM -> {
-                (appContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-            }
-        }
+        val isDarkTheme = resolveDarkThemeForIconCache()
         val shouldPreloadUnclipped = _isReiEnabled.value ||
             _globalIconShape.value != IconShape.CIRCLE ||
             state.themedIconsEnabled ||
@@ -1446,5 +1615,6 @@ class LauncherViewModel(
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
+        const val INITIAL_WARMUP_CONCURRENCY = 4
     }
 }

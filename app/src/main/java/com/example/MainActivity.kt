@@ -28,7 +28,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -137,6 +139,7 @@ import com.example.model.HomeLandingOverlayState
 import com.example.model.HomeNavigationState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
+import com.example.model.InitialSetupState
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
@@ -193,6 +196,7 @@ import com.example.ui.screens.CaptureWallpaperScreen
 import com.example.ui.screens.DrawerSpringSpec
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
+import com.example.ui.screens.InitialSetupScreen
 import com.example.ui.screens.SettingsRoute
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
@@ -217,6 +221,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val initialSetupState by viewModel.initialSetupState.collectAsStateWithLifecycle()
             val wallpaperBlurState by viewModel.wallpaperBlurState.collectAsStateWithLifecycle()
             val blurGlobalWallpaperInDrawerMode by viewModel.blurGlobalWallpaperInDrawerMode.collectAsStateWithLifecycle()
             val globalIconShape by viewModel.globalIconShape.collectAsStateWithLifecycle()
@@ -316,6 +321,8 @@ class MainActivity : ComponentActivity() {
                     debugFlags = debugFlags,
                     onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
                     isDarkTheme = darkTheme,
+                    initialSetupState = initialSetupState,
+                    onCompleteInitialSetup = viewModel::completeInitialSetup,
                 )
             }
         }
@@ -369,8 +376,9 @@ internal object StatusBarAppearanceHelper {
         isDrawerOpen: Boolean,
         drawerProgress: Float,
         wallpaperSupportsDarkText: Boolean?,
+        isInitialSetupVisible: Boolean = false,
     ): Boolean {
-        val useThemeSurfaceContrast = isSettingsOpen || (
+        val useThemeSurfaceContrast = isInitialSetupVisible || isSettingsOpen || (
             launcherMode == LauncherMode.APP_DRAWER &&
                 (isDrawerOpen || drawerProgress >= 0.5f)
             )
@@ -473,6 +481,8 @@ fun RepixelLauncherRoot(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
+    initialSetupState: InitialSetupState = InitialSetupState.Completed,
+    onCompleteInitialSetup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -585,6 +595,7 @@ fun RepixelLauncherRoot(
 
     val latestIsDarkTheme by rememberUpdatedState(isDarkTheme)
     val latestUiState by rememberUpdatedState(uiState)
+    val latestInitialSetupVisible by rememberUpdatedState(initialSetupState.isVisible)
 
     if (wallpaperSupportsDarkTextOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
         DisposableEffect(context, lifecycleOwner, hostActivity, view) {
@@ -622,6 +633,7 @@ fun RepixelLauncherRoot(
                         isDrawerOpen = latestUiState.isDrawerOpen,
                         drawerProgress = drawerProgress.value,
                         wallpaperSupportsDarkText = wallpaperSupportsDarkText,
+                        isInitialSetupVisible = latestInitialSetupVisible,
                     )
                     StatusBarAppearanceHelper.applyLightStatusBars(
                         window = hostActivity?.window,
@@ -656,6 +668,7 @@ fun RepixelLauncherRoot(
         uiState.isDrawerOpen,
         drawerProgress,
         wallpaperSupportsDarkText,
+        initialSetupState.isVisible,
     ) {
         snapshotFlow {
             StatusBarAppearanceHelper.shouldUseLightStatusBars(
@@ -665,6 +678,7 @@ fun RepixelLauncherRoot(
                 isDrawerOpen = uiState.isDrawerOpen,
                 drawerProgress = drawerProgress.value,
                 wallpaperSupportsDarkText = wallpaperSupportsDarkText,
+                isInitialSetupVisible = initialSetupState.isVisible,
             )
         }
             .distinctUntilChanged()
@@ -2271,6 +2285,23 @@ fun RepixelLauncherRoot(
                 shape = RoundedCornerShape(24.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = initialSetupState.isVisible,
+            enter = EnterTransition.None,
+            exit = fadeOut(
+                animationSpec = tween(
+                    durationMillis = 360,
+                    easing = FastOutSlowInEasing,
+                )
+            ),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            InitialSetupScreen(
+                state = initialSetupState,
+                onContinue = onCompleteInitialSetup,
             )
         }
     }
