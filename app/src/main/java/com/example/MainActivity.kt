@@ -1684,6 +1684,7 @@ fun RepixelLauncherRoot(
                 onStartAppDrag = { app, rootPos ->
                     Snapshot.withMutableSnapshot {
                         val baseline = committedOverrideItems ?: uiState.homeItems
+                        homeContextMenuState = null
                         landingOverlayState = null
                         committedOverrideItems = null
                         dragInitialIconTopLeft = null
@@ -1705,6 +1706,7 @@ fun RepixelLauncherRoot(
                 onStartAppDragWithIcon = { app, rootPos, iconTopLeft ->
                     Snapshot.withMutableSnapshot {
                         val baseline = committedOverrideItems ?: uiState.homeItems
+                        homeContextMenuState = null
                         landingOverlayState = null
                         committedOverrideItems = null
                         dragInitialIconTopLeft = iconTopLeft
@@ -2026,6 +2028,7 @@ fun RepixelLauncherRoot(
         if (activeContextMenu != null && menuMatchesSurface && !dragState.isDragging && !uiState.isSettingsOpen) {
             HomeIconContextMenu(
                 menuState = activeContextMenu,
+                showRemoveFromHome = activeContextMenu.isFromHome && uiState.launcherMode != LauncherMode.HOME_ONLY,
                 onAppInfo = { app -> onOpenAppInfo(app) },
                 onEditShape = { app -> shapePickerApp = app },
                 onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
@@ -2055,7 +2058,7 @@ fun RepixelLauncherRoot(
         val fallbackGhostSize = if (uiState.homeGridSize == HomeGridSize.GRID_5X6 &&
             uiState.appIconSizeOption == AppIconSizeOption.LARGE
         ) {
-            62.dp
+            66.dp
         } else {
             uiState.appIconSizeOption.sizeDp.dp
         }

@@ -9,7 +9,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -249,6 +248,7 @@ fun HomeIconContextMenu(
     onUninstall: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    showRemoveFromHome: Boolean = menuState.isFromHome,
     bottomSafeClearancePx: Float? = null,
     shortcutsOverride: List<AppShortcutItem>? = null,
     onLaunchShortcut: ((AppShortcutItem) -> Unit)? = null,
@@ -259,6 +259,8 @@ fun HomeIconContextMenu(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
+    val canShowRemoveFromHome = menuState.placement != null && showRemoveFromHome
+
     var loadedShortcuts by remember(menuState.app.packageName, shortcutsOverride) {
         mutableStateOf(shortcutsOverride ?: emptyList())
     }
@@ -266,7 +268,9 @@ fun HomeIconContextMenu(
         loadedShortcuts = shortcutsOverride ?: loadAppShortcuts(context, menuState.app.packageName)
     }
 
-    var isShortcutsExpanded by remember(menuState) { mutableStateOf(false) }
+    var isShortcutsExpanded by remember(menuState, canShowRemoveFromHome) {
+        mutableStateOf(!canShowRemoveFromHome)
+    }
     var isDismissing by remember(menuState) { mutableStateOf(false) }
 
     val scaleAnim = remember(menuState) { Animatable(0.86f) }
@@ -338,8 +342,12 @@ fun HomeIconContextMenu(
         }
 
         val initialEstimatedHeightPx = with(density) {
-            val baseHeight = if (menuState.isFromHome) 114.dp else 52.dp
-            val shortcutsExtra = if (loadedShortcuts.isNotEmpty()) 64.dp else 0.dp
+            val baseHeight = if (canShowRemoveFromHome) 114.dp else 52.dp
+            val shortcutsExtra = when {
+                loadedShortcuts.isEmpty() -> 0.dp
+                !canShowRemoveFromHome -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
+                else -> 64.dp
+            }
             (baseHeight + shortcutsExtra + CARET_HEIGHT).toPx()
         }
 
@@ -373,7 +381,7 @@ fun HomeIconContextMenu(
             (bottomSafeY - activeMenuHeightPx).coerceAtLeast(topSafeY),
         )
 
-        val hasBottomFullWidthBlock = menuState.placement != null || loadedShortcuts.isNotEmpty()
+        val hasBottomFullWidthBlock = canShowRemoveFromHome || loadedShortcuts.isNotEmpty()
         val attachesToTwoCapsules = !placeAbove || !hasBottomFullWidthBlock
 
         val caretLocalX = computeCaretLocalX(
@@ -470,24 +478,24 @@ fun HomeIconContextMenu(
                 )
             }
 
-            // Level 2: Main action card (Remove from Home only; hidden in drawer and collapses when shortcuts expand)
+            // Level 2: Main action card (Remove from Home only; hidden in drawer/Home-Only and collapses when shortcuts expand)
             val placement = menuState.placement
             AnimatedVisibility(
-                visible = !isShortcutsExpanded && placement != null,
-                enter = fadeIn(animationSpec = tween(durationMillis = 170)) +
-                    expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                visible = !isShortcutsExpanded && canShowRemoveFromHome,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
-                exit = fadeOut(animationSpec = tween(durationMillis = 110)) +
-                    shrinkVertically(
-                        animationSpec = spring(
-                            dampingRatio = 0.88f,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(animationSpec = tween(durationMillis = 170)),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.90f,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(animationSpec = tween(durationMillis = 120)),
             ) {
                 if (placement != null) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -529,12 +537,15 @@ fun HomeIconContextMenu(
                 Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
                 ShortcutsExpandableBlock(
                     shortcuts = loadedShortcuts,
-                    expanded = isShortcutsExpanded,
+                    expanded = if (canShowRemoveFromHome) isShortcutsExpanded else true,
+                    collapsible = canShowRemoveFromHome,
                     containerColor = blockContainerColor,
                     border = blockBorder,
                     onToggleExpand = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        isShortcutsExpanded = !isShortcutsExpanded
+                        if (canShowRemoveFromHome) {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            isShortcutsExpanded = !isShortcutsExpanded
+                        }
                     },
                     onShortcutClick = { shortcut ->
                         RepixelHaptics.performSubtleTick(view, haptic)
@@ -647,6 +658,7 @@ private fun ExpressiveMenuActionRow(
 private fun ShortcutsExpandableBlock(
     shortcuts: List<AppShortcutItem>,
     expanded: Boolean,
+    collapsible: Boolean,
     containerColor: Color,
     border: BorderStroke,
     onToggleExpand: () -> Unit,
@@ -676,6 +688,9 @@ private fun ShortcutsExpandableBlock(
         stringResource(R.string.cd_context_menu_expand_shortcuts)
     }
 
+    // Do NOT stack animateContentSize on top of AnimatedVisibility(expandVertically/shrinkVertically):
+    // Surface already follows the animated height of AnimatedVisibility 1:1 on every frame without
+    // double-spring lag or mid-flight clipToBounds slicing.
     Surface(
         shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
         color = containerColor,
@@ -684,12 +699,6 @@ private fun ShortcutsExpandableBlock(
         border = border,
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = 0.80f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            )
             .testTag("context_menu_shortcuts_card"),
     ) {
         Column(
@@ -697,86 +706,101 @@ private fun ShortcutsExpandableBlock(
                 .fillMaxWidth()
                 .padding(6.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(ROW_CORNER_RADIUS))
-                    .clickable(
-                        role = Role.Button,
-                        onClickLabel = toggleA11yLabel,
-                        onClick = onToggleExpand,
+            if (collapsible) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(ROW_CORNER_RADIUS))
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = toggleA11yLabel,
+                            onClick = onToggleExpand,
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                        .testTag("context_menu_shortcuts_toggle"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.context_menu_shortcuts),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
                     )
-                    .heightIn(min = 48.dp)
-                    .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
-                    .testTag("context_menu_shortcuts_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(toggleButtonColor)
+                            .testTag("context_menu_shortcuts_toggle_badge"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = expanded,
+                            transitionSpec = {
+                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150)))
+                                    .togetherWith(
+                                        fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(100)),
+                                    )
+                            },
+                            label = "shortcuts_toggle_icon",
+                        ) { isExpanded ->
+                            Icon(
+                                imageVector = if (isExpanded) {
+                                    Icons.Rounded.UnfoldLess
+                                } else {
+                                    Icons.Rounded.UnfoldMore
+                                },
+                                contentDescription = toggleA11yLabel,
+                                tint = toggleIconTint,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
                 Text(
                     text = stringResource(R.string.context_menu_shortcuts),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 8.dp),
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp)
+                        .testTag("context_menu_shortcuts_header"),
                 )
-
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(toggleButtonColor)
-                        .testTag("context_menu_shortcuts_toggle_badge"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    AnimatedContent(
-                        targetState = expanded,
-                        transitionSpec = {
-                            (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150)))
-                                .togetherWith(
-                                    fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(100)),
-                                )
-                        },
-                        label = "shortcuts_toggle_icon",
-                    ) { isExpanded ->
-                        Icon(
-                            imageVector = if (isExpanded) {
-                                Icons.Rounded.UnfoldLess
-                            } else {
-                                Icons.Rounded.UnfoldMore
-                            },
-                            contentDescription = toggleA11yLabel,
-                            tint = toggleIconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
             }
 
             AnimatedVisibility(
                 visible = expanded,
-                enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
-                    expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = 0.82f,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.88f,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
-                exit = fadeOut(animationSpec = tween(durationMillis = 110)) +
-                    shrinkVertically(
-                        animationSpec = spring(
-                            dampingRatio = 0.88f,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(animationSpec = tween(durationMillis = 180)),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = 0.90f,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(animationSpec = tween(durationMillis = 120)),
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
+                        .padding(top = if (collapsible) 4.dp else 2.dp)
                         .testTag("context_menu_shortcuts_list"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {

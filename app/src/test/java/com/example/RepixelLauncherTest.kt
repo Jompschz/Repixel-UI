@@ -584,7 +584,7 @@ class RepixelLauncherTest {
             cellWidth = 90.dp,
             maxCellHeight = 90.dp,
         )
-        assertEquals(68.dp, large4x6)
+        assertEquals(72.dp, large4x6)
 
         val large5x6Wide = resolveGridIconSize(
             gridSize = HomeGridSize.GRID_5X6,
@@ -592,7 +592,7 @@ class RepixelLauncherTest {
             cellWidth = 76.dp,
             maxCellHeight = 80.dp,
         )
-        assertEquals(62.dp, large5x6Wide)
+        assertEquals(66.dp, large5x6Wide)
 
         val large5x6Narrow = resolveGridIconSize(
             gridSize = HomeGridSize.GRID_5X6,
@@ -601,7 +601,7 @@ class RepixelLauncherTest {
             maxCellHeight = 80.dp,
         )
         assertEquals(52.dp, large5x6Narrow)
-        assertFalse(large5x6Narrow > 62.dp)
+        assertFalse(large5x6Narrow > 66.dp)
     }
 
     @Test
@@ -650,7 +650,7 @@ class RepixelLauncherTest {
             .getBoundsInRoot()
             .width
 
-        assertEquals(62f, gridIconWidth.value, 0.5f)
+        assertEquals(66f, gridIconWidth.value, 0.5f)
         assertEquals(gridIconWidth.value, dockIconWidth.value, 0.5f)
     }
 
@@ -1020,7 +1020,7 @@ class RepixelLauncherTest {
         homeCell.performTouchInput {
             down(center)
         }
-        composeRule.mainClock.advanceTimeBy(360)
+        composeRule.mainClock.advanceTimeBy(520)
         composeRule.waitForIdle()
 
         // Stationary long-press opens floating context menu first
@@ -1126,7 +1126,7 @@ class RepixelLauncherTest {
 
         // Stationary long-press + release keeps menu open and does NOT launch app
         homeCell.performTouchInput { down(center) }
-        composeRule.mainClock.advanceTimeBy(360)
+        composeRule.mainClock.advanceTimeBy(520)
         composeRule.waitForIdle()
         homeCell.performTouchInput { up() }
         composeRule.waitForIdle()
@@ -1138,7 +1138,7 @@ class RepixelLauncherTest {
 
         // Re-open and tap Remove from Home
         homeCell.performTouchInput { down(center) }
-        composeRule.mainClock.advanceTimeBy(360)
+        composeRule.mainClock.advanceTimeBy(520)
         composeRule.waitForIdle()
         homeCell.performTouchInput { up() }
         composeRule.waitForIdle()
@@ -1146,6 +1146,86 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("context_menu_uninstall").assertDoesNotExist()
         composeRule.onNodeWithTag("context_menu_remove_home").performClick()
         assertEquals(placed, removedItem)
+    }
+
+    @Test
+    fun appDrawer_scrollCancelsLongPressAndPostMenuDragHandsOffSeamlessly() {
+        var isDrawerOpen by mutableStateOf(true)
+        val manyApps = (1..36).map { index ->
+            AppInfo("App $index", "com.example.drawer$index", "MainActivity")
+        }
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = manyApps,
+                        filteredApps = manyApps,
+                        dockSlots = manyApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        // 1. Scroll gesture before 460ms cancels long-press cleanly (no accidental context menu)
+        val firstDrawerIcon = composeRule.onNodeWithTag("grid_icon_${manyApps[0].packageName}", useUnmergedTree = true)
+        firstDrawerIcon.performTouchInput {
+            down(center)
+            advanceEventTime(150)
+            moveBy(Offset(0f, -120f))
+            advanceEventTime(400)
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_icon_context_menu").assertDoesNotExist()
+        assertTrue(isDrawerOpen)
+
+        // 2. Stationary long-press opens context menu in drawer, then dragging >10.dp WITHOUT lifting
+        // immediately dismisses menu, closes drawer, and enters Drag & Drop seamlessly
+        val targetIcon = composeRule.onNodeWithTag("grid_icon_${manyApps[8].packageName}", useUnmergedTree = true)
+        targetIcon.performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(520)
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_icon_context_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("context_menu_remove_home").assertDoesNotExist()
+
+        targetIcon.performTouchInput {
+            moveBy(Offset(0f, -64f))
+            advanceEventTime(50)
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_icon_context_menu").assertDoesNotExist()
+        assertFalse(isDrawerOpen)
+        composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
+
+        targetIcon.performTouchInput { up() }
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -1569,8 +1649,8 @@ class RepixelLauncherTest {
             .getBoundsInRoot()
             .width
 
-        assertEquals(68f, withLabelsGridWidth.value, 0.5f)
-        assertEquals(68f, withLabelsDockWidth.value, 0.5f)
+        assertEquals(72f, withLabelsGridWidth.value, 0.5f)
+        assertEquals(72f, withLabelsDockWidth.value, 0.5f)
 
         showLabelsState = false
         composeRule.waitForIdle()
@@ -1584,8 +1664,8 @@ class RepixelLauncherTest {
             .getBoundsInRoot()
             .width
 
-        assertEquals(68f, withoutLabelsGridWidth.value, 0.5f)
-        assertEquals(68f, withoutLabelsDockWidth.value, 0.5f)
+        assertEquals(72f, withoutLabelsGridWidth.value, 0.5f)
+        assertEquals(72f, withoutLabelsDockWidth.value, 0.5f)
     }
 
     @Test
@@ -2042,7 +2122,7 @@ class RepixelLauncherTest {
         val root = composeRule.onNodeWithTag("home_drawer_mode_screen")
         root.performTouchInput {
             down(cell0Center)
-            advanceEventTime(450)
+            advanceEventTime(520)
             moveTo(cell1Center)
             advanceEventTime(120)
             up()
@@ -2411,7 +2491,7 @@ class RepixelLauncherTest {
         val homeCell = composeRule.onNodeWithTag("home_cell_0_1_2")
         homeCell.performTouchInput {
             down(center)
-            advanceEventTime(400)
+            advanceEventTime(520)
             moveBy(Offset(40f, 40f))
             advanceEventTime(100)
         }
@@ -2767,7 +2847,7 @@ class RepixelLauncherTest {
         try {
             homeRootNode.performTouchInput {
                 down(Offset(cellCenterX, cellCenterY))
-                advanceEventTime(400)
+                advanceEventTime(520)
                 moveTo(Offset(rightEdgeX, cellCenterY))
             }
             composeRule.mainClock.advanceTimeBy(200)
@@ -2863,7 +2943,7 @@ class RepixelLauncherTest {
         val cellNode = composeRule.onNodeWithTag("home_cell_0_0_0")
         cellNode.performTouchInput {
             down(center)
-            advanceEventTime(400)
+            advanceEventTime(520)
             moveBy(Offset(40f, 20f))
         }
         composeRule.waitForIdle()
@@ -3885,7 +3965,7 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
             down(center)
-            advanceEventTime(420L)
+            advanceEventTime(520L)
             moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
             moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
         }
@@ -4116,7 +4196,7 @@ class RepixelLauncherTest {
         // Start dragging drag-item-0 over occupied cell (1, 0) where drag-item-1 lives
         composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
             down(center)
-            advanceEventTime(420L)
+            advanceEventTime(520L)
             moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
             moveBy(Offset(dxPx * 0.5f, 0f), delayMillis = 32L)
         }
@@ -4284,7 +4364,7 @@ class RepixelLauncherTest {
         // 1. Long-press revert-item-0 at (0,0) and hover over occupied cell (1,0) where revert-item-1 sits
         composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
             down(center)
-            advanceEventTime(420L)
+            advanceEventTime(520L)
             moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
             moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
         }
@@ -4527,7 +4607,7 @@ class RepixelLauncherTest {
         // Start drag from (0,0) and move partway toward (1,0) so landing spring has real travel distance
         composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
             down(center)
-            advanceEventTime(420L)
+            advanceEventTime(520L)
             moveBy(Offset(stepXPx * 0.72f, 24f), delayMillis = 32L)
         }
         composeRule.waitForIdle()

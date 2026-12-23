@@ -48,9 +48,9 @@ enum class HomeGridSize(
 }
 
 enum class AppIconSizeOption(val sizeDp: Int) {
-    SMALL(52),
-    MEDIUM(60),
-    LARGE(68),
+    SMALL(56),
+    MEDIUM(64),
+    LARGE(72),
 }
 
 enum class IconBevelStrength(val strokeWidthDp: Float) {

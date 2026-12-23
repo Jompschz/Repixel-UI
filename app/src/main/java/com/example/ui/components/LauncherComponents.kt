@@ -175,8 +175,9 @@ import kotlin.math.roundToInt
 
 private const val LEGACY_SOLID_BLEED_SCALE = 1.42f
 private const val LEGACY_TRANSPARENT_ICON_FRACTION = 0.68f
-private const val HOME_LONG_PRESS_MENU_TIMEOUT_MS = 300L
-private val LARGE_5X6_SAFE_MAX_DP = 62.dp
+private const val LONG_PRESS_MENU_TIMEOUT_MS = 460L
+private val CONTEXT_MENU_TO_DRAG_THRESHOLD_DP = 10.dp
+private val LARGE_5X6_SAFE_MAX_DP = 66.dp
 private val MIN_SAFE_ICON_SIZE_DP = 36.dp
 val LAUNCHER_BAR_MAX_WIDTH = 520.dp
 val LAUNCHER_OUTER_HORIZONTAL_PADDING = 20.dp
@@ -1348,11 +1349,13 @@ fun AppGridItem(
     val hasDragHandler = onDragStart != null || onDragStartWithIconPos != null
     val interactionModifier = when {
         onShowContextMenu != null && hasDragHandler -> {
-            // Single atomic gesture handler:
-            // - Quick tap (< 300ms): launches app
-            // - Move > touchSlop before 300ms: exits unconsumed for HorizontalPager / drawer drag
-            // - Stationary ~300ms: opens floating Context Menu
-            // - Move > touchSlop after 300ms: dismisses Context Menu & enters Drag & Drop
+            // Single atomic gesture handler (shared by Home grid and App Drawer):
+            // - Quick tap (< longPressTimeout): launches app
+            // - Move > touchSlop (local or root) or consumed before longPressTimeout: cancels cleanly so
+            //   LazyVerticalGrid scroll / AppDrawer swipe / HorizontalPager always win
+            // - Stationary >= longPressTimeout (460ms+ / system longPressTimeoutMillis): opens Context Menu
+            // - Post-menu: consumes pointer on PointerEventPass.Initial so parents cannot steal it;
+            //   moving > ~10.dp (or touchSlop) immediately dismisses the menu and hands off straight into Drag & Drop
             val homeInteractionSource = remember { MutableInteractionSource() }
             Modifier
                 .indication(homeInteractionSource, ripple())
@@ -1366,21 +1369,35 @@ fun AppGridItem(
                 }
                 .pointerInput(app.componentKey) {
                     val touchSlop = viewConfiguration.touchSlop
+                    val longPressTimeoutMs = maxOf(
+                        viewConfiguration.longPressTimeoutMillis,
+                        LONG_PRESS_MENU_TIMEOUT_MS,
+                    )
+                    val dragStartThresholdPx = minOf(
+                        touchSlop,
+                        CONTEXT_MENU_TO_DRAG_THRESHOLD_DP.toPx(),
+                    ).coerceAtLeast(6.dp.toPx())
+
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val downPosition = down.position
+                        val downRootPosition = itemCoordsHolder.coords?.relativeOffsetTo(
+                            currentRootCoordinates?.invoke(),
+                            downPosition,
+                        )
                         val press = PressInteraction.Press(downPosition)
                         homeInteractionSource.tryEmit(press)
 
                         var liftedWithinTimeout = false
                         var movedOrCancelledEarly = false
+                        var lastLocalPosition = downPosition
 
-                        val earlyOutcome = withTimeoutOrNull(HOME_LONG_PRESS_MENU_TIMEOUT_MS) {
+                        val earlyOutcome = withTimeoutOrNull(longPressTimeoutMs) {
                             while (true) {
                                 val event = awaitPointerEvent(PointerEventPass.Main)
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                     ?: event.changes.firstOrNull()
-                                if (change == null || change.isConsumed) {
+                                if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
                                     movedOrCancelledEarly = true
                                     return@withTimeoutOrNull true
                                 }
@@ -1388,7 +1405,18 @@ fun AppGridItem(
                                     liftedWithinTimeout = true
                                     return@withTimeoutOrNull true
                                 }
-                                if ((change.position - downPosition).getDistance() > touchSlop) {
+                                lastLocalPosition = change.position
+                                val localDistance = (change.position - downPosition).getDistance()
+                                val currentRootPos = itemCoordsHolder.coords?.relativeOffsetTo(
+                                    currentRootCoordinates?.invoke(),
+                                    change.position,
+                                )
+                                val rootDistance = if (downRootPosition != null && currentRootPos != null) {
+                                    (currentRootPos - downRootPosition).getDistance()
+                                } else {
+                                    0f
+                                }
+                                if (localDistance > touchSlop || rootDistance > touchSlop) {
                                     movedOrCancelledEarly = true
                                     return@withTimeoutOrNull true
                                 }
@@ -1408,27 +1436,55 @@ fun AppGridItem(
                             return@awaitEachGesture
                         }
 
+                        // Guard against an underlying scroll/fling coasting the item past touchSlop
+                        // while the finger rested on screen before the long-press timeout fired.
+                        val settledRootPos = itemCoordsHolder.coords?.relativeOffsetTo(
+                            currentRootCoordinates?.invoke(),
+                            lastLocalPosition,
+                        )
+                        if (downRootPosition != null &&
+                            settledRootPos != null &&
+                            (settledRootPos - downRootPosition).getDistance() > touchSlop
+                        ) {
+                            homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                            return@awaitEachGesture
+                        }
+
                         homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
                         RepixelHaptics.performLongPress(view, haptic)
                         val anchorBounds = itemCoordsHolder.coords?.relativeBoundsTo(currentRootCoordinates?.invoke())
                             ?: Rect.Zero
                         currentOnShowContextMenu?.invoke(anchorBounds)
 
+                        val postMenuAnchorLocal = lastLocalPosition
+                        val postMenuAnchorRoot = settledRootPos
+
+                        // Lock this pointer on Initial pass so LazyVerticalGrid / AppDrawerOverlay /
+                        // HorizontalPager never steal movement after the context menu opens.
                         while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id }
                                 ?: event.changes.firstOrNull()
                             if (change == null || !change.pressed) {
                                 change?.consume()
                                 break
                             }
-                            if ((change.position - downPosition).getDistance() > touchSlop) {
+                            change.consume()
+
+                            val localMoved = (change.position - postMenuAnchorLocal).getDistance()
+                            val currentRootPos = itemCoordsHolder.coords?.relativeOffsetTo(
+                                currentRootCoordinates?.invoke(),
+                                change.position,
+                            )
+                            val rootMoved = if (postMenuAnchorRoot != null && currentRootPos != null) {
+                                (currentRootPos - postMenuAnchorRoot).getDistance()
+                            } else {
+                                0f
+                            }
+
+                            if (maxOf(localMoved, rootMoved) > dragStartThresholdPx) {
                                 currentOnDismissContextMenu?.invoke()
-                                change.consume()
-                                val rootOffset = itemCoordsHolder.coords?.relativeOffsetTo(
-                                    currentRootCoordinates?.invoke(),
-                                    change.position,
-                                ) ?: change.position
+                                val rootOffset = currentRootPos ?: change.position
                                 val iconTopLeft = iconCoordsHolder.coords?.relativeOffsetTo(
                                     currentRootCoordinates?.invoke(),
                                     Offset.Zero,

@@ -266,4 +266,77 @@ class HomeIconContextMenuTest {
         )
         assertEquals(118f, fullCenterX, 0.01f)
     }
+
+    @Test
+    fun drawerContextMenu_expandsShortcutsByDefaultAndHidesToggleBadge() {
+        val shortcuts = listOf(
+            AppShortcutItem(id = "selfie", label = "Take selfie"),
+            AppShortcutItem(id = "video", label = "Record video"),
+        )
+        var launchedShortcut: AppShortcutItem? = null
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                HomeIconContextMenu(
+                    menuState = HomeContextMenuState(
+                        app = sampleApp,
+                        placement = null,
+                        anchorBounds = Rect(160f, 460f, 300f, 600f),
+                    ),
+                    onAppInfo = {},
+                    onEditShape = {},
+                    onRemoveFromHome = {},
+                    onUninstall = {},
+                    onDismiss = {},
+                    shortcutsOverride = shortcuts,
+                    onLaunchShortcut = { launchedShortcut = it },
+                )
+            }
+        }
+
+        // Main card is hidden in App Drawer -> shortcuts start expanded without toggle badge
+        composeRule.onNodeWithTag("context_menu_main_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_toggle_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("context_menu_shortcut_selfie").assertIsDisplayed()
+        composeRule.onNodeWithText("Take selfie").assertIsDisplayed()
+        composeRule.onNodeWithText("Record video").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("context_menu_shortcut_selfie").performClick()
+        assertEquals("selfie", launchedShortcut?.id)
+    }
+
+    @Test
+    fun homeOnlyContextMenu_expandsShortcutsByDefaultAndHidesToggleBadge() {
+        val shortcuts = listOf(
+            AppShortcutItem(id = "compose", label = "New message"),
+        )
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                HomeIconContextMenu(
+                    menuState = HomeContextMenuState(
+                        app = sampleApp,
+                        placement = samplePlacement,
+                        anchorBounds = Rect(160f, 460f, 300f, 600f),
+                    ),
+                    showRemoveFromHome = false,
+                    onAppInfo = {},
+                    onEditShape = {},
+                    onRemoveFromHome = {},
+                    onUninstall = {},
+                    onDismiss = {},
+                    shortcutsOverride = shortcuts,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("context_menu_main_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_remove_home").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_toggle_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_shortcuts_list").assertIsDisplayed()
+        composeRule.onNodeWithText("New message").assertIsDisplayed()
+    }
 }
