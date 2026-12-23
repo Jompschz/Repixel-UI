@@ -3,7 +3,10 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -103,11 +106,32 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
+internal val DrawerEmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+
 internal val DrawerSpringSpec: SpringSpec<Float> = spring(
-    dampingRatio = 0.90f,
-    stiffness = 350f,
-    visibilityThreshold = 0.001f,
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 900f,
+    visibilityThreshold = 0.002f,
 )
+
+internal val DrawerContentSpringSpec: SpringSpec<Float> = spring(
+    dampingRatio = 0.78f,
+    stiffness = 550f,
+    visibilityThreshold = 0.0005f,
+)
+
+internal val DrawerAutoOpenTweenSpec: TweenSpec<Float> = tween(
+    durationMillis = 240,
+    easing = DrawerEmphasizedDecelerateEasing,
+)
+
+internal val DrawerAutoCloseTweenSpec: TweenSpec<Float> = tween(
+    durationMillis = 200,
+    easing = DrawerEmphasizedDecelerateEasing,
+)
+
+internal const val DRAWER_MAX_INITIAL_VELOCITY = 12f
+private val DRAWER_CONTENT_LEAD_OFFSET_DP = 20.dp
 
 // Dissolve icons with a clean 16.dp gap above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp)
 private val DRAWER_SEARCH_BAR_TOP_DP = 60.dp + 14.dp // 74.dp
@@ -176,12 +200,51 @@ fun AppDrawerOverlay(
     val isDrawerIconMorphEnabled = LocalDrawerIconMorphEnabled.current
     val debugFlags = LocalDebugFlags.current
 
-    LaunchedEffect(isDrawerOpen) {
+    val currentIsDrawerOpen by rememberUpdatedState(isDrawerOpen)
+    val contentLeadOffsetPx = with(density) { DRAWER_CONTENT_LEAD_OFFSET_DP.toPx() }
+    val contentSpringProgress = remember(drawerProgress) {
+        Animatable(if (drawerProgress.value >= 0.99f) 1f else 0f)
+    }
+
+    LaunchedEffect(isDrawerOpen, drawerProgress) {
         if (isDrawerOpen) {
             isDismissing = false
             hasFiredGestureStartHaptic = false
             hasDismissedKeyboardThisDrag = false
+            if (contentSpringProgress.value < 0.995f) {
+                val launchVel = if (drawerProgress.velocity > 0.1f) {
+                    (drawerProgress.velocity * 0.55f).coerceIn(1.8f, 4.2f)
+                } else {
+                    2.4f
+                }
+                contentSpringProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = DrawerContentSpringSpec,
+                    initialVelocity = launchVel,
+                )
+            }
         }
+    }
+
+    LaunchedEffect(drawerProgress) {
+        snapshotFlow { drawerProgress.value }
+            .collect { progress ->
+                val open = currentIsDrawerOpen
+                when {
+                    progress <= 0.005f && !open -> {
+                        if (contentSpringProgress.value != 0f) {
+                            contentSpringProgress.snapTo(0f)
+                        }
+                    }
+                    !open && !drawerProgress.isRunning -> {
+                        // Follow initial drag-up seamlessly without jumping before snap-open
+                        val follow = (progress * 0.80f).coerceIn(0f, 0.95f)
+                        if (follow > contentSpringProgress.value || progress < 0.15f) {
+                            contentSpringProgress.snapTo(follow)
+                        }
+                    }
+                }
+            }
     }
 
     LaunchedEffect(gridState) {
@@ -196,8 +259,8 @@ fun AppDrawerOverlay(
             }
     }
 
-    val dismissThresholdPx = with(density) { 60.dp.toPx() }
-    val dismissVelocityPxPerSec = with(density) { 450.dp.toPx() }
+    val dismissThresholdPx = with(density) { 44.dp.toPx() }
+    val dismissVelocityPxPerSec = with(density) { 300.dp.toPx() }
 
     fun snapProgressByDelta(deltaY: Float): Float {
         val current = drawerProgress.value
@@ -220,8 +283,8 @@ fun AppDrawerOverlay(
         isDismissing = true
         hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
-        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(-4f, 0f)
-        coroutineScope.launch {
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(-DRAWER_MAX_INITIAL_VELOCITY, 0f)
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             drawerProgress.animateTo(
                 targetValue = 0f,
                 animationSpec = DrawerSpringSpec,
@@ -235,8 +298,8 @@ fun AppDrawerOverlay(
         if (isDismissing) return
         hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
-        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(0f, 4f)
-        coroutineScope.launch {
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(0f, DRAWER_MAX_INITIAL_VELOCITY)
+        coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             drawerProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = DrawerSpringSpec,
@@ -587,6 +650,9 @@ fun AppDrawerOverlay(
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .graphicsLayer {
+                                        translationY = (1f - contentSpringProgress.value) * contentLeadOffsetPx
+                                    }
                                     .drawerScrollAlphaMask(
                                         topFadeStrengthProvider = topFadeStrengthProvider,
                                         bottomFadeStartDp = DRAWER_BOTTOM_FADE_START_DP,

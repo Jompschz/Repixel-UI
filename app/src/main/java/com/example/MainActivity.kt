@@ -193,6 +193,9 @@ import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.components.resolveReiIconShape
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.CaptureWallpaperScreen
+import com.example.ui.screens.DRAWER_MAX_INITIAL_VELOCITY
+import com.example.ui.screens.DrawerAutoCloseTweenSpec
+import com.example.ui.screens.DrawerAutoOpenTweenSpec
 import com.example.ui.screens.DrawerSpringSpec
 import com.example.ui.screens.HomeOnlyScreen
 import com.example.ui.screens.HomeWithDrawerScreen
@@ -752,7 +755,11 @@ fun RepixelLauncherRoot(
             if (drawerProgress.targetValue != target || (!drawerProgress.isRunning && drawerProgress.value != target)) {
                 drawerProgress.animateTo(
                     targetValue = target,
-                    animationSpec = DrawerSpringSpec,
+                    animationSpec = if (uiState.isDrawerOpen) {
+                        DrawerAutoOpenTweenSpec
+                    } else {
+                        DrawerAutoCloseTweenSpec
+                    },
                 )
             }
         }
@@ -775,7 +782,11 @@ fun RepixelLauncherRoot(
                         !uiState.isSettingsOpen &&
                         uiState.launcherMode == LauncherMode.APP_DRAWER
                     ) {
-                        HapticsHelper.playGestureEnd(view, haptic)
+                        HapticsHelper.playGestureEnd(
+                            view = view,
+                            haptic = haptic,
+                            isOpening = settled == 1,
+                        )
                     }
                     lastSettledDrawerState = settled
                 }
@@ -794,9 +805,9 @@ fun RepixelLauncherRoot(
 
     val homeDropPaddingPx = with(density) { 16.dp.toPx() }
     val removeDropPaddingPx = with(density) { 12.dp.toPx() }
-    val drawerOpenThresholdPx = with(density) { 60.dp.toPx() }
-    val drawerFlingVelocityThresholdPx = with(density) { -350.dp.toPx() }
-    val drawerCancelVelocityThresholdPx = with(density) { 350.dp.toPx() }
+    val drawerOpenThresholdPx = with(density) { 42.dp.toPx() }
+    val drawerFlingVelocityThresholdPx = with(density) { -220.dp.toPx() }
+    val drawerCancelVelocityThresholdPx = with(density) { 280.dp.toPx() }
 
     fun computeDropTarget(position: Offset, activeDrag: DragState): DropTarget {
         if (!activeDrag.isDragging) return DropTarget.None
@@ -1472,36 +1483,39 @@ fun RepixelLauncherRoot(
                                     else -> draggedUpPx >= drawerOpenThresholdPx
                                 }
                                 val velocityProgressPerSec =
-                                    (-velocityY / rootHeightPx.coerceAtLeast(1f)).coerceIn(-4f, 4f)
+                                    (-velocityY / rootHeightPx.coerceAtLeast(1f)).coerceIn(
+                                        -DRAWER_MAX_INITIAL_VELOCITY,
+                                        DRAWER_MAX_INITIAL_VELOCITY,
+                                    )
                                 if (shouldOpen) {
                                     shouldFocusDrawerSearch = false
-                                    onOpenDrawer()
-                                    scope.launch {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.animateTo(
                                             targetValue = 1f,
                                             animationSpec = DrawerSpringSpec,
                                             initialVelocity = velocityProgressPerSec.coerceAtLeast(0f),
                                         )
                                     }
+                                    onOpenDrawer()
                                 } else {
                                     shouldFocusDrawerSearch = false
-                                    onCloseDrawer()
-                                    scope.launch {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.animateTo(
                                             targetValue = 0f,
                                             animationSpec = DrawerSpringSpec,
                                             initialVelocity = velocityProgressPerSec.coerceAtMost(0f),
                                         )
                                     }
+                                    onCloseDrawer()
                                 }
                             },
                             onInteractiveDrawerCancel = {
                                 isDrawerInteractivelyDragging = false
                                 if (!uiState.isDrawerOpen) {
-                                    scope.launch {
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.animateTo(
                                             targetValue = 0f,
-                                            animationSpec = DrawerSpringSpec,
+                                            animationSpec = DrawerAutoCloseTweenSpec,
                                         )
                                     }
                                 }

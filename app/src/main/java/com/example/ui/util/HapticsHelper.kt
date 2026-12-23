@@ -99,28 +99,41 @@ object HapticsHelper {
         performViewFallback(view, haptic, constant, HapticFeedbackType.TextHandleMove)
     }
 
-    /** Firm click fired once when the App Drawer settles completely open (1f) or closed (0f). */
+    /**
+     * Subtle Pixel-style tick fired once when the App Drawer settles completely open ([isOpening] = true)
+     * or completely closed ([isOpening] = false).
+     */
     fun playGestureEnd(
         view: View,
         haptic: HapticFeedback,
+        isOpening: Boolean = true,
         enabled: Boolean = isEnabled,
     ) {
         if (!enabled) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            tryPlayComposition(
-                context = view.context,
-                primitiveId = VibrationEffect.Composition.PRIMITIVE_CLICK,
-                scale = 0.72f,
+        if (isOpening) {
+            if (tryPlayLowTickOrTick(view.context, lowScale = 0.40f, tickScale = 0.30f)) return
+            performViewFallback(
+                view = view,
+                haptic = haptic,
+                constant = HapticFeedbackConstants.CLOCK_TICK,
+                composeFallback = HapticFeedbackType.TextHandleMove,
             )
-        ) {
-            return
-        }
-        val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            HapticFeedbackConstants.GESTURE_END
         } else {
-            HapticFeedbackConstants.CONTEXT_CLICK
+            if (tryPlayLowTickOrTick(view.context, lowScale = 0.25f, tickScale = 0.18f)) return
+            val constant = when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+                    HapticFeedbackConstants.SEGMENT_FREQUENT_TICK
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 ->
+                    HapticFeedbackConstants.TEXT_HANDLE_MOVE
+                else -> HapticFeedbackConstants.CLOCK_TICK
+            }
+            performViewFallback(
+                view = view,
+                haptic = haptic,
+                constant = constant,
+                composeFallback = HapticFeedbackType.TextHandleMove,
+            )
         }
-        performViewFallback(view, haptic, constant, HapticFeedbackType.LongPress)
     }
 
     /** Crisp subtle tick for UI controls such as the icon size slider and quick actions. */

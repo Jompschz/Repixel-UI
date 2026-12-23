@@ -2189,8 +2189,8 @@ fun UnifiedSearchBar(
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
                                 color = drawerSearchContentColor,
-                                fontSize = 14.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 textAlign = TextAlign.Start,
                             ),
@@ -2222,8 +2222,8 @@ fun UnifiedSearchBar(
                         Text(
                             text = stringResource(R.string.search_bar_short_placeholder),
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontSize = 14.sp,
-                                lineHeight = 18.sp,
+                                fontSize = 16.sp,
+                                lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
                             color = hintColor,
