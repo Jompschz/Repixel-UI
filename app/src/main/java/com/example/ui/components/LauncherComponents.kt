@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -109,6 +110,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -147,6 +149,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -738,6 +741,34 @@ private fun FrostedWallpaperGlassBackdrop(
     }
 }
 
+private data class IconBevelBrushCacheKey(
+    val widthBits: Int,
+    val heightBits: Int,
+    val density: Float,
+    val isDarkTheme: Boolean,
+    val strength: IconBevelStrength,
+    val softGlowEnabled: Boolean,
+)
+
+private data class IconBevelOutlineCacheKey(
+    val widthBits: Int,
+    val heightBits: Int,
+    val layoutDirection: LayoutDirection,
+    val density: Float,
+    val shape: Shape,
+)
+
+private class CachedIconBevelBrushes(
+    val bevelBrush: Brush,
+    val bevelStroke: Stroke,
+    val softSheenBrush: Brush?,
+    val softBloomBrush: Brush?,
+    val softBloomStroke: Stroke?,
+)
+
+private val IconBevelBrushCache = LruCache<IconBevelBrushCacheKey, CachedIconBevelBrushes>(32)
+private val IconBevelOutlineCache = LruCache<IconBevelOutlineCacheKey, Outline>(64)
+
 internal fun Modifier.iconBevelOverlay(
     enabled: Boolean,
     shape: Shape,
@@ -747,99 +778,139 @@ internal fun Modifier.iconBevelOverlay(
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
-        val outline = shape.createOutline(
+        val widthBits = size.width.toBits()
+        val heightBits = size.height.toBits()
+        val outlineKey = IconBevelOutlineCacheKey(
+            widthBits = widthBits,
+            heightBits = heightBits,
+            layoutDirection = layoutDirection,
+            density = density,
+            shape = shape,
+        )
+        val outline = IconBevelOutlineCache.get(outlineKey) ?: shape.createOutline(
             size = size,
             layoutDirection = layoutDirection,
             density = this,
+        ).also { IconBevelOutlineCache.put(outlineKey, it) }
+
+        val brushKey = IconBevelBrushCacheKey(
+            widthBits = widthBits,
+            heightBits = heightBits,
+            density = density,
+            isDarkTheme = isDarkTheme,
+            strength = strength,
+            softGlowEnabled = softGlowEnabled,
         )
-        val center = Offset(size.width / 2f, size.height / 2f)
-
-        val (topHighlightAlpha, bottomShadowAlpha) = if (isDarkTheme) {
-            0.36f to 0.40f
-        } else {
-            0.42f to 0.32f
-        }
-
-        val topPoint = Offset(center.x, 0f)
-        val bottomPoint = Offset(center.x, size.height)
-
-        val bevelBrush = Brush.linearGradient(
-            colorStops = arrayOf(
-                0.00f to Color.White.copy(alpha = topHighlightAlpha),
-                0.24f to Color.White.copy(alpha = topHighlightAlpha * 0.72f),
-                0.47f to Color.Transparent,
-                0.53f to Color.Transparent,
-                0.76f to Color.Black.copy(alpha = bottomShadowAlpha * 0.72f),
-                1.00f to Color.Black.copy(alpha = bottomShadowAlpha),
-            ),
-            start = topPoint,
-            end = bottomPoint,
-        )
-
-        // Outer half of the stroke is clipped by the parent .clip(shape), leaving an exact
-        // inner bevel stroke of width `strokeWidth` conforming to any polygon outline.
-        val strokeWidth = strength.strokeWidthDp.dp.toPx().coerceAtLeast(1.25f)
-        val bevelStroke = Stroke(
-            width = strokeWidth * 2f,
-            join = StrokeJoin.Round,
-            cap = StrokeCap.Round,
-        )
-
-        if (!softGlowEnabled) {
-            onDrawWithContent {
-                drawContent()
-                drawOutline(
-                    outline = outline,
-                    brush = bevelBrush,
-                    style = bevelStroke,
-                )
+        val cachedBrushes = IconBevelBrushCache.get(brushKey) ?: run {
+            val centerX = size.width / 2f
+            val (topHighlightAlpha, bottomShadowAlpha) = if (isDarkTheme) {
+                0.36f to 0.40f
+            } else {
+                0.42f to 0.32f
             }
-        } else {
-            val sheenTopAlpha = if (isDarkTheme) 0.14f else 0.18f
-            val sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.08f
-            val softBloomAlpha = if (isDarkTheme) 0.18f else 0.22f
+            val topPoint = Offset(centerX, 0f)
+            val bottomPoint = Offset(centerX, size.height)
 
-            val softSheenBrush = Brush.linearGradient(
+            val bevelBrush = Brush.linearGradient(
                 colorStops = arrayOf(
-                    0.00f to Color.White.copy(alpha = sheenTopAlpha),
-                    0.18f to Color.White.copy(alpha = sheenTopAlpha * 0.44f),
-                    0.48f to Color.Transparent,
-                    0.72f to Color.Transparent,
-                    1.00f to Color.Black.copy(alpha = sheenBottomAlpha),
+                    0.00f to Color.White.copy(alpha = topHighlightAlpha),
+                    0.24f to Color.White.copy(alpha = topHighlightAlpha * 0.72f),
+                    0.47f to Color.Transparent,
+                    0.53f to Color.Transparent,
+                    0.76f to Color.Black.copy(alpha = bottomShadowAlpha * 0.72f),
+                    1.00f to Color.Black.copy(alpha = bottomShadowAlpha),
                 ),
                 start = topPoint,
                 end = bottomPoint,
             )
-            val softBloomBrush = Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.00f to Color.White.copy(alpha = softBloomAlpha),
-                    0.34f to Color.Transparent,
-                ),
-                start = topPoint,
-                end = bottomPoint,
-            )
-            val softBloomWidth = (strokeWidth * 2.2f).coerceAtLeast(2.6.dp.toPx())
-            val softBloomStroke = Stroke(
-                width = softBloomWidth * 2f,
+
+            // Outer half of the stroke is clipped by the parent .clip(shape), leaving an exact
+            // inner bevel stroke of width `strokeWidth` conforming to any polygon outline.
+            val strokeWidth = strength.strokeWidthDp.dp.toPx().coerceAtLeast(1.25f)
+            val bevelStroke = Stroke(
+                width = strokeWidth * 2f,
                 join = StrokeJoin.Round,
                 cap = StrokeCap.Round,
             )
 
+            val created = if (!softGlowEnabled) {
+                CachedIconBevelBrushes(
+                    bevelBrush = bevelBrush,
+                    bevelStroke = bevelStroke,
+                    softSheenBrush = null,
+                    softBloomBrush = null,
+                    softBloomStroke = null,
+                )
+            } else {
+                val sheenTopAlpha = if (isDarkTheme) 0.14f else 0.18f
+                val sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.08f
+                val softBloomAlpha = if (isDarkTheme) 0.18f else 0.22f
+
+                val softSheenBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.White.copy(alpha = sheenTopAlpha),
+                        0.18f to Color.White.copy(alpha = sheenTopAlpha * 0.44f),
+                        0.48f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1.00f to Color.Black.copy(alpha = sheenBottomAlpha),
+                    ),
+                    start = topPoint,
+                    end = bottomPoint,
+                )
+                val softBloomBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.White.copy(alpha = softBloomAlpha),
+                        0.34f to Color.Transparent,
+                    ),
+                    start = topPoint,
+                    end = bottomPoint,
+                )
+                val softBloomWidth = (strokeWidth * 2.2f).coerceAtLeast(2.6.dp.toPx())
+                val softBloomStroke = Stroke(
+                    width = softBloomWidth * 2f,
+                    join = StrokeJoin.Round,
+                    cap = StrokeCap.Round,
+                )
+                CachedIconBevelBrushes(
+                    bevelBrush = bevelBrush,
+                    bevelStroke = bevelStroke,
+                    softSheenBrush = softSheenBrush,
+                    softBloomBrush = softBloomBrush,
+                    softBloomStroke = softBloomStroke,
+                )
+            }
+            IconBevelBrushCache.put(brushKey, created)
+            created
+        }
+
+        val softSheen = cachedBrushes.softSheenBrush
+        val softBloom = cachedBrushes.softBloomBrush
+        val softBloomStroke = cachedBrushes.softBloomStroke
+        if (softSheen == null || softBloom == null || softBloomStroke == null) {
             onDrawWithContent {
                 drawContent()
                 drawOutline(
                     outline = outline,
-                    brush = softSheenBrush,
+                    brush = cachedBrushes.bevelBrush,
+                    style = cachedBrushes.bevelStroke,
+                )
+            }
+        } else {
+            onDrawWithContent {
+                drawContent()
+                drawOutline(
+                    outline = outline,
+                    brush = softSheen,
                 )
                 drawOutline(
                     outline = outline,
-                    brush = softBloomBrush,
+                    brush = softBloom,
                     style = softBloomStroke,
                 )
                 drawOutline(
                     outline = outline,
-                    brush = bevelBrush,
-                    style = bevelStroke,
+                    brush = cachedBrushes.bevelBrush,
+                    style = cachedBrushes.bevelStroke,
                 )
             }
         }
@@ -1029,32 +1100,43 @@ fun AppIconGraphic(
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val reiBaseShape = LocalReiBaseShape.current
     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
-    val activeOverride = if (isReiEnabled) {
-        reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
-    } else {
-        customShapes[app.componentKey] ?: customShapes[app.packageName]
+    val manualOverride = customShapes[app.componentKey] ?: customShapes[app.packageName]
+    val reiOverride = reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
+    val activeOverride = if (isReiEnabled) reiOverride else manualOverride
+    val effectiveIconShape = remember(
+        app.componentKey,
+        app.packageName,
+        globalShape,
+        manualOverride,
+        isReiEnabled,
+        reiSeed,
+        reiOverride,
+        reiBaseShapeProbability,
+        reiBaseShape,
+        reiEnabledAccentShapes,
+    ) {
+        resolveEffectiveIconShape(
+            componentKey = app.componentKey,
+            packageName = app.packageName,
+            globalIconShape = globalShape,
+            customIconShapes = customShapes,
+            isReiEnabled = isReiEnabled,
+            reiSeed = reiSeed,
+            reiCustomShapes = reiCustomShapes,
+            reiBaseShapeProbability = reiBaseShapeProbability,
+            reiBaseShape = reiBaseShape,
+            reiEnabledAccentShapes = reiEnabledAccentShapes,
+        )
     }
-    val effectiveIconShape = resolveEffectiveIconShape(
-        componentKey = app.componentKey,
-        packageName = app.packageName,
-        globalIconShape = globalShape,
-        customIconShapes = customShapes,
-        isReiEnabled = isReiEnabled,
-        reiSeed = reiSeed,
-        reiCustomShapes = reiCustomShapes,
-        reiBaseShapeProbability = reiBaseShapeProbability,
-        reiBaseShape = reiBaseShape,
-        reiEnabledAccentShapes = reiEnabledAccentShapes,
-    )
     val startShape = if (isReiEnabled) reiBaseShape else globalShape
     val endShape = effectiveIconShape
-    val liveMorph = if (morphFromCircleProgress != null &&
-        shapeOverride == null &&
-        startShape != endShape
-    ) {
-        getCachedIconMorph(startShape = startShape, endShape = endShape)
-    } else {
-        null
+    val isMorphRequested = morphFromCircleProgress != null
+    val liveMorph = remember(isMorphRequested, shapeOverride, startShape, endShape) {
+        if (isMorphRequested && shapeOverride == null && startShape != endShape) {
+            getCachedIconMorph(startShape = startShape, endShape = endShape)
+        } else {
+            null
+        }
     }
     val resolvedShape: Shape = shapeOverride ?: endShape.toComposeShape()
     val useUnclippedOrThemedLayer = themedIconsEnabled ||

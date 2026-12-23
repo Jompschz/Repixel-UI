@@ -57,13 +57,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -81,7 +78,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -99,6 +95,7 @@ import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.LocalUseBlurredSurfaces
 import com.example.ui.components.computeDrawerIconMorphProgress
+import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
@@ -132,6 +129,7 @@ internal val DrawerAutoCloseTweenSpec: TweenSpec<Float> = tween(
 
 internal const val DRAWER_MAX_INITIAL_VELOCITY = 12f
 private val DRAWER_CONTENT_LEAD_OFFSET_DP = 20.dp
+private val DRAWER_TOP_FADE_HEIGHT_DP = 32.dp
 
 // Dissolve icons with a clean 16.dp gap above UnifiedSearchBar (60.dp + 14.dp bottom margin = 74.dp)
 private val DRAWER_SEARCH_BAR_TOP_DP = 60.dp + 14.dp // 74.dp
@@ -603,8 +601,27 @@ fun AppDrawerOverlay(
                                 animationSpec = tween(durationMillis = 160),
                                 label = "drawer_top_alpha_mask",
                             )
-                            val topFadeStrengthProvider = remember(topFadeStrengthState) {
-                                { topFadeStrengthState.value }
+                            val drawerSolidFadeColor = resolveDrawerContainerColor(isDarkTheme = isDarkTheme)
+                            val topFadeBrush = remember(drawerSolidFadeColor) {
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        drawerSolidFadeColor,
+                                        Color.Transparent,
+                                    ),
+                                )
+                            }
+                            val bottomFadeStopFraction = remember {
+                                (DRAWER_BOTTOM_FADE_TRANSITION_DP / DRAWER_BOTTOM_FADE_START_DP)
+                                    .coerceIn(0.05f, 0.95f)
+                            }
+                            val bottomFadeBrush = remember(drawerSolidFadeColor, bottomFadeStopFraction) {
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to Color.Transparent,
+                                        bottomFadeStopFraction to drawerSolidFadeColor,
+                                        1.00f to drawerSolidFadeColor,
+                                    ),
+                                )
                             }
                             val isDrawerMorphActive by remember(drawerProgress) {
                                 derivedStateOf { drawerProgress.value < 0.999f }
@@ -653,11 +670,6 @@ fun AppDrawerOverlay(
                                     .graphicsLayer {
                                         translationY = (1f - contentSpringProgress.value) * contentLeadOffsetPx
                                     }
-                                    .drawerScrollAlphaMask(
-                                        topFadeStrengthProvider = topFadeStrengthProvider,
-                                        bottomFadeStartDp = DRAWER_BOTTOM_FADE_START_DP,
-                                        bottomFadeEndDp = DRAWER_BOTTOM_FADE_END_DP,
-                                    )
                                     .testTag("drawer_apps_grid"),
                             ) {
                                 items(
@@ -711,6 +723,29 @@ fun AppDrawerOverlay(
                                     )
                                 }
                             }
+
+                            // Non-interactive top gradient fade (alpha driven purely in graphicsLayer)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(DRAWER_TOP_FADE_HEIGHT_DP)
+                                    .graphicsLayer {
+                                        alpha = topFadeStrengthState.value.coerceIn(0f, 1f)
+                                    }
+                                    .background(brush = topFadeBrush)
+                                    .testTag("drawer_top_fade_overlay"),
+                            )
+
+                            // Non-interactive bottom gradient fade matching the drawer surface color above the search bar
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .height(DRAWER_BOTTOM_FADE_START_DP)
+                                    .background(brush = bottomFadeBrush)
+                                    .testTag("drawer_bottom_fade_overlay"),
+                            )
                         }
                     }
                 }
@@ -738,77 +773,3 @@ fun AppDrawerOverlay(
         }
     }
 }
-
-/**
- * True alpha-mask fading edges for the App Drawer icon grid.
- * Isolated via [CompositingStrategy.Offscreen] so [BlendMode.DstIn] masks only the grid icons and
- * labels, letting them dissolve smoothly into the pre-blurred wallpaper backdrop behind the drawer
- * without any solid-color gradient bands or clipping of the wallpaper layer.
- */
-private fun Modifier.drawerScrollAlphaMask(
-    topFadeStrengthProvider: () -> Float,
-    bottomFadeStartDp: Dp,
-    bottomFadeEndDp: Dp,
-): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithCache {
-        val height = size.height
-        if (height <= 0f) {
-            return@drawWithCache onDrawWithContent { drawContent() }
-        }
-
-        val topFadeEndFraction = 0.05f
-        val bottomFadeStartPx = bottomFadeStartDp.toPx()
-        val bottomFadeEndPx = bottomFadeEndDp.toPx()
-        val bottomStartFraction = ((height - bottomFadeStartPx) / height)
-            .coerceIn(0.70f, 0.90f)
-        val bottomEndFraction = ((height - bottomFadeEndPx) / height)
-            .coerceIn((bottomStartFraction + 0.03f).coerceAtMost(0.98f), 1.0f)
-
-        val bottomOnlyBrush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.Black,
-                topFadeEndFraction to Color.Black,
-                bottomStartFraction to Color.Black,
-                bottomEndFraction to Color.Transparent,
-                1.00f to Color.Transparent,
-            ),
-            startY = 0f,
-            endY = height,
-        )
-        val fullTopAndBottomBrush = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.Transparent,
-                topFadeEndFraction to Color.Black,
-                bottomStartFraction to Color.Black,
-                bottomEndFraction to Color.Transparent,
-                1.00f to Color.Transparent,
-            ),
-            startY = 0f,
-            endY = height,
-        )
-
-        onDrawWithContent {
-            drawContent()
-            val topFade = topFadeStrengthProvider().coerceIn(0f, 1f)
-            val maskBrush = when {
-                topFade <= 0.001f -> bottomOnlyBrush
-                topFade >= 0.999f -> fullTopAndBottomBrush
-                else -> Brush.verticalGradient(
-                    colorStops = arrayOf(
-                        0.00f to Color.Black.copy(alpha = 1f - topFade),
-                        topFadeEndFraction to Color.Black,
-                        bottomStartFraction to Color.Black,
-                        bottomEndFraction to Color.Transparent,
-                        1.00f to Color.Transparent,
-                    ),
-                    startY = 0f,
-                    endY = height,
-                )
-            }
-            drawRect(
-                brush = maskBrush,
-                blendMode = BlendMode.DstIn,
-            )
-        }
-    }
