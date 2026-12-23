@@ -79,10 +79,13 @@ import androidx.compose.ui.util.lerp as lerpFloat
 import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.TransformResult
 import androidx.graphics.shapes.circle
 import androidx.graphics.shapes.rectangle
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.R
 import com.example.model.AppInfo
 import com.example.model.IconShape
@@ -96,11 +99,94 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
+const val DEFAULT_REI_SEED = 0x5245504958454C4CL
+const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 50
+
 val LocalGlobalIconShape = compositionLocalOf { IconShape.CIRCLE }
 
 val LocalCustomIconShapes = compositionLocalOf<Map<String, IconShape>> { emptyMap() }
 
+val LocalReiCustomIconShapes = compositionLocalOf<Map<String, IconShape>> { emptyMap() }
+
+val LocalReiEnabled = compositionLocalOf { false }
+
+val LocalReiSeed = compositionLocalOf { DEFAULT_REI_SEED }
+
+val LocalReiBaseShapeProbability = compositionLocalOf { DEFAULT_REI_BASE_SHAPE_PROBABILITY }
+
+val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
+
 val LocalThemedIconsEnabled = compositionLocalOf { false }
+
+/**
+ * Deterministically maps an app [packageName] and [reiSeed] to either [baseShape]
+ * (when the deterministic `0..99` bucket is `< baseShapeProbability`) or uniformly across
+ * the remaining Material 3 Expressive [IconShape] entries.
+ */
+fun resolveReiIconShape(
+    packageName: String,
+    reiSeed: Long,
+    baseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
+    baseShape: IconShape = IconShape.CIRCLE,
+): IconShape {
+    val shapes = IconShape.entries
+    if (shapes.isEmpty()) return baseShape
+    val clampedProbability = baseShapeProbability.coerceIn(0, 100)
+
+    var z = (packageName.hashCode().toLong() shl 32) xor
+        (packageName.length.toLong() shl 16) xor
+        reiSeed
+    z = (z xor (z ushr 30)) * -4658895280553007687L
+    z = (z xor (z ushr 27)) * -7723592293110705685L
+    z = z xor (z ushr 31)
+
+    val bucket = z.mod(100)
+    if (bucket < clampedProbability) {
+        return baseShape
+    }
+
+    val expressiveShapes = shapes.filter { it != baseShape }
+    if (expressiveShapes.isEmpty()) return baseShape
+    val index = (z ushr 16).mod(expressiveShapes.size)
+    return expressiveShapes[index]
+}
+
+/**
+ * Resolves the active resting [IconShape] for an app using strictly isolated exception maps per mode:
+ * - When [isReiEnabled] is true: checks [reiCustomShapes] first, otherwise computes deterministic REI shape.
+ * - When [isReiEnabled] is false: checks [customIconShapes] first, otherwise falls back to [globalIconShape].
+ */
+fun resolveEffectiveIconShape(
+    componentKey: String,
+    packageName: String,
+    globalIconShape: IconShape,
+    customIconShapes: Map<String, IconShape>,
+    isReiEnabled: Boolean,
+    reiSeed: Long,
+    reiCustomShapes: Map<String, IconShape> = emptyMap(),
+    reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
+): IconShape {
+    if (isReiEnabled) {
+        (reiCustomShapes[componentKey] ?: reiCustomShapes[packageName])?.let { return it }
+        return resolveReiIconShape(
+            packageName = packageName,
+            reiSeed = reiSeed,
+            baseShapeProbability = reiBaseShapeProbability,
+            baseShape = globalIconShape,
+        )
+    }
+    (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }
+    return globalIconShape
+}
+
+/**
+ * Maps continuous drawer expansion progress (`0f` = closed .. `1f` = fully open, clamped to
+ * prevent spring overshoot from distorting shapes) into the visible `[0f, 1f]` icon morph range.
+ */
+internal fun computeDrawerIconMorphProgress(drawerProgress: Float): Float {
+    val clamped = drawerProgress.coerceIn(0f, 1f)
+    return ((clamped - 0.25f) / 0.75f).coerceIn(0f, 1f)
+}
 
 /**
  * Gentle Pixel-style desaturation filter used as a fallback when Material You themed icons are
@@ -134,9 +220,9 @@ private val CachedIconPolygons: Map<IconShape, RoundedPolygon> = mapOf(
     IconShape.CIRCLE to buildNormalizedCirclePolygon(),
     IconShape.SQUIRCLE to buildNormalizedSquirclePolygon(),
     IconShape.COOKIE_6_SIDED to buildNormalizedCookie6Polygon(),
-    IconShape.COOKIE_4_SIDED to buildNormalizedCookie4Polygon(),
+    IconShape.COOKIE_12_SIDED to buildNormalizedCookie12Polygon(),
     IconShape.ROUNDED_HEXAGON to buildNormalizedRoundedHexagonPolygon(),
-    IconShape.TEARDROP to buildNormalizedTeardropPolygon(),
+    IconShape.SLANTED_PILL to buildNormalizedSlantedPillPolygon(),
 )
 
 private val CachedIconComposeShapes: Map<IconShape, Shape> =
@@ -162,17 +248,17 @@ fun IconShape.labelResId(): Int = when (this) {
     IconShape.CIRCLE -> R.string.icon_shape_circle
     IconShape.SQUIRCLE -> R.string.icon_shape_squircle
     IconShape.COOKIE_6_SIDED -> R.string.icon_shape_cookie_6_sided
-    IconShape.COOKIE_4_SIDED -> R.string.icon_shape_cookie_4_sided
+    IconShape.COOKIE_12_SIDED -> R.string.icon_shape_cookie_12_sided
     IconShape.ROUNDED_HEXAGON -> R.string.icon_shape_rounded_hexagon
-    IconShape.TEARDROP -> R.string.icon_shape_teardrop
+    IconShape.SLANTED_PILL -> R.string.icon_shape_slanted_pill
 }
 
-private fun IconShape.morphRotationImpulseDegrees(): Float = when (this) {
+internal fun IconShape.morphRotationImpulseDegrees(): Float = when (this) {
     IconShape.COOKIE_6_SIDED -> -60f
-    IconShape.COOKIE_4_SIDED -> -45f
+    IconShape.COOKIE_12_SIDED -> -30f
     IconShape.ROUNDED_HEXAGON -> -30f
     IconShape.SQUIRCLE -> -30f
-    IconShape.TEARDROP -> -36f
+    IconShape.SLANTED_PILL -> -45f
     IconShape.CIRCLE -> 36f
 }
 
@@ -198,13 +284,13 @@ private fun buildNormalizedCookie6Polygon(): RoundedPolygon {
     ).normalized()
 }
 
-private fun buildNormalizedCookie4Polygon(): RoundedPolygon {
+private fun buildNormalizedCookie12Polygon(): RoundedPolygon {
     return RoundedPolygon.star(
-        numVerticesPerRadius = 4,
+        numVerticesPerRadius = 12,
         radius = 1f,
-        innerRadius = 0.80f,
-        rounding = CornerRounding(radius = 0.36f, smoothing = 0.55f),
-        innerRounding = CornerRounding(radius = 0.28f, smoothing = 0.45f),
+        innerRadius = 0.84f,
+        rounding = CornerRounding(radius = 0.12f, smoothing = 0.25f),
+        innerRounding = CornerRounding(radius = 0.10f, smoothing = 0.25f),
     ).normalized()
 }
 
@@ -218,21 +304,46 @@ private fun buildNormalizedRoundedHexagonPolygon(): RoundedPolygon {
     ).normalized()
 }
 
-private fun buildNormalizedTeardropPolygon(): RoundedPolygon {
-    val roundCorner = CornerRounding(radius = 0.98f, smoothing = 0.0f)
-    val tipCorner = CornerRounding(radius = 0.14f, smoothing = 0.20f)
-    val vertices = floatArrayOf(
-        1f, -1f,
-        1f, 1f,
-        -1f, 1f,
-        -1f, -1f,
+private fun buildNormalizedSlantedPillPolygon(): RoundedPolygon {
+    return RoundedPolygon.rectangle(
+        width = 2f,
+        height = 1.76f,
+        rounding = CornerRounding(radius = 0.86f, smoothing = 0.0f),
+    ).rotatedAndScaledNormalized(
+        degrees = -45f,
+        insetScale = 1.10f,
     )
-    return RoundedPolygon(
-        vertices = vertices,
-        perVertexRounding = listOf(roundCorner, tipCorner, roundCorner, roundCorner),
-        centerX = 0f,
-        centerY = 0f,
-    ).normalized()
+}
+
+private fun RoundedPolygon.rotatedAndScaledNormalized(
+    degrees: Float,
+    insetScale: Float,
+): RoundedPolygon {
+    val normalizedBeforeRotate = normalized()
+    val radians = Math.toRadians(degrees.toDouble())
+    val cosAngle = cos(radians).toFloat()
+    val sinAngle = sin(radians).toFloat()
+    val rotated = normalizedBeforeRotate.transformed { x, y ->
+        val dx = x - 0.5f
+        val dy = y - 0.5f
+        TransformResult(
+            0.5f + dx * cosAngle - dy * sinAngle,
+            0.5f + dx * sinAngle + dy * cosAngle,
+        )
+    }
+    val exactBounds = FloatArray(4)
+    rotated.calculateBounds(exactBounds, approximate = false)
+    val exactWidth = (exactBounds[2] - exactBounds[0]).coerceAtLeast(0.001f)
+    val exactHeight = (exactBounds[3] - exactBounds[1]).coerceAtLeast(0.001f)
+    val exactCenterX = (exactBounds[0] + exactBounds[2]) / 2f
+    val exactCenterY = (exactBounds[1] + exactBounds[3]) / 2f
+    val scale = insetScale / maxOf(exactWidth, exactHeight)
+    return rotated.transformed { x, y ->
+        TransformResult(
+            0.5f + (x - exactCenterX) * scale,
+            0.5f + (y - exactCenterY) * scale,
+        )
+    }
 }
 
 /**
@@ -348,17 +459,19 @@ internal fun UnclippedIconLayerStack(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                        }
                         .background(monetBackground),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        bitmap = layers.monochrome,
-                        contentDescription = stringResource(R.string.cd_app_icon, app.label),
-                        contentScale = ContentScale.Crop,
-                        colorFilter = ColorFilter.tint(monetForeground, BlendMode.SrcIn),
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                )
+                Image(
+                    bitmap = layers.monochrome,
+                    contentDescription = stringResource(R.string.cd_app_icon, app.label),
+                    contentScale = ContentScale.Crop,
+                    colorFilter = ColorFilter.tint(monetForeground, BlendMode.SrcIn),
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             is UnclippedIconLayers.Adaptive -> {
@@ -371,8 +484,8 @@ internal fun UnclippedIconLayerStack(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = 1.03f
-                                scaleY = 1.03f
+                                scaleX = 1.12f
+                                scaleY = 1.12f
                             },
                     )
                 } else {
@@ -384,6 +497,10 @@ internal fun UnclippedIconLayerStack(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                            }
                             .background(resolvedBg),
                     )
                 }
@@ -402,6 +519,10 @@ internal fun UnclippedIconLayerStack(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                            }
                             .background(softFallbackOverlayColor),
                     )
                 }
@@ -424,6 +545,10 @@ internal fun UnclippedIconLayerStack(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                            }
                             .background(softFallbackOverlayColor),
                     )
                 }
@@ -438,23 +563,29 @@ internal fun UnclippedIconLayerStack(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                        }
                         .background(resolvedBackdrop),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        bitmap = layers.bitmap,
-                        contentDescription = stringResource(R.string.cd_app_icon, app.label),
-                        contentScale = ContentScale.Fit,
-                        colorFilter = softFallbackColorFilter,
-                        modifier = Modifier.fillMaxSize(0.70f),
+                )
+                Image(
+                    bitmap = layers.bitmap,
+                    contentDescription = stringResource(R.string.cd_app_icon, app.label),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = softFallbackColorFilter,
+                    modifier = Modifier.fillMaxSize(0.70f),
+                )
+                if (softFallbackOverlayColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                            }
+                            .background(softFallbackOverlayColor),
                     )
-                    if (softFallbackOverlayColor != null) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(softFallbackOverlayColor),
-                        )
-                    }
                 }
             }
 
@@ -486,23 +617,29 @@ internal fun UnclippedIconLayerStack(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = 1.12f
+                                        scaleY = 1.12f
+                                    }
                                     .background(resolvedBackdrop),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    bitmap = fallbackIcon.bitmap,
-                                    contentDescription = stringResource(R.string.cd_app_icon, app.label),
-                                    contentScale = ContentScale.Fit,
-                                    colorFilter = softFallbackColorFilter,
-                                    modifier = Modifier.fillMaxSize(0.70f),
-                                )
-                            }
+                            )
+                            Image(
+                                bitmap = fallbackIcon.bitmap,
+                                contentDescription = stringResource(R.string.cd_app_icon, app.label),
+                                contentScale = ContentScale.Fit,
+                                colorFilter = softFallbackColorFilter,
+                                modifier = Modifier.fillMaxSize(0.70f),
+                            )
                         }
 
                         IconType.ADAPTIVE -> {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .graphicsLayer {
+                                        scaleX = 1.12f
+                                        scaleY = 1.12f
+                                    }
                                     .background(
                                         if (themedIconsEnabled) {
                                             monetBackground
@@ -511,22 +648,24 @@ internal fun UnclippedIconLayerStack(
                                                 ?: MaterialTheme.colorScheme.primaryContainer
                                         }
                                     ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    bitmap = fallbackIcon.bitmap,
-                                    contentDescription = stringResource(R.string.cd_app_icon, app.label),
-                                    contentScale = ContentScale.Crop,
-                                    colorFilter = softFallbackColorFilter,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
+                            )
+                            Image(
+                                bitmap = fallbackIcon.bitmap,
+                                contentDescription = stringResource(R.string.cd_app_icon, app.label),
+                                contentScale = ContentScale.Crop,
+                                colorFilter = softFallbackColorFilter,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
                     if (softFallbackOverlayColor != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = 1.12f
+                                    scaleY = 1.12f
+                                }
                                 .background(softFallbackOverlayColor),
                         )
                     }
@@ -534,6 +673,10 @@ internal fun UnclippedIconLayerStack(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.12f
+                                scaleY = 1.12f
+                            }
                             .background(monetBackground),
                     )
                 }
@@ -599,16 +742,14 @@ fun IconShapePickerBottomSheet(
 
     var startShape by remember(app.componentKey) { mutableStateOf(currentShape) }
     var selectedShape by remember(app.componentKey) { mutableStateOf(currentShape) }
-    var startPolygon by remember(app.componentKey) { mutableStateOf(currentShape.toRoundedPolygon()) }
-    var endPolygon by remember(app.componentKey) { mutableStateOf(currentShape.toRoundedPolygon()) }
+    var activeMorph by remember(app.componentKey) {
+        val initialPolygon = currentShape.toRoundedPolygon()
+        mutableStateOf(Morph(start = initialPolygon, end = initialPolygon))
+    }
     val morphProgress = remember(app.componentKey) { Animatable(1f) }
     val rotationZAnim = remember(app.componentKey) { Animatable(0f) }
     val scalePulseAnim = remember(app.componentKey) { Animatable(1f) }
     var activeMorphJob by remember(app.componentKey) { mutableStateOf<Job?>(null) }
-
-    val activeMorph = remember(startPolygon, endPolygon) {
-        Morph(start = startPolygon, end = endPolygon)
-    }
 
     fun triggerMorphTo(nextShape: IconShape) {
         if (nextShape == selectedShape) return
@@ -619,8 +760,7 @@ fun IconShapePickerBottomSheet(
 
         activeMorphJob?.cancel()
         startShape = previousShape
-        startPolygon = previousPolygon
-        endPolygon = targetPolygon
+        activeMorph = Morph(start = previousPolygon, end = targetPolygon)
         selectedShape = nextShape
 
         // Use UNDISPATCHED so snapTo(0f) executes synchronously before the next draw frame,
@@ -653,11 +793,6 @@ fun IconShapePickerBottomSheet(
         }
     }
 
-    // Recompute live shape from Animatable progress on every animation frame.
-    val liveMorphShape = MorphPolygonShape(
-        morph = activeMorph,
-        percentage = morphProgress.value,
-    )
     val previewShadowPx = with(density) { 8.dp.toPx() }
     val selectedShapeLabel = stringResource(selectedShape.labelResId())
     val previewDescription = stringResource(
@@ -761,7 +896,7 @@ fun IconShapePickerBottomSheet(
                         modifier = Modifier
                             .size(100.dp)
                             .graphicsLayer {
-                                val frameProgress = morphProgress.value
+                                val frameProgress = morphProgress.value.coerceIn(0f, 1f)
                                 val currentOpticalScale = lerpFloat(
                                     start = startShape.visualScale,
                                     stop = selectedShape.visualScale,
@@ -771,18 +906,29 @@ fun IconShapePickerBottomSheet(
                                 rotationZ = rotationZAnim.value
                                 scaleX = frameScale
                                 scaleY = frameScale
-                                shadowElevation = previewShadowPx
+                                shadowElevation = if (frameProgress <= 0.001f || frameProgress >= 0.999f) {
+                                    previewShadowPx
+                                } else {
+                                    0f
+                                }
                                 ambientShadowColor = scrimColor.copy(alpha = 0.22f)
                                 spotShadowColor = scrimColor.copy(alpha = 0.28f)
-                                shape = MorphPolygonShape(
-                                    morph = activeMorph,
-                                    percentage = frameProgress,
-                                )
+                                shape = when {
+                                    frameProgress <= 0.001f -> startShape.toComposeShape()
+                                    frameProgress >= 0.999f -> selectedShape.toComposeShape()
+                                    else -> MorphPolygonShape(
+                                        morph = activeMorph,
+                                        percentage = frameProgress,
+                                    )
+                                }
                                 clip = true
                             }
-                            .iconBevelOverlay(
+                            .morphingIconBevelOverlay(
                                 enabled = enhancedIcons && (unclippedLayers != null || fallbackIcon != null),
-                                shape = liveMorphShape,
+                                startShape = startShape,
+                                endShape = selectedShape,
+                                activeMorph = activeMorph,
+                                progressProvider = { morphProgress.value },
                                 isDarkTheme = isDarkTheme,
                                 strength = bevelStrength,
                                 softGlowEnabled = bevelSoftGlowEnabled,

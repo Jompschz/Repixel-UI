@@ -34,8 +34,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
@@ -48,12 +50,14 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -187,6 +191,11 @@ internal fun IconsAppearanceSettingsContent(
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
+    isReiEnabled: Boolean = false,
+    onToggleRei: (Boolean) -> Unit = {},
+    onShuffleReiSeed: () -> Unit = {},
+    isDrawerIconMorphEnabled: Boolean = true,
+    onToggleDrawerIconMorph: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -232,6 +241,25 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleThemedIcons,
         cardTestTag = "themed_icons_card",
         switchTestTag = "themed_icons_switch",
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+    SettingsSectionLabel(stringResource(R.string.settings_section_icon_shapes))
+
+    ReiSettingsCard(
+        isReiEnabled = isReiEnabled,
+        onToggleRei = onToggleRei,
+        onShuffleReiSeed = onShuffleReiSeed,
+    )
+
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_drawer_icon_morph_title),
+        description = stringResource(R.string.settings_drawer_icon_morph_desc),
+        icon = Icons.Rounded.Animation,
+        checked = isDrawerIconMorphEnabled,
+        onCheckedChange = onToggleDrawerIconMorph,
+        cardTestTag = "drawer_icon_morph_card",
+        switchTestTag = "drawer_icon_morph_switch",
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -836,6 +864,112 @@ private fun EnhancedIconsCard(
                                 uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                             ),
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReiSettingsCard(
+    isReiEnabled: Boolean,
+    onToggleRei: (Boolean) -> Unit,
+    onShuffleReiSeed: () -> Unit,
+) {
+    val reiTitle = stringResource(R.string.settings_rei_title)
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("rei_settings_card"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .clickable { onToggleRei(!isReiEnabled) },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                SettingsIconBadge(Icons.Rounded.Category)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = reiTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_rei_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = isReiEnabled,
+                    onCheckedChange = onToggleRei,
+                    modifier = Modifier
+                        .semantics { contentDescription = reiTitle }
+                        .testTag("rei_enabled_switch"),
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isReiEnabled,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_rei_shuffle_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(
+                        onClick = onShuffleReiSeed,
+                        enabled = isReiEnabled,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("rei_shuffle_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_rei_shuffle_button),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
                     }
                 }
             }

@@ -251,7 +251,7 @@ fun HomeOnlyScreen(
                 val reservedBottomUiDp = SEARCH_BAR_RESERVED_HEIGHT +
                     (referenceDockIconSize + DOCK_PILL_UNIFORM_PADDING * 2).coerceAtLeast(68.dp) +
                     bottomGap
-                val indicatorSpace = if (pageCount > 1) 32.dp else 10.dp
+                val indicatorSpace = 32.dp
                 val gridVerticalPadding = if (showHomeAppLabels) 4.dp else 8.dp
                 val availableGridHeight = (maxHeight - reservedBottomUiDp - indicatorSpace - gridVerticalPadding * 2)
                     .coerceAtLeast(180.dp)
@@ -602,16 +602,21 @@ fun HomeOnlyScreen(
                                         )
                                     }
 
-                                    if (pageCount > 1) {
-                                        ExpressivePageIndicator(
-                                            pagerState = pagerState,
-                                            pageCount = pageCount,
-                                            modifier = Modifier
-                                                .padding(top = 6.dp, bottom = 10.dp)
-                                                .testTag("page_indicator"),
-                                        )
-                                    } else {
-                                        Spacer(modifier = Modifier.height(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(32.dp)
+                                            .testTag("page_indicator_container")
+                                            .padding(top = 6.dp, bottom = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (pageCount > 1) {
+                                            ExpressivePageIndicator(
+                                                pagerState = pagerState,
+                                                pageCount = pageCount,
+                                                modifier = Modifier.testTag("page_indicator"),
+                                            )
+                                        }
                                     }
                                 }
                             }

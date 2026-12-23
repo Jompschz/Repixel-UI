@@ -112,6 +112,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -775,7 +777,11 @@ internal fun Modifier.iconBevelOverlay(
         // Outer half of the stroke is clipped by the parent .clip(shape), leaving an exact
         // inner bevel stroke of width `strokeWidth` conforming to any polygon outline.
         val strokeWidth = strength.strokeWidthDp.dp.toPx().coerceAtLeast(1.25f)
-        val bevelStroke = Stroke(width = strokeWidth * 2f)
+        val bevelStroke = Stroke(
+            width = strokeWidth * 2f,
+            join = StrokeJoin.Round,
+            cap = StrokeCap.Round,
+        )
 
         if (!softGlowEnabled) {
             onDrawWithContent {
@@ -811,9 +817,149 @@ internal fun Modifier.iconBevelOverlay(
                 end = bottomPoint,
             )
             val softBloomWidth = (strokeWidth * 2.2f).coerceAtLeast(2.6.dp.toPx())
-            val softBloomStroke = Stroke(width = softBloomWidth * 2f)
+            val softBloomStroke = Stroke(
+                width = softBloomWidth * 2f,
+                join = StrokeJoin.Round,
+                cap = StrokeCap.Round,
+            )
 
             onDrawWithContent {
+                drawContent()
+                drawOutline(
+                    outline = outline,
+                    brush = softSheenBrush,
+                )
+                drawOutline(
+                    outline = outline,
+                    brush = softBloomBrush,
+                    style = softBloomStroke,
+                )
+                drawOutline(
+                    outline = outline,
+                    brush = bevelBrush,
+                    style = bevelStroke,
+                )
+            }
+        }
+    }
+}
+
+internal fun Modifier.morphingIconBevelOverlay(
+    enabled: Boolean,
+    startShape: IconShape,
+    endShape: IconShape,
+    activeMorph: Morph,
+    progressProvider: () -> Float,
+    isDarkTheme: Boolean,
+    strength: IconBevelStrength,
+    softGlowEnabled: Boolean,
+): Modifier {
+    if (!enabled) return this
+    val startComposeShape = startShape.toComposeShape()
+    val endComposeShape = endShape.toComposeShape()
+    return this.drawWithCache {
+        val startOutline = startComposeShape.createOutline(
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
+        val endOutline = endComposeShape.createOutline(
+            size = size,
+            layoutDirection = layoutDirection,
+            density = this,
+        )
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        val (topHighlightAlpha, bottomShadowAlpha) = if (isDarkTheme) {
+            0.36f to 0.40f
+        } else {
+            0.42f to 0.32f
+        }
+
+        val topPoint = Offset(center.x, 0f)
+        val bottomPoint = Offset(center.x, size.height)
+
+        val bevelBrush = Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = topHighlightAlpha),
+                0.24f to Color.White.copy(alpha = topHighlightAlpha * 0.72f),
+                0.47f to Color.Transparent,
+                0.53f to Color.Transparent,
+                0.76f to Color.Black.copy(alpha = bottomShadowAlpha * 0.72f),
+                1.00f to Color.Black.copy(alpha = bottomShadowAlpha),
+            ),
+            start = topPoint,
+            end = bottomPoint,
+        )
+
+        val strokeWidth = strength.strokeWidthDp.dp.toPx().coerceAtLeast(1.25f)
+        val bevelStroke = Stroke(
+            width = strokeWidth * 2f,
+            join = StrokeJoin.Round,
+            cap = StrokeCap.Round,
+        )
+
+        if (!softGlowEnabled) {
+            onDrawWithContent {
+                val p = progressProvider().coerceIn(0f, 1f)
+                val outline = when {
+                    p <= 0.001f -> startOutline
+                    p >= 0.999f -> endOutline
+                    else -> MorphPolygonShape(activeMorph, p).createOutline(
+                        size = size,
+                        layoutDirection = layoutDirection,
+                        density = this,
+                    )
+                }
+                drawContent()
+                drawOutline(
+                    outline = outline,
+                    brush = bevelBrush,
+                    style = bevelStroke,
+                )
+            }
+        } else {
+            val sheenTopAlpha = if (isDarkTheme) 0.14f else 0.18f
+            val sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.08f
+            val softBloomAlpha = if (isDarkTheme) 0.18f else 0.22f
+
+            val softSheenBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = sheenTopAlpha),
+                    0.18f to Color.White.copy(alpha = sheenTopAlpha * 0.44f),
+                    0.48f to Color.Transparent,
+                    0.72f to Color.Transparent,
+                    1.00f to Color.Black.copy(alpha = sheenBottomAlpha),
+                ),
+                start = topPoint,
+                end = bottomPoint,
+            )
+            val softBloomBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.White.copy(alpha = softBloomAlpha),
+                    0.34f to Color.Transparent,
+                ),
+                start = topPoint,
+                end = bottomPoint,
+            )
+            val softBloomWidth = (strokeWidth * 2.2f).coerceAtLeast(2.6.dp.toPx())
+            val softBloomStroke = Stroke(
+                width = softBloomWidth * 2f,
+                join = StrokeJoin.Round,
+                cap = StrokeCap.Round,
+            )
+
+            onDrawWithContent {
+                val p = progressProvider().coerceIn(0f, 1f)
+                val outline = when {
+                    p <= 0.001f -> startOutline
+                    p >= 0.999f -> endOutline
+                    else -> MorphPolygonShape(activeMorph, p).createOutline(
+                        size = size,
+                        layoutDirection = layoutDirection,
+                        density = this,
+                    )
+                }
                 drawContent()
                 drawOutline(
                     outline = outline,
@@ -847,6 +993,7 @@ fun AppIconGraphic(
     bevelStrength: IconBevelStrength = LocalIconBevelStrength.current,
     bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
     shapeOverride: Shape? = null,
+    morphFromCircleProgress: (() -> Float)? = null,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -860,13 +1007,50 @@ fun AppIconGraphic(
 
     val loaded = loadedIcon
     val customShapes = LocalCustomIconShapes.current
+    val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
-    val customShapeForApp = customShapes[app.componentKey]
-    val effectiveIconShape = customShapeForApp ?: globalShape
+    val isReiEnabled = LocalReiEnabled.current
+    val reiSeed = LocalReiSeed.current
+    val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
+    val activeOverride = if (isReiEnabled) {
+        reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
+    } else {
+        customShapes[app.componentKey] ?: customShapes[app.packageName]
+    }
+    val effectiveIconShape = resolveEffectiveIconShape(
+        componentKey = app.componentKey,
+        packageName = app.packageName,
+        globalIconShape = globalShape,
+        customIconShapes = customShapes,
+        isReiEnabled = isReiEnabled,
+        reiSeed = reiSeed,
+        reiCustomShapes = reiCustomShapes,
+        reiBaseShapeProbability = reiBaseShapeProbability,
+    )
+    val activeMorph = remember(effectiveIconShape) {
+        if (effectiveIconShape == IconShape.CIRCLE) {
+            null
+        } else {
+            runCatching {
+                Morph(
+                    start = IconShape.CIRCLE.toRoundedPolygon(),
+                    end = effectiveIconShape.toRoundedPolygon(),
+                )
+            }.getOrNull()
+        }
+    }
+    val liveMorph = if (morphFromCircleProgress != null &&
+        shapeOverride == null &&
+        effectiveIconShape != IconShape.CIRCLE
+    ) {
+        activeMorph
+    } else {
+        null
+    }
     val resolvedShape: Shape = shapeOverride ?: effectiveIconShape.toComposeShape()
     val useUnclippedOrThemedLayer = themedIconsEnabled ||
         shapeOverride != null ||
-        customShapeForApp != null ||
+        activeOverride != null ||
         effectiveIconShape != IconShape.CIRCLE
 
     if (useUnclippedOrThemedLayer) {
@@ -891,21 +1075,70 @@ fun AppIconGraphic(
             }
         }
 
-        val opticalScale = if (shapeOverride == null) effectiveIconShape.visualScale else 1f
         val scrimColor = MaterialTheme.colorScheme.scrim
-        val shadowModifier = if (enhancedIcons) {
-            Modifier.shadow(
-                elevation = 3.dp,
-                shape = resolvedShape,
-                ambientColor = scrimColor.copy(alpha = 0.18f),
-                spotColor = scrimColor.copy(alpha = 0.24f),
-            )
+        val bevelEnabled = enhancedIcons && (unclippedLayers != null || loaded != null)
+        val containerModifier = if (liveMorph != null && morphFromCircleProgress != null) {
+            val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
+            modifier
+                .size(size)
+                .graphicsLayer {
+                    val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
+                    val currentOpticalScale = floatLerp(
+                        start = IconShape.CIRCLE.visualScale,
+                        stop = effectiveIconShape.visualScale,
+                        fraction = frameProgress,
+                    )
+                    scaleX = currentOpticalScale
+                    scaleY = currentOpticalScale
+                    rotationZ = if (frameProgress >= 0.999f) {
+                        0f
+                    } else {
+                        floatLerp(
+                            start = effectiveIconShape.morphRotationImpulseDegrees(),
+                            stop = 0f,
+                            fraction = frameProgress,
+                        )
+                    }
+                    shadowElevation = if (enhancedIcons && (frameProgress <= 0.001f || frameProgress >= 0.999f)) {
+                        iconShadowPx
+                    } else {
+                        0f
+                    }
+                    ambientShadowColor = scrimColor.copy(alpha = 0.18f)
+                    spotShadowColor = scrimColor.copy(alpha = 0.24f)
+                    shape = when {
+                        frameProgress <= 0.001f -> IconShape.CIRCLE.toComposeShape()
+                        frameProgress >= 0.999f -> effectiveIconShape.toComposeShape()
+                        else -> MorphPolygonShape(
+                            morph = liveMorph,
+                            percentage = frameProgress,
+                        )
+                    }
+                    clip = true
+                }
+                .morphingIconBevelOverlay(
+                    enabled = bevelEnabled,
+                    startShape = IconShape.CIRCLE,
+                    endShape = effectiveIconShape,
+                    activeMorph = liveMorph,
+                    progressProvider = morphFromCircleProgress,
+                    isDarkTheme = isDarkTheme,
+                    strength = bevelStrength,
+                    softGlowEnabled = bevelSoftGlowEnabled,
+                )
         } else {
-            Modifier
-        }
-
-        Box(
-            modifier = modifier
+            val opticalScale = if (shapeOverride != null) 1f else effectiveIconShape.visualScale
+            val shadowModifier = if (enhancedIcons) {
+                Modifier.shadow(
+                    elevation = 3.dp,
+                    shape = resolvedShape,
+                    ambientColor = scrimColor.copy(alpha = 0.18f),
+                    spotColor = scrimColor.copy(alpha = 0.24f),
+                )
+            } else {
+                Modifier
+            }
+            modifier
                 .size(size)
                 .graphicsLayer {
                     scaleX = opticalScale
@@ -915,12 +1148,16 @@ fun AppIconGraphic(
                 .then(shadowModifier)
                 .clip(resolvedShape)
                 .iconBevelOverlay(
-                    enabled = enhancedIcons && (unclippedLayers != null || loaded != null),
+                    enabled = bevelEnabled,
                     shape = resolvedShape,
                     isDarkTheme = isDarkTheme,
                     strength = bevelStrength,
                     softGlowEnabled = bevelSoftGlowEnabled,
-                ),
+                )
+        }
+
+        Box(
+            modifier = containerModifier,
             contentAlignment = Alignment.Center,
         ) {
             UnclippedIconLayerStack(
@@ -1068,6 +1305,7 @@ fun AppGridItem(
     onIconPositioned: ((Offset) -> Unit)? = null,
     onShowContextMenu: ((Rect) -> Unit)? = null,
     onDismissContextMenu: (() -> Unit)? = null,
+    morphFromCircleProgress: (() -> Float)? = null,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -1306,6 +1544,7 @@ fun AppGridItem(
             loadIcon = loadIcon,
             getCachedIcon = getCachedIcon,
             size = iconSize,
+            morphFromCircleProgress = morphFromCircleProgress,
             modifier = Modifier
                 .onGloballyPositioned { coords ->
                     iconCoordsHolder.coords = coords
@@ -1585,13 +1824,13 @@ fun UnifiedSearchBar(
             isSearchFocused = false
         }
     }
-    val placeholderHorizontalBias by animateFloatAsState(
+    val horizontalBias by animateFloatAsState(
         targetValue = if (isSearchFocused) -1f else 0f,
         animationSpec = tween(
             durationMillis = 220,
             easing = FastOutSlowInEasing,
         ),
-        label = "search_placeholder_horizontal_bias",
+        label = "search_hint_bias",
     )
     val placeholderAlpha by animateFloatAsState(
         targetValue = if (isSearchFocused) 0.6f else 1f,
@@ -1746,129 +1985,92 @@ fun UnifiedSearchBar(
     }
 
     val renderSearchPill: @Composable (Modifier) -> Unit = { pillModifier ->
-        if (!isDrawerOpen) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = pillModifier
-                    .height(60.dp)
-                    .onGloballyPositioned { coords ->
-                        val bounds = coords.boundsInRoot()
-                        if (pillBoundsInRoot != bounds) {
-                            pillBoundsInRoot = bounds
-                        }
-                        onPillPositioned(coords)
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = pillModifier
+                .height(60.dp)
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInRoot()
+                    if (pillBoundsInRoot != bounds) {
+                        pillBoundsInRoot = bounds
                     }
-                    .graphicsLayer {
-                        scaleX = pillScale
-                        scaleY = pillScale
-                    }
-                    .clip(CircleShape)
-                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
-                    .clickable(
-                        enabled = !isDragging && isInteractionEnabled,
-                        interactionSource = pillInteraction,
-                        indication = ripple(),
-                        role = Role.Button,
-                        onClick = {
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            onOpenDrawerAndFocusSearch()
-                        },
-                    )
-                    .semantics { contentDescription = openDrawerCd }
-                    .testTag("open_drawer_button"),
-            ) {
-                FrostedWallpaperGlassBackdrop(
-                    enabled = true,
-                    useBlurLayer = useBlurredSurfaces,
-                    blurredWallpaper = blurredWallpaper,
-                    boundsInRoot = pillBoundsInRoot,
-                    rootSize = rootLayoutSize,
-                    tintColor = homeBarTintColor,
-                    tintAlphaWhenBlurred = homeBlurTintAlpha,
-                    tintAlphaFallback = homeFallbackTintAlpha,
-                    expandedTintColor = expandedBarTintColor,
-                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
-                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
-                    surfaceProgress = searchSurfaceProgress,
-                    isPressed = isPillPressed,
-                    pressedColor = pressedContainerColor,
-                    blurRadius = activeBarBlurRadius,
-                    modifier = Modifier.matchParentSize(),
-                )
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 24.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.search_bar_short_placeholder),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                        ),
-                        color = if (isPillPressed) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    )
+                    onPillPositioned(coords)
                 }
-            }
-        } else {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = pillModifier
-                    .height(60.dp)
-                    .onGloballyPositioned { coords ->
-                        val bounds = coords.boundsInRoot()
-                        if (pillBoundsInRoot != bounds) {
-                            pillBoundsInRoot = bounds
-                        }
-                        onPillPositioned(coords)
+                .graphicsLayer {
+                    val activeScale = if (isDrawerOpen) 1f else pillScale
+                    scaleX = activeScale
+                    scaleY = activeScale
+                }
+                .clip(CircleShape)
+                .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
+                .then(
+                    if (!isDrawerOpen) {
+                        Modifier
+                            .clickable(
+                                enabled = !isDragging && isInteractionEnabled,
+                                interactionSource = pillInteraction,
+                                indication = ripple(),
+                                role = Role.Button,
+                                onClick = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onOpenDrawerAndFocusSearch()
+                                },
+                            )
+                            .semantics { contentDescription = openDrawerCd }
+                            .testTag("open_drawer_button")
+                    } else {
+                        Modifier
                     }
-                    .clip(CircleShape)
-                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape),
+                ),
+        ) {
+            FrostedWallpaperGlassBackdrop(
+                enabled = true,
+                useBlurLayer = useBlurredSurfaces,
+                blurredWallpaper = blurredWallpaper,
+                boundsInRoot = pillBoundsInRoot,
+                rootSize = rootLayoutSize,
+                tintColor = homeBarTintColor,
+                tintAlphaWhenBlurred = homeBlurTintAlpha,
+                tintAlphaFallback = homeFallbackTintAlpha,
+                expandedTintColor = expandedBarTintColor,
+                expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                surfaceProgress = searchSurfaceProgress,
+                isPressed = !isDrawerOpen && isPillPressed,
+                pressedColor = pressedContainerColor,
+                blurRadius = activeBarBlurRadius,
+                modifier = Modifier.matchParentSize(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 24.dp,
+                        end = if (isDrawerOpen && searchQuery.isNotEmpty()) 6.dp else 24.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FrostedWallpaperGlassBackdrop(
-                    enabled = true,
-                    useBlurLayer = useBlurredSurfaces,
-                    blurredWallpaper = blurredWallpaper,
-                    boundsInRoot = pillBoundsInRoot,
-                    rootSize = rootLayoutSize,
-                    tintColor = homeBarTintColor,
-                    tintAlphaWhenBlurred = homeBlurTintAlpha,
-                    tintAlphaFallback = homeFallbackTintAlpha,
-                    expandedTintColor = expandedBarTintColor,
-                    expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
-                    expandedTintAlphaFallback = expandedFallbackTintAlpha,
-                    surfaceProgress = searchSurfaceProgress,
-                    blurRadius = activeBarBlurRadius,
-                    modifier = Modifier.matchParentSize(),
-                )
-                Row(
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            start = 24.dp,
-                            end = if (searchQuery.isNotEmpty()) 6.dp else 24.dp,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .pointerInput(isDragging) {
-                                detectTapGestures {
-                                    if (!isDragging) {
-                                        focusRequester.requestFocus()
-                                        keyboardController?.show()
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(
+                            if (isDrawerOpen) {
+                                Modifier.pointerInput(isDragging) {
+                                    detectTapGestures {
+                                        if (!isDragging) {
+                                            focusRequester.requestFocus()
+                                            keyboardController?.show()
+                                        }
                                     }
                                 }
-                            },
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (isDrawerOpen) {
                         BasicTextField(
                             value = searchQuery,
                             onValueChange = onSearchQueryChanged,
@@ -1895,45 +2097,44 @@ fun UnifiedSearchBar(
                                 .focusRequester(focusRequester)
                                 .testTag("drawer_search_input"),
                         )
-
-                        if (searchQuery.isEmpty()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        alpha = placeholderAlpha
-                                    },
-                                contentAlignment = BiasAlignment(
-                                    horizontalBias = placeholderHorizontalBias,
-                                    verticalBias = 0f,
-                                ),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.search_bar_short_placeholder),
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        fontWeight = FontWeight.Medium,
-                                    ),
-                                    color = drawerSearchContentColor,
-                                    maxLines = 1,
-                                    modifier = Modifier.testTag("drawer_search_placeholder"),
-                                )
-                            }
-                        }
                     }
 
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchQueryChanged("") },
-                            enabled = !isDragging,
-                            modifier = Modifier.testTag("clear_search_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_clear_search),
-                                tint = drawerSearchContentColor.copy(alpha = 0.78f),
-                                modifier = Modifier.size(20.dp),
-                            )
+                    if (!isDrawerOpen || searchQuery.isEmpty()) {
+                        val hintColor = if (!isDrawerOpen && isPillPressed) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            drawerSearchContentColor
                         }
+                        Text(
+                            text = stringResource(R.string.search_bar_short_placeholder),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = hintColor,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .align(BiasAlignment(horizontalBias, 0f))
+                                .graphicsLayer {
+                                    alpha = placeholderAlpha
+                                }
+                                .testTag("drawer_search_placeholder"),
+                        )
+                    }
+                }
+
+                if (isDrawerOpen && searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onSearchQueryChanged("") },
+                        enabled = !isDragging,
+                        modifier = Modifier.testTag("clear_search_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.cd_clear_search),
+                            tint = drawerSearchContentColor.copy(alpha = 0.78f),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
@@ -2488,12 +2689,34 @@ fun ActiveDragIconOverlay(
     val scrimColor = MaterialTheme.colorScheme.scrim
 
     val customShapes = LocalCustomIconShapes.current
+    val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
+    val isReiEnabled = LocalReiEnabled.current
+    val reiSeed = LocalReiSeed.current
+    val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
 
-    val restingIconShape = remember(app.componentKey, customShapes, globalShape) {
-        customShapes[app.componentKey] ?: globalShape
+    val restingIconShape = remember(
+        app.componentKey,
+        app.packageName,
+        customShapes,
+        reiCustomShapes,
+        globalShape,
+        isReiEnabled,
+        reiSeed,
+        reiBaseShapeProbability,
+    ) {
+        resolveEffectiveIconShape(
+            componentKey = app.componentKey,
+            packageName = app.packageName,
+            globalIconShape = globalShape,
+            customIconShapes = customShapes,
+            isReiEnabled = isReiEnabled,
+            reiSeed = reiSeed,
+            reiCustomShapes = reiCustomShapes,
+            reiBaseShapeProbability = reiBaseShapeProbability,
+        )
     }
     val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE
     val dragMorph = remember(restingIconShape) {

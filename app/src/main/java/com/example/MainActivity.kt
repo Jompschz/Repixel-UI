@@ -147,6 +147,7 @@ import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.DEFAULT_REI_SEED
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.GlobalBlurredWallpaperBackdrop
 import com.example.ui.components.HomeGridDragPhysics
@@ -157,12 +158,18 @@ import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalCustomIconShapes
+import com.example.ui.components.LocalDrawerIconMorphEnabled
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
 import com.example.ui.components.LocalGlobalWallpaperBlurActive
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
+import com.example.ui.components.DEFAULT_REI_BASE_SHAPE_PROBABILITY
+import com.example.ui.components.LocalReiBaseShapeProbability
+import com.example.ui.components.LocalReiCustomIconShapes
+import com.example.ui.components.LocalReiEnabled
+import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.LocalUseBlurredSurfaces
@@ -176,6 +183,7 @@ import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.rememberInvocationHaloController
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
+import com.example.ui.components.resolveReiIconShape
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.CaptureWallpaperScreen
 import com.example.ui.screens.DrawerSpringSpec
@@ -209,6 +217,11 @@ class MainActivity : ComponentActivity() {
             val blurGlobalWallpaperInDrawerMode by viewModel.blurGlobalWallpaperInDrawerMode.collectAsStateWithLifecycle()
             val globalIconShape by viewModel.globalIconShape.collectAsStateWithLifecycle()
             val customIconShapes by viewModel.customIconShapes.collectAsStateWithLifecycle()
+            val reiCustomShapes by viewModel.reiCustomShapes.collectAsStateWithLifecycle()
+            val isReiEnabled by viewModel.isReiEnabled.collectAsStateWithLifecycle()
+            val reiSeed by viewModel.reiSeed.collectAsStateWithLifecycle()
+            val reiBaseShapeProbability by viewModel.reiBaseShapeProbability.collectAsStateWithLifecycle()
+            val isDrawerIconMorphEnabled by viewModel.isDrawerIconMorphEnabled.collectAsStateWithLifecycle()
             val darkTheme = when (uiState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -277,8 +290,17 @@ class MainActivity : ComponentActivity() {
                     onToggleBlurGlobalWallpaperInDrawerMode = viewModel::setBlurGlobalWallpaperInDrawerMode,
                     globalIconShape = globalIconShape,
                     customIconShapes = customIconShapes,
+                    reiCustomShapes = reiCustomShapes,
                     onSelectCustomIconShape = viewModel::setCustomIconShape,
                     onResetCustomIconShape = viewModel::resetCustomIconShape,
+                    isReiEnabled = isReiEnabled,
+                    reiSeed = reiSeed,
+                    reiBaseShapeProbability = reiBaseShapeProbability,
+                    isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
+                    onToggleRei = viewModel::setReiEnabled,
+                    onShuffleReiSeed = viewModel::shuffleReiSeed,
+                    onChangeReiBaseShapeProbability = viewModel::setReiBaseShapeProbability,
+                    onToggleDrawerIconMorph = viewModel::setDrawerIconMorphEnabled,
                     isDarkTheme = darkTheme,
                 )
             }
@@ -417,8 +439,17 @@ fun RepixelLauncherRoot(
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
     globalIconShape: IconShape = IconShape.CIRCLE,
     customIconShapes: Map<String, IconShape> = emptyMap(),
+    reiCustomShapes: Map<String, IconShape> = emptyMap(),
     onSelectCustomIconShape: (String, IconShape) -> Unit = { _, _ -> },
     onResetCustomIconShape: (String) -> Unit = {},
+    isReiEnabled: Boolean = false,
+    reiSeed: Long = DEFAULT_REI_SEED,
+    reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
+    isDrawerIconMorphEnabled: Boolean = true,
+    onToggleRei: (Boolean) -> Unit = {},
+    onShuffleReiSeed: () -> Unit = {},
+    onChangeReiBaseShapeProbability: (Int) -> Unit = {},
+    onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
@@ -1058,6 +1089,11 @@ fun RepixelLauncherRoot(
         LocalIconBevelSoftGlowEnabled provides uiState.iconBevelSoftGlowEnabled,
         LocalGlobalIconShape provides globalIconShape,
         LocalCustomIconShapes provides customIconShapes,
+        LocalReiCustomIconShapes provides reiCustomShapes,
+        LocalReiEnabled provides isReiEnabled,
+        LocalReiSeed provides reiSeed,
+        LocalReiBaseShapeProbability provides reiBaseShapeProbability,
+        LocalDrawerIconMorphEnabled provides isDrawerIconMorphEnabled,
         LocalBlurredWallpaper provides effectiveBlurredWallpaper,
         LocalUseBlurredSurfaces provides useBlurredSurfaces,
         LocalGlobalWallpaperBlurActive provides shouldBlurGlobalWallpaper,
@@ -1220,6 +1256,13 @@ fun RepixelLauncherRoot(
                         onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
                         blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
                         onToggleBlurGlobalWallpaperInDrawerMode = onToggleBlurGlobalWallpaperInDrawerMode,
+                        isReiEnabled = isReiEnabled,
+                        onToggleRei = onToggleRei,
+                        onShuffleReiSeed = onShuffleReiSeed,
+                        isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
+                        onToggleDrawerIconMorph = onToggleDrawerIconMorph,
+                        reiBaseShapeProbability = reiBaseShapeProbability,
+                        onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -2061,11 +2104,23 @@ fun RepixelLauncherRoot(
 
         val activeShapePickerApp = shapePickerApp
         if (activeShapePickerApp != null && !uiState.isCapturingBlurWallpaper && !uiState.isSettingsOpen) {
-            val existingOverride = customIconShapes[activeShapePickerApp.componentKey]
+            val activeCustomShapes = if (isReiEnabled) reiCustomShapes else customIconShapes
+            val existingOverride = activeCustomShapes[activeShapePickerApp.componentKey]
+                ?: activeCustomShapes[activeShapePickerApp.packageName]
+            val baseShape = if (isReiEnabled) {
+                resolveReiIconShape(
+                    packageName = activeShapePickerApp.packageName,
+                    reiSeed = reiSeed,
+                    baseShapeProbability = reiBaseShapeProbability,
+                    baseShape = globalIconShape,
+                )
+            } else {
+                globalIconShape
+            }
             IconShapePickerBottomSheet(
                 app = activeShapePickerApp,
-                currentShape = existingOverride ?: globalIconShape,
-                globalIconShape = globalIconShape,
+                currentShape = existingOverride ?: baseShape,
+                globalIconShape = baseShape,
                 hasCustomOverride = existingOverride != null,
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,

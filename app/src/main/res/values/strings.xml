@@ -38,9 +38,9 @@
     <string name="icon_shape_circle">Circle</string>
     <string name="icon_shape_squircle">Squircle</string>
     <string name="icon_shape_cookie_6_sided">Cookie</string>
-    <string name="icon_shape_cookie_4_sided">Cookie 4</string>
+    <string name="icon_shape_cookie_12_sided">Cookie 12-sided</string>
     <string name="icon_shape_rounded_hexagon">Hexagon</string>
-    <string name="icon_shape_teardrop">Teardrop</string>
+    <string name="icon_shape_slanted_pill">Slanted pill</string>
     <string name="cd_icon_shape_preview">Preview of %1$s in %2$s shape</string>
     <string name="dock_full_message">The dock holds up to 4 apps. Remove one first.</string>
     <string name="launch_error_message">Could not open %1$s</string>
@@ -94,6 +94,13 @@
     <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
     <string name="settings_themed_icons_title">Themed icons</string>
     <string name="settings_themed_icons_desc">Adapt app icons to match your wallpaper colors</string>
+    <string name="settings_section_icon_shapes">Icon shapes</string>
+    <string name="settings_rei_title">Random Expressive Icons (REI)</string>
+    <string name="settings_rei_desc">Assign a fixed Material 3 Expressive shape to each app deterministically.</string>
+    <string name="settings_rei_shuffle_desc">Generate a new random distribution for Home, Dock, and Drawer icons.</string>
+    <string name="settings_rei_shuffle_button">Shuffle</string>
+    <string name="settings_drawer_icon_morph_title">Drawer open animation</string>
+    <string name="settings_drawer_icon_morph_desc">Morph icons from a circle into their target shape whenever the app drawer opens.</string>
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_mode_title">Theme</string>
@@ -199,4 +206,11 @@
     <string name="settings_invocation_halo_style_title">Halo palette</string>
     <string name="halo_style_monet">Monet tones</string>
     <string name="halo_style_vibrant">Vibrant gradient</string>
+
+    <!-- Debug: REI Calibration -->
+    <string name="settings_section_debug">Debug</string>
+    <string name="settings_debug_rei_title">Random Expressive Icons (REI)</string>
+    <string name="settings_debug_rei_base_prob">Base shape probability (circle): %1$d%%</string>
+    <string name="settings_debug_rei_slider_desc">Calibrate live how often REI keeps the base shape versus expressive shapes.</string>
+    <string name="settings_debug_percent_label">%1$d%%</string>
 </resources>

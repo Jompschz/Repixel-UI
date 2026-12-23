@@ -62,6 +62,11 @@ private fun evaluateM3EShapeRadius(shape: M3EShape, theta: Float): Float {
     }
 }
 
+internal fun computeExpressiveIndicatorRotationDegrees(
+    activePosition: Float,
+    index: Int,
+): Float = (activePosition - index) * 60f
+
 /**
  * Material 3 Expressive page indicator driven continuously by [PagerState].
  * Inactive pages render as subtle 6.dp circles; the active page expands to ~12.dp
@@ -125,8 +130,12 @@ fun ExpressivePageIndicator(
                 val baseRadius = inactiveRadius + (activeRadius - inactiveRadius) * activity
                 val radius = baseRadius * (1f + midPop)
                 val targetShape = ExpressiveShapeSequence[index % ExpressiveShapeSequence.size]
-                // Rotation smoothly follows pager scroll fraction and index
-                val rotationDegrees = ((activePosition - index) * 42f) + (activity * 12f)
+                // Rotation smoothly sweeps through exact 60-degree symmetry across page transitions
+                // and settles strictly at 0 degrees when the pager is at rest.
+                val rotationDegrees = computeExpressiveIndicatorRotationDegrees(
+                    activePosition = activePosition,
+                    index = index,
+                )
 
                 morphPath.reset()
                 for (i in 0 until MORPH_SAMPLE_COUNT) {

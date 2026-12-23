@@ -82,13 +82,76 @@ class LauncherViewModel(
     private val _globalIconShape = MutableStateFlow(IconShape.CIRCLE)
     val globalIconShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
 
+    private val _isReiEnabled = MutableStateFlow(
+        uiShapePrefs.getBoolean(KEY_REI_ENABLED, false)
+    )
+    val isReiEnabled: StateFlow<Boolean> = _isReiEnabled.asStateFlow()
+
+    private val _reiSeed = MutableStateFlow(loadOrInitReiSeed())
+    val reiSeed: StateFlow<Long> = _reiSeed.asStateFlow()
+
+    private val _reiBaseShapeProbability = MutableStateFlow(
+        uiShapePrefs.getInt(KEY_REI_BASE_SHAPE_PROBABILITY, DEFAULT_REI_BASE_SHAPE_PROBABILITY)
+            .coerceIn(0, 100)
+    )
+    val reiBaseShapeProbability: StateFlow<Int> = _reiBaseShapeProbability.asStateFlow()
+
+    private val _isDrawerIconMorphEnabled = MutableStateFlow(
+        uiShapePrefs.getBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, true)
+    )
+    val isDrawerIconMorphEnabled: StateFlow<Boolean> = _isDrawerIconMorphEnabled.asStateFlow()
+
     private val _customIconShapes = MutableStateFlow(loadSavedCustomIconShapes())
     val customIconShapes: StateFlow<Map<String, IconShape>> = _customIconShapes.asStateFlow()
 
+    private val _reiCustomShapes = MutableStateFlow(loadSavedReiCustomIconShapes())
+    val reiCustomShapes: StateFlow<Map<String, IconShape>> = _reiCustomShapes.asStateFlow()
+
+    fun setReiEnabled(enabled: Boolean) {
+        if (_isReiEnabled.value == enabled) return
+        _isReiEnabled.value = enabled
+        uiShapePrefs.edit()
+            .putBoolean(KEY_REI_ENABLED, enabled)
+            .apply()
+    }
+
+    fun shuffleReiSeed() {
+        val previous = _reiSeed.value
+        var next = kotlin.random.Random.nextLong()
+        while (next == 0L || next == previous) {
+            next = kotlin.random.Random.nextLong()
+        }
+        _reiSeed.value = next
+        uiShapePrefs.edit()
+            .putLong(KEY_REI_SEED, next)
+            .apply()
+    }
+
+    fun setDrawerIconMorphEnabled(enabled: Boolean) {
+        if (_isDrawerIconMorphEnabled.value == enabled) return
+        _isDrawerIconMorphEnabled.value = enabled
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setReiBaseShapeProbability(probability: Int) {
+        val clamped = probability.coerceIn(0, 100)
+        if (_reiBaseShapeProbability.value == clamped) return
+        _reiBaseShapeProbability.value = clamped
+        uiShapePrefs.edit()
+            .putInt(KEY_REI_BASE_SHAPE_PROBABILITY, clamped)
+            .apply()
+    }
+
     fun setCustomIconShape(componentKey: String, shape: IconShape) {
         if (componentKey.isBlank()) return
+        if (_isReiEnabled.value) {
+            setReiCustomIconShape(componentKey, shape)
+            return
+        }
         if (shape == _globalIconShape.value) {
-            resetCustomIconShape(componentKey)
+            resetNormalCustomIconShape(componentKey)
             return
         }
         val current = _customIconShapes.value
@@ -104,15 +167,71 @@ class LauncherViewModel(
 
     fun resetCustomIconShape(componentKey: String) {
         if (componentKey.isBlank()) return
-        val current = _customIconShapes.value
-        if (!current.containsKey(componentKey)) return
+        if (_isReiEnabled.value) {
+            resetReiCustomIconShape(componentKey)
+        } else {
+            resetNormalCustomIconShape(componentKey)
+        }
+    }
+
+    private fun setReiCustomIconShape(key: String, shape: IconShape) {
+        val current = _reiCustomShapes.value
+        if (current[key] == shape) return
         val updated = current.toMutableMap().apply {
-            remove(componentKey)
+            put(key, shape)
+        }
+        _reiCustomShapes.value = updated
+        uiShapePrefs.edit()
+            .putString(KEY_REI_CUSTOM_SHAPE_PREFIX + key, shape.name)
+            .apply()
+    }
+
+    private fun resetReiCustomIconShape(key: String) {
+        val current = _reiCustomShapes.value
+        val packagePrefix = key.substringBefore('/', missingDelimiterValue = "")
+        val removedKeys = buildList {
+            if (current.containsKey(key)) add(key)
+            if (packagePrefix.isNotEmpty() && current.containsKey(packagePrefix)) add(packagePrefix)
+        }
+        if (removedKeys.isEmpty()) return
+        val updated = current.toMutableMap().apply {
+            removedKeys.forEach { remove(it) }
+        }
+        _reiCustomShapes.value = updated
+        uiShapePrefs.edit().apply {
+            removedKeys.forEach { remove(KEY_REI_CUSTOM_SHAPE_PREFIX + it) }
+        }.apply()
+    }
+
+    private fun resetNormalCustomIconShape(key: String) {
+        val current = _customIconShapes.value
+        val packagePrefix = key.substringBefore('/', missingDelimiterValue = "")
+        val removedKeys = buildList {
+            if (current.containsKey(key)) add(key)
+            if (packagePrefix.isNotEmpty() && current.containsKey(packagePrefix)) add(packagePrefix)
+        }
+        if (removedKeys.isEmpty()) return
+        val updated = current.toMutableMap().apply {
+            removedKeys.forEach { remove(it) }
         }
         _customIconShapes.value = updated
+        uiShapePrefs.edit().apply {
+            removedKeys.forEach { remove(KEY_CUSTOM_SHAPE_PREFIX + it) }
+        }.apply()
+    }
+
+    private fun loadOrInitReiSeed(): Long {
+        if (uiShapePrefs.contains(KEY_REI_SEED)) {
+            val saved = uiShapePrefs.getLong(KEY_REI_SEED, 0L)
+            if (saved != 0L) return saved
+        }
+        val generated = kotlin.random.Random.nextLong().let { seed ->
+            if (seed == 0L) DEFAULT_REI_SEED else seed
+        }
         uiShapePrefs.edit()
-            .remove(KEY_CUSTOM_SHAPE_PREFIX + componentKey)
+            .putLong(KEY_REI_SEED, generated)
             .apply()
+        return generated
     }
 
     private fun loadSavedCustomIconShapes(): Map<String, IconShape> {
@@ -122,6 +241,20 @@ class LauncherViewModel(
                 val componentKey = key.removePrefix(KEY_CUSTOM_SHAPE_PREFIX)
                 val parsed = IconShape.fromPersistedName(value)
                 if (componentKey.isNotEmpty() && parsed != _globalIconShape.value) {
+                    result[componentKey] = parsed
+                }
+            }
+        }
+        return result
+    }
+
+    private fun loadSavedReiCustomIconShapes(): Map<String, IconShape> {
+        val result = LinkedHashMap<String, IconShape>()
+        uiShapePrefs.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_REI_CUSTOM_SHAPE_PREFIX) && value is String) {
+                val componentKey = key.removePrefix(KEY_REI_CUSTOM_SHAPE_PREFIX)
+                val parsed = IconShape.fromPersistedName(value)
+                if (componentKey.isNotEmpty()) {
                     result[componentKey] = parsed
                 }
             }
@@ -1162,5 +1295,12 @@ class LauncherViewModel(
         const val KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE = "blur_global_wallpaper_in_drawer_mode"
         const val UI_SHAPE_PREFS_NAME = "repixel_ui_shape_prefs"
         const val KEY_CUSTOM_SHAPE_PREFIX = "custom_shape_"
+        const val KEY_REI_CUSTOM_SHAPE_PREFIX = "rei_custom_shape_"
+        const val KEY_REI_ENABLED = "rei_enabled"
+        const val KEY_REI_SEED = "rei_seed"
+        const val KEY_REI_BASE_SHAPE_PROBABILITY = "rei_base_shape_probability"
+        const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
+        const val DEFAULT_REI_SEED = 0x5245504958454C4CL
+        const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 50
     }
 }

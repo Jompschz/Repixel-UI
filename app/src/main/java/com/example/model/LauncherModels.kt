@@ -71,20 +71,22 @@ enum class IconShape(val visualScale: Float) {
     CIRCLE(visualScale = 1.00f),
     SQUIRCLE(visualScale = 0.99f),
     COOKIE_6_SIDED(visualScale = 1.09f),
-    COOKIE_4_SIDED(visualScale = 1.05f),
+    COOKIE_12_SIDED(visualScale = 1.07f),
     ROUNDED_HEXAGON(visualScale = 1.04f),
-    TEARDROP(visualScale = 1.02f),
+    SLANTED_PILL(visualScale = 1.00f),
     ;
 
     companion object {
         /**
          * Safely resolves a persisted [IconShape] name, migrating legacy shape identifiers
-         * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `CLOVER_4_LEAF` -> [COOKIE_4_SIDED]) and falling
-         * back to [CIRCLE] for unknown values instead of throwing.
+         * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `CLOVER_4_LEAF` / `COOKIE_4_SIDED` / `SOFT_DIAMOND` /
+         * `DIAMOND` -> [COOKIE_12_SIDED], `TEARDROP` -> [SLANTED_PILL]) and falling back to
+         * [CIRCLE] for unknown values instead of throwing.
          */
         fun fromPersistedName(rawName: String?): IconShape = when (rawName) {
             "PILL_ARCH" -> ROUNDED_HEXAGON
-            "CLOVER_4_LEAF" -> COOKIE_4_SIDED
+            "CLOVER_4_LEAF", "COOKIE_4_SIDED", "SOFT_DIAMOND", "DIAMOND" -> COOKIE_12_SIDED
+            "TEARDROP" -> SLANTED_PILL
             null -> CIRCLE
             else -> entries.firstOrNull { it.name == rawName } ?: CIRCLE
         }

@@ -6323,8 +6323,17 @@ class RepixelLauncherTest {
         composeRule.runOnUiThread {
             focusManagerRef?.clearFocus(force = true)
         }
-        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.mainClock.advanceTimeBy(16)
         composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+        composeRule.mainClock.advanceTimeBy(110)
+        val midReturnBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertTrue(
+            "Mid-reverse animation placeholder should glide smoothly from left toward center (${clearedFocusedBounds.left} -> ${midReturnBounds.left})",
+            midReturnBounds.left.value > clearedFocusedBounds.left.value + 2f &&
+                midReturnBounds.left.value < restingPlaceholderBounds.left.value - 2f,
+        )
+
+        composeRule.mainClock.advanceTimeBy(200)
         val unfocusedReturnBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
         val returnedCenterX = (unfocusedReturnBounds.left.value + unfocusedReturnBounds.right.value) / 2f
         assertEquals(
@@ -6333,5 +6342,184 @@ class RepixelLauncherTest {
             returnedCenterX,
             1.5f,
         )
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "es-w412dp-h915dp-420dpi")
+    fun unifiedSearchBar_closingDrawerWhileFocusedAnimatesBuscadorBackToCenterWithoutCut() {
+        var isDrawerOpenState by mutableStateOf(true)
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            RepixelTheme {
+                com.example.ui.components.UnifiedSearchBar(
+                    isDrawerOpen = isDrawerOpenState,
+                    searchQuery = "",
+                    requestSearchFocus = false,
+                    onSearchFocusHandled = {},
+                    onSearchQueryChanged = {},
+                    onOpenDrawerAndFocusSearch = {},
+                    onSubmitTopSearchMatch = {},
+                    onCloseDrawer = {},
+                    drawerProgress = { if (isDrawerOpenState) 1f else 0f },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        val inputBounds = composeRule.onNodeWithTag("drawer_search_input").getBoundsInRoot()
+        val restingPlaceholderBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        val centerX = (inputBounds.left.value + inputBounds.right.value) / 2f
+
+        // Focus search bar and wait until settled on left
+        composeRule.onNodeWithTag("drawer_search_input").performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        val leftSettledBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertEquals(inputBounds.left.value, leftSettledBounds.left.value, 1.5f)
+
+        // Close drawer while focused -> single Text stays mounted and glides smoothly back to center
+        isDrawerOpenState = false
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeBy(110)
+        val midCloseBounds = composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).getBoundsInRoot()
+        assertTrue(
+            "Closing drawer while focused must animate smoothly back to center instead of snapping",
+            midCloseBounds.left.value > leftSettledBounds.left.value + 2f &&
+                midCloseBounds.left.value < restingPlaceholderBounds.left.value - 2f,
+        )
+
+        composeRule.mainClock.advanceTimeBy(200)
+        val closedCenterBounds = composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).getBoundsInRoot()
+        assertEquals(
+            centerX,
+            (closedCenterBounds.left.value + closedCenterBounds.right.value) / 2f,
+            1.5f,
+        )
+    }
+
+    @Test
+    fun expressivePageIndicator_restingRotationIsZeroDegreesOnEveryPage() {
+        for (page in 0 until 6) {
+            assertEquals(
+                "Resting rotation must be 0 degrees on page $page",
+                0f,
+                com.example.ui.components.computeExpressiveIndicatorRotationDegrees(
+                    activePosition = page.toFloat(),
+                    index = page,
+                ),
+                0.0001f,
+            )
+        }
+        assertEquals(
+            60f,
+            com.example.ui.components.computeExpressiveIndicatorRotationDegrees(
+                activePosition = 3f,
+                index = 2,
+            ),
+            0.0001f,
+        )
+        assertEquals(
+            -60f,
+            com.example.ui.components.computeExpressiveIndicatorRotationDegrees(
+                activePosition = 1f,
+                index = 2,
+            ),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun homeDrawer_singlePageAndMultiPageKeepIdenticalGridAndDockBounds() {
+        assertSingleAndMultiPageBoundsUnchanged(LauncherMode.APP_DRAWER)
+    }
+
+    @Test
+    fun homeOnly_singlePageAndMultiPageKeepIdenticalGridAndDockBounds() {
+        assertSingleAndMultiPageBoundsUnchanged(LauncherMode.HOME_ONLY)
+    }
+
+    private fun assertSingleAndMultiPageBoundsUnchanged(mode: LauncherMode) {
+        var homeItemsState by mutableStateOf(
+            listOf(
+                ResolvedHomeItem(
+                    app = sampleApps[4],
+                    placement = HomeItemPlacement(
+                        packageName = sampleApps[4].packageName,
+                        componentKey = sampleApps[4].componentKey,
+                        page = 0,
+                        column = 0,
+                        row = 0,
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        homeItems = homeItemsState,
+                        homeOnlyItems = homeItemsState,
+                        launcherMode = mode,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+
+        val singlePageContainer = composeRule.onNodeWithTag("page_indicator_container").getBoundsInRoot()
+        val singlePagePager = composeRule.onNodeWithTag("home_pager").getBoundsInRoot()
+        val singlePageDock = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        composeRule.onNodeWithTag("page_indicator").assertDoesNotExist()
+        assertEquals(32f, (singlePageContainer.bottom - singlePageContainer.top).value, 0.5f)
+
+        homeItemsState = homeItemsState + ResolvedHomeItem(
+            app = sampleApps[5],
+            placement = HomeItemPlacement(
+                packageName = sampleApps[5].packageName,
+                componentKey = sampleApps[5].componentKey,
+                page = 1,
+                column = 0,
+                row = 0,
+            ),
+        )
+        composeRule.waitForIdle()
+
+        val multiPageContainer = composeRule.onNodeWithTag("page_indicator_container").getBoundsInRoot()
+        val multiPagePager = composeRule.onNodeWithTag("home_pager").getBoundsInRoot()
+        val multiPageDock = composeRule.onNodeWithTag("dock_container").getBoundsInRoot()
+        composeRule.onNodeWithTag("page_indicator").assertIsDisplayed()
+
+        assertEquals("Container top shifted for $mode", singlePageContainer.top.value, multiPageContainer.top.value, 0.5f)
+        assertEquals(
+            "Container height shifted for $mode",
+            (singlePageContainer.bottom - singlePageContainer.top).value,
+            (multiPageContainer.bottom - multiPageContainer.top).value,
+            0.5f,
+        )
+        assertEquals("Home pager bottom shifted for $mode", singlePagePager.bottom.value, multiPagePager.bottom.value, 0.5f)
+        assertEquals("Dock top shifted for $mode", singlePageDock.top.value, multiPageDock.top.value, 0.5f)
     }
 }

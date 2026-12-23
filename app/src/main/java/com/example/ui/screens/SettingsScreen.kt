@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,15 +32,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -74,6 +79,7 @@ import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
+import kotlin.math.roundToInt
 
 enum class SettingsRoute {
     MAIN,
@@ -136,6 +142,13 @@ fun SettingsScreen(
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
+    isReiEnabled: Boolean = false,
+    onToggleRei: (Boolean) -> Unit = {},
+    onShuffleReiSeed: () -> Unit = {},
+    isDrawerIconMorphEnabled: Boolean = true,
+    onToggleDrawerIconMorph: (Boolean) -> Unit = {},
+    reiBaseShapeProbability: Int = 50,
+    onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -256,6 +269,13 @@ fun SettingsScreen(
                                     if (pixelEdgeEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onTogglePixelEdge(enabled)
+                                    }
+                                },
+                                reiBaseShapeProbability = reiBaseShapeProbability,
+                                onChangeReiBaseShapeProbability = { probability ->
+                                    if (reiBaseShapeProbability != probability) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeReiBaseShapeProbability(probability)
                                     }
                                 },
                                 onNavigate = { target ->
@@ -379,6 +399,24 @@ fun SettingsScreen(
                                 onDismissBlurWallpaperOutdated = {
                                     RepixelHaptics.performSubtleTick(view, haptic)
                                     onDismissBlurWallpaperOutdated()
+                                },
+                                isReiEnabled = isReiEnabled,
+                                onToggleRei = { enabled ->
+                                    if (isReiEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleRei(enabled)
+                                    }
+                                },
+                                onShuffleReiSeed = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onShuffleReiSeed()
+                                },
+                                isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
+                                onToggleDrawerIconMorph = { enabled ->
+                                    if (isDrawerIconMorphEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleDrawerIconMorph(enabled)
+                                    }
                                 },
                             )
                         }
@@ -509,6 +547,8 @@ private fun SettingsMainMenu(
     onUpdateOutdatedBlur: () -> Unit = {},
     onDismissOutdatedBlur: () -> Unit = {},
     onTogglePixelEdge: (Boolean) -> Unit,
+    reiBaseShapeProbability: Int = 50,
+    onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
 ) {
     if (showOutdatedBlurBanner) {
@@ -602,6 +642,134 @@ private fun SettingsMainMenu(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+    Text(
+        text = stringResource(R.string.settings_section_debug),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(start = 6.dp, top = 2.dp)
+            .testTag("settings_debug_header"),
+    )
+    ReiDebugSettingsCard(
+        reiBaseShapeProbability = reiBaseShapeProbability,
+        onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
+    )
+}
+
+@Composable
+private fun ReiDebugSettingsCard(
+    reiBaseShapeProbability: Int,
+    onChangeReiBaseShapeProbability: (Int) -> Unit,
+) {
+    val probabilityLabel = stringResource(
+        R.string.settings_debug_rei_base_prob,
+        reiBaseShapeProbability,
+    )
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_debug_section"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.BugReport,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_debug_rei_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_rei_slider_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = probabilityLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("rei_base_probability_value"),
+            )
+
+            Slider(
+                value = reiBaseShapeProbability.toFloat(),
+                onValueChange = { rawValue ->
+                    val stepped = ((rawValue / 5f).roundToInt() * 5).coerceIn(0, 100)
+                    if (stepped != reiBaseShapeProbability) {
+                        onChangeReiBaseShapeProbability(stepped)
+                    }
+                },
+                valueRange = 0f..100f,
+                steps = 19,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = probabilityLabel }
+                    .testTag("rei_base_probability_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 0),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 50),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 100),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

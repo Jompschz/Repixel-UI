@@ -307,7 +307,7 @@ fun HomeWithDrawerScreen(
                 }
                 val pageCount = basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
                 val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
-                val indicatorReservedDp = if (pageCount > 1) 28.dp else 0.dp
+                val indicatorReservedDp = 32.dp
 
                 val gridVerticalPadding = if (showHomeAppLabels) 4.dp else 8.dp
                 // Reserve space at bottom for Dock + indicator/pill + 20.dp gap + shared UnifiedSearchBar (60.dp)
@@ -623,19 +623,25 @@ fun HomeWithDrawerScreen(
                         )
                     }
 
-                    if (pageCount > 1) {
-                        ExpressivePageIndicator(
-                            pagerState = pagerState,
-                            pageCount = pageCount,
-                            modifier = Modifier
-                                .padding(top = 6.dp, bottom = 10.dp)
-                                .graphicsLayer {
-                                    alpha = (1f - clampedOverview * 1.6f).coerceIn(0f, 1f)
-                                }
-                                .testTag("page_indicator"),
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.height(bottomGap))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(32.dp)
+                            .testTag("page_indicator_container")
+                            .padding(top = 6.dp, bottom = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (pageCount > 1) {
+                            ExpressivePageIndicator(
+                                pagerState = pagerState,
+                                pageCount = pageCount,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        alpha = (1f - clampedOverview * 1.6f).coerceIn(0f, 1f)
+                                    }
+                                    .testTag("page_indicator"),
+                            )
+                        }
                     }
 
                     DockBar(

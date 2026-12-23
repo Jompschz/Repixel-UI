@@ -90,9 +90,11 @@ import com.example.model.ProcessedAppIcon
 import com.example.ui.components.AppGridItem
 import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.LocalBlurredWallpaper
+import com.example.ui.components.LocalDrawerIconMorphEnabled
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.LocalUseBlurredSurfaces
+import com.example.ui.components.computeDrawerIconMorphProgress
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
@@ -160,6 +162,8 @@ fun AppDrawerOverlay(
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
+
+    val isDrawerIconMorphEnabled = LocalDrawerIconMorphEnabled.current
 
     LaunchedEffect(isDrawerOpen) {
         if (isDrawerOpen) {
@@ -565,6 +569,11 @@ fun AppDrawerOverlay(
                                             { rootPos, iconTopLeft ->
                                                 handler(app, rootPos, iconTopLeft)
                                             }
+                                        },
+                                        morphFromCircleProgress = if (isDrawerIconMorphEnabled) {
+                                            { computeDrawerIconMorphProgress(drawerProgress.value) }
+                                        } else {
+                                            null
                                         },
                                     )
                                 }

@@ -29,8 +29,19 @@
     <string name="action_unpin_from_dock">Quitar del dock</string>
     <string name="action_app_info">Información de la app</string>
     <string name="context_menu_app_info">Info. de la app</string>
+    <string name="context_menu_icon_shape">Forma</string>
     <string name="context_menu_remove_home">Quitar de la Home</string>
     <string name="context_menu_uninstall">Desinstalar</string>
+    <string name="icon_shape_sheet_title">Forma del ícono</string>
+    <string name="icon_shape_sheet_subtitle">Personaliza la forma para %1$s</string>
+    <string name="icon_shape_reset">Restablecer</string>
+    <string name="icon_shape_circle">Círculo</string>
+    <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_cookie_6_sided">Galleta</string>
+    <string name="icon_shape_cookie_12_sided">Galleta 12 lados</string>
+    <string name="icon_shape_rounded_hexagon">Hexágono</string>
+    <string name="icon_shape_slanted_pill">Cápsula</string>
+    <string name="cd_icon_shape_preview">Vista previa de %1$s con forma %2$s</string>
     <string name="dock_full_message">El dock admite hasta 4 apps. Quita una primero.</string>
     <string name="launch_error_message">No se pudo abrir %1$s</string>
     <string name="remove_from_home_zone">Quitar de la Home</string>
@@ -81,6 +92,13 @@
     <string name="bevel_strength_medium_label">Duro</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
+    <string name="settings_section_icon_shapes">Formas de íconos</string>
+    <string name="settings_rei_title">Random Expressive Icons (REI)</string>
+    <string name="settings_rei_desc">Asigna de forma determinista una forma Material 3 Expressive fija a cada app.</string>
+    <string name="settings_rei_shuffle_desc">Genera una nueva distribución aleatoria para los íconos de Home, Dock y Cajón.</string>
+    <string name="settings_rei_shuffle_button">Re-mezclar</string>
+    <string name="settings_drawer_icon_morph_title">Animación al abrir el cajón</string>
+    <string name="settings_drawer_icon_morph_desc">Transforma los íconos desde un círculo hacia su forma asignada cada vez que se abre el cajón.</string>
 
     <string name="settings_section_appearance">Apariencia</string>
     <string name="settings_theme_mode_title">Tema</string>
@@ -186,4 +204,11 @@
     <string name="settings_invocation_halo_style_title">Paleta del halo</string>
     <string name="halo_style_monet">Tonos Monet</string>
     <string name="halo_style_vibrant">Degradado vibrante</string>
+
+    <!-- Debug: Calibración REI -->
+    <string name="settings_section_debug">Debug</string>
+    <string name="settings_debug_rei_title">Random Expressive Icons (REI)</string>
+    <string name="settings_debug_rei_base_prob">Probabilidad forma base (círculo): %1$d%%</string>
+    <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
+    <string name="settings_debug_percent_label">%1$d%%</string>
 </resources>

@@ -1,5 +1,7 @@
 package com.example
 
+import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
@@ -14,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,15 +57,33 @@ import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ThemeMode
+import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.LocalCustomIconShapes
+import com.example.ui.components.LocalDrawerIconMorphEnabled
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import com.example.model.LauncherMode
+import com.example.model.SearchSpherePosition
+import com.example.ui.components.LocalEnhancedIconsEnabled
+import com.example.ui.components.LocalGlobalIconShape
+import com.example.ui.components.LocalIconBevelSoftGlowEnabled
+import com.example.ui.components.LocalIconBevelStrength
+import com.example.ui.components.LocalReiBaseShapeProbability
+import com.example.ui.components.LocalReiCustomIconShapes
+import com.example.ui.components.LocalReiEnabled
+import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.MorphPolygonShape
+import com.example.ui.components.computeDrawerIconMorphProgress
+import com.example.ui.components.resolveEffectiveIconShape
+import com.example.ui.components.resolveReiIconShape
 import com.example.ui.components.toComposeShape
 import com.example.ui.components.toRoundedPolygon
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.IconsAppearanceSettingsContent
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelTheme
 import com.example.ui.util.IconLayerCacheKey
 import com.example.ui.util.UnclippedAppIconLoader
@@ -111,10 +132,12 @@ class IconShapeMorphingTest {
             val right = bounds[2]
             val bottom = bounds[3]
 
-            assertTrue("$shape left=$left out of [0,1]", left >= -0.02f && left <= 1.02f)
-            assertTrue("$shape top=$top out of [0,1]", top >= -0.02f && top <= 1.02f)
-            assertTrue("$shape right=$right out of [0,1]", right >= -0.02f && right <= 1.02f)
-            assertTrue("$shape bottom=$bottom out of [0,1]", bottom >= -0.02f && bottom <= 1.02f)
+            val minAllowed = if (shape == IconShape.SLANTED_PILL) -0.06f else -0.02f
+            val maxAllowed = if (shape == IconShape.SLANTED_PILL) 1.06f else 1.02f
+            assertTrue("$shape left=$left out of [$minAllowed,$maxAllowed]", left >= minAllowed && left <= maxAllowed)
+            assertTrue("$shape top=$top out of [$minAllowed,$maxAllowed]", top >= minAllowed && top <= maxAllowed)
+            assertTrue("$shape right=$right out of [$minAllowed,$maxAllowed]", right >= minAllowed && right <= maxAllowed)
+            assertTrue("$shape bottom=$bottom out of [$minAllowed,$maxAllowed]", bottom >= minAllowed && bottom <= maxAllowed)
 
             val centerX = (left + right) / 2f
             val centerY = (top + bottom) / 2f
@@ -145,10 +168,15 @@ class IconShapeMorphingTest {
                     assertTrue("Expected Outline.Generic for $start -> $end at $progress", outline is Outline.Generic)
                     val pathBounds = (outline as Outline.Generic).path.getBounds()
                     assertFalse("Path bounds should not be empty for $start -> $end at $progress", pathBounds.isEmpty)
-                    assertTrue("Path left=${pathBounds.left} exceeded bounds", pathBounds.left >= -4f)
-                    assertTrue("Path top=${pathBounds.top} exceeded bounds", pathBounds.top >= -4f)
-                    assertTrue("Path right=${pathBounds.right} exceeded bounds", pathBounds.right <= targetSize.width + 4f)
-                    assertTrue("Path bottom=${pathBounds.bottom} exceeded bounds", pathBounds.bottom <= targetSize.height + 4f)
+                    val allowance = if (start == IconShape.SLANTED_PILL || end == IconShape.SLANTED_PILL) {
+                        targetSize.width * 0.06f
+                    } else {
+                        4f
+                    }
+                    assertTrue("Path left=${pathBounds.left} exceeded bounds", pathBounds.left >= -allowance)
+                    assertTrue("Path top=${pathBounds.top} exceeded bounds", pathBounds.top >= -allowance)
+                    assertTrue("Path right=${pathBounds.right} exceeded bounds", pathBounds.right <= targetSize.width + allowance)
+                    assertTrue("Path bottom=${pathBounds.bottom} exceeded bounds", pathBounds.bottom <= targetSize.height + allowance)
                 }
             }
         }
@@ -291,11 +319,17 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("icon_shape_preview_label").performScrollTo().assertTextEquals("Cookie")
         composeRule.onNodeWithTag("icon_shape_reset_button").performScrollTo().assertIsEnabled()
 
-        // Select Cookie 4-Sided -> morphs from Cookie to Cookie 4 with Expressive rotation & scale lerp
-        composeRule.onNodeWithTag("icon_shape_option_cookie_4_sided").performScrollTo().performClick()
+        // Select Cookie 12-Sided -> morphs from Cookie 6 to Cookie 12 with Expressive rotation & scale lerp
+        composeRule.onNodeWithTag("icon_shape_option_cookie_12_sided").performScrollTo().performClick()
         composeRule.waitForIdle()
-        assertEquals(IconShape.COOKIE_4_SIDED, customShapes[testApp.componentKey])
-        composeRule.onNodeWithTag("icon_shape_preview_label").performScrollTo().assertTextEquals("Cookie 4")
+        assertEquals(IconShape.COOKIE_12_SIDED, customShapes[testApp.componentKey])
+        composeRule.onNodeWithTag("icon_shape_preview_label").performScrollTo().assertTextEquals("Cookie 12-sided")
+
+        // Select Slanted Pill -> morphs to Slanted pill with Expressive rotation & scale lerp
+        composeRule.onNodeWithTag("icon_shape_option_slanted_pill").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconShape.SLANTED_PILL, customShapes[testApp.componentKey])
+        composeRule.onNodeWithTag("icon_shape_preview_label").performScrollTo().assertTextEquals("Slanted pill")
 
         // Select Rounded Hexagon -> morphs to Hexagon with Expressive rotation & scale lerp
         composeRule.onNodeWithTag("icon_shape_option_rounded_hexagon").performScrollTo().performClick()
@@ -316,16 +350,20 @@ class IconShapeMorphingTest {
     fun iconShape_visualScaleMatchesExpectedOpticalCompensation() {
         assertEquals(1.00f, IconShape.CIRCLE.visualScale, 0.0001f)
         assertEquals(0.99f, IconShape.SQUIRCLE.visualScale, 0.0001f)
-        assertEquals(1.02f, IconShape.TEARDROP.visualScale, 0.0001f)
+        assertEquals(1.00f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.ROUNDED_HEXAGON.visualScale, 0.0001f)
-        assertEquals(1.05f, IconShape.COOKIE_4_SIDED.visualScale, 0.0001f)
+        assertEquals(1.07f, IconShape.COOKIE_12_SIDED.visualScale, 0.0001f)
         assertEquals(1.09f, IconShape.COOKIE_6_SIDED.visualScale, 0.0001f)
     }
 
     @Test
     fun iconShape_fromPersistedNameMigratesLegacyShapesSafely() {
         assertEquals(IconShape.ROUNDED_HEXAGON, IconShape.fromPersistedName("PILL_ARCH"))
-        assertEquals(IconShape.COOKIE_4_SIDED, IconShape.fromPersistedName("CLOVER_4_LEAF"))
+        assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("CLOVER_4_LEAF"))
+        assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("COOKIE_4_SIDED"))
+        assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("SOFT_DIAMOND"))
+        assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("DIAMOND"))
+        assertEquals(IconShape.SLANTED_PILL, IconShape.fromPersistedName("TEARDROP"))
         assertEquals(IconShape.CIRCLE, IconShape.fromPersistedName("UNKNOWN_REMOVED_SHAPE"))
         assertEquals(IconShape.CIRCLE, IconShape.fromPersistedName(null))
 
@@ -673,5 +711,530 @@ class IconShapeMorphingTest {
         composeRule.waitForIdle()
         assertEquals(1, clickedApps.size)
         assertEquals("com.example.app0", clickedApps.first().packageName)
+    }
+
+    @Test
+    fun resolveReiIconShape_isDeterministicAndIsolatesNormalVsReiCustomMaps() {
+        val seed = 123456789L
+        val packages = (1..24).map { "com.example.package$it" }
+        val firstRun = packages.map { resolveReiIconShape(it, seed) }
+        val secondRun = packages.map { resolveReiIconShape(it, seed) }
+        assertEquals(firstRun, secondRun)
+        assertTrue(
+            "Expected REI to assign multiple distinct shapes across 24 apps",
+            firstRun.toSet().size >= 4,
+        )
+
+        val reiShape = resolveReiIconShape(testApp.packageName, seed)
+        // REI disabled -> ignores reiCustomShapes and falls back to globalIconShape unless customIconShapes has entry
+        assertEquals(
+            IconShape.CIRCLE,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = false,
+                reiSeed = seed,
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.COOKIE_12_SIDED),
+            ),
+        )
+        assertEquals(
+            IconShape.ROUNDED_HEXAGON,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = mapOf(testApp.packageName to IconShape.ROUNDED_HEXAGON),
+                isReiEnabled = false,
+                reiSeed = seed,
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.COOKIE_12_SIDED),
+            ),
+        )
+
+        // REI enabled -> ignores normal customIconShapes and uses deterministic REI shape unless reiCustomShapes has entry
+        assertEquals(
+            reiShape,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = mapOf(testApp.componentKey to IconShape.ROUNDED_HEXAGON),
+                isReiEnabled = true,
+                reiSeed = seed,
+                reiCustomShapes = emptyMap(),
+            ),
+        )
+        // reiCustomShapes (even CIRCLE, keyed by packageName or componentKey) takes precedence over REI seed
+        assertEquals(
+            IconShape.CIRCLE,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = mapOf(testApp.componentKey to IconShape.ROUNDED_HEXAGON),
+                isReiEnabled = true,
+                reiSeed = seed,
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.CIRCLE),
+            ),
+        )
+    }
+
+    @Test
+    fun launcherViewModel_isolatesNormalAndReiCustomMapsPersistsAndResetsPerMode() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val initialVm = LauncherViewModel(app)
+        assertFalse(initialVm.isReiEnabled.value)
+        assertTrue(initialVm.isDrawerIconMorphEnabled.value)
+        assertTrue(initialVm.customIconShapes.value.isEmpty())
+        assertTrue(initialVm.reiCustomShapes.value.isEmpty())
+        val initialSeed = initialVm.reiSeed.value
+        assertNotEquals(0L, initialSeed)
+
+        // Normal mode: save manual override -> writes ONLY to customIconShapes, leaves reiCustomShapes empty
+        initialVm.setCustomIconShape(testApp.componentKey, IconShape.SQUIRCLE)
+        assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
+        assertTrue(initialVm.reiCustomShapes.value.isEmpty())
+
+        // Toggle drawer morph independently while REI remains OFF
+        initialVm.setDrawerIconMorphEnabled(false)
+        assertFalse(initialVm.isDrawerIconMorphEnabled.value)
+        assertFalse(initialVm.isReiEnabled.value)
+
+        // Enable REI -> save manual override (CIRCLE) -> writes ONLY to reiCustomShapes, keeps customIconShapes intact
+        initialVm.setReiEnabled(true)
+        initialVm.setCustomIconShape(testApp.componentKey, IconShape.CIRCLE)
+        assertEquals(IconShape.CIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
+        assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
+
+        // Shuffle seed -> changes reiSeed while keeping reiCustomShapes intact
+        initialVm.shuffleReiSeed()
+        val shuffledSeed = initialVm.reiSeed.value
+        assertNotEquals(initialSeed, shuffledSeed)
+        assertEquals(IconShape.CIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
+
+        // New ViewModel instance restores all persisted values & both independent exception maps
+        val reloadedVm = LauncherViewModel(app)
+        assertTrue(reloadedVm.isReiEnabled.value)
+        assertEquals(shuffledSeed, reloadedVm.reiSeed.value)
+        assertFalse(reloadedVm.isDrawerIconMorphEnabled.value)
+        assertEquals(IconShape.CIRCLE, reloadedVm.reiCustomShapes.value[testApp.componentKey])
+        assertEquals(IconShape.SQUIRCLE, reloadedVm.customIconShapes.value[testApp.componentKey])
+
+        // Reset in REI mode removes ONLY from reiCustomShapes (normal customIconShapes stays intact)
+        reloadedVm.resetCustomIconShape(testApp.componentKey)
+        assertFalse(reloadedVm.reiCustomShapes.value.containsKey(testApp.componentKey))
+        assertEquals(IconShape.SQUIRCLE, reloadedVm.customIconShapes.value[testApp.componentKey])
+
+        // Switch back to normal mode and Reset removes from customIconShapes
+        reloadedVm.setReiEnabled(false)
+        reloadedVm.resetCustomIconShape(testApp.componentKey)
+        assertFalse(reloadedVm.customIconShapes.value.containsKey(testApp.componentKey))
+    }
+
+    @Test
+    fun iconsAppearanceSettings_reiRevealsShuffleOnlyWhenEnabledAndDrawerMorphIsIndependent() {
+        var reiEnabled by mutableStateOf(false)
+        var drawerMorphEnabled by mutableStateOf(true)
+        var shuffleCount by mutableIntStateOf(0)
+
+        composeRule.setContent {
+            RepixelTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = true,
+                        enhancedIconsEnabled = true,
+                        themedIconsEnabled = false,
+                        currentBevelStrength = IconBevelStrength.LOW,
+                        bevelSoftGlowEnabled = true,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = true,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = reiEnabled,
+                        onToggleRei = { reiEnabled = it },
+                        onShuffleReiSeed = { shuffleCount++ },
+                        isDrawerIconMorphEnabled = drawerMorphEnabled,
+                        onToggleDrawerIconMorph = { drawerMorphEnabled = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsOff()
+        composeRule.onNodeWithTag("rei_shuffle_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_icon_morph_switch").performScrollTo().assertIsOn()
+
+        // Toggle drawer morph animation OFF while REI stays OFF
+        composeRule.onNodeWithTag("drawer_icon_morph_switch").performClick()
+        composeRule.waitForIdle()
+        assertFalse(drawerMorphEnabled)
+        assertFalse(reiEnabled)
+        composeRule.onNodeWithTag("drawer_icon_morph_switch").assertIsOff()
+
+        // Enable REI -> Shuffle button becomes visible & clickable
+        composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(reiEnabled)
+        composeRule.onNodeWithTag("rei_shuffle_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, shuffleCount)
+    }
+
+    @Test
+    fun appDrawerOverlay_morphsIconsOnOpenWithoutBlockingInteraction() {
+        val sampleApps = listOf(
+            AppInfo("Alpha", "com.example.alpha", "AlphaActivity"),
+            AppInfo("Beta", "com.example.beta", "BetaActivity"),
+        )
+        val clickedApps = mutableListOf<AppInfo>()
+        var drawerMorphEnabled by mutableStateOf(true)
+        lateinit var drawerProgressRef: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
+
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            RepixelTheme {
+                CompositionLocalProvider(
+                    LocalReiEnabled provides true,
+                    LocalReiSeed provides 987654321L,
+                    LocalDrawerIconMorphEnabled provides drawerMorphEnabled,
+                ) {
+                    val drawerProgress = remember { Animatable(0.1f) }
+                    drawerProgressRef = drawerProgress
+                    AppDrawerOverlay(
+                        apps = sampleApps,
+                        gridSize = HomeGridSize.GRID_4X6,
+                        iconSizeOption = AppIconSizeOption.MEDIUM,
+                        isLoading = false,
+                        searchQuery = "",
+                        isDrawerOpen = true,
+                        drawerProgress = drawerProgress,
+                        containerHeightPx = 800f,
+                        loadIcon = { null },
+                        getCachedIcon = { null },
+                        rootCoordinates = { null },
+                        onAppClick = { clickedApps += it },
+                        onAppLongClick = {},
+                        onStartAppDrag = { _, _ -> },
+                        onInteractiveDrawerDraggingChanged = {},
+                        onCloseDrawer = {},
+                    )
+                }
+            }
+        }
+
+        // While drawer is below 25% open, icons remain interactive and stay in base circle form
+        composeRule.mainClock.advanceTimeBy(64L)
+        assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
+
+        // Dragging smoothly through mid-range (62.5%) drives proportional continuous morph progress (0.5f)
+        composeRule.runOnUiThread {
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.625f) }
+        }
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
+
+        // Releasing with spring overshoot (> 1f) clamps cleanly to 1f without blocking clicks
+        composeRule.runOnUiThread {
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(1.08f) }
+        }
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertEquals(1f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
+        composeRule.onNodeWithText("Alpha").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertEquals(1, clickedApps.size)
+
+        // Scrubbing back down below 0.25f returns smoothly to 0f
+        composeRule.runOnUiThread {
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.15f) }
+        }
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
+
+        // Disabling drawer morph keeps drawer interactive with direct resting shapes at any progress
+        composeRule.runOnUiThread {
+            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(1f) }
+        }
+        drawerMorphEnabled = false
+        composeRule.mainClock.advanceTimeBy(64L)
+        composeRule.onNodeWithText("Beta").assertIsDisplayed().performClick()
+        composeRule.mainClock.advanceTimeBy(32L)
+        assertEquals(2, clickedApps.size)
+    }
+
+    @Test
+    fun resolveReiIconShape_respectsBaseProbabilityBucketsAndCustomShapePriority() {
+        val seed = 42424242L
+        val packages = (1..200).map { "com.example.weighted$it" }
+
+        // 100% -> every package receives baseShape
+        val allCircle = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 100,
+                baseShape = IconShape.CIRCLE,
+            )
+        }
+        assertTrue(allCircle.all { it == IconShape.CIRCLE })
+
+        // 0% -> zero packages receive baseShape, and remaining shapes are distributed evenly
+        val noCircle = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 0,
+                baseShape = IconShape.CIRCLE,
+            )
+        }
+        assertTrue(noCircle.none { it == IconShape.CIRCLE })
+        val expressiveOnly = IconShape.entries.filter { it != IconShape.CIRCLE }
+        assertEquals(expressiveOnly.toSet(), noCircle.toSet())
+        expressiveOnly.forEach { shape ->
+            val count = noCircle.count { it == shape }
+            assertTrue("Expected roughly even count for $shape, got $count", count in 20..65)
+        }
+
+        // 50% -> balanced split between baseShape and expressive shapes
+        val halfWeighted = packages.map {
+            resolveReiIconShape(
+                packageName = it,
+                reiSeed = seed,
+                baseShapeProbability = 50,
+                baseShape = IconShape.CIRCLE,
+            )
+        }
+        val baseCount = halfWeighted.count { it == IconShape.CIRCLE }
+        assertTrue("Expected roughly 50% circles out of 200, got $baseCount", baseCount in 75..125)
+
+        // Manual reiCustomShapes exception always takes precedence even at 100% base probability
+        assertEquals(
+            IconShape.COOKIE_6_SIDED,
+            resolveEffectiveIconShape(
+                componentKey = testApp.componentKey,
+                packageName = testApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = seed,
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.COOKIE_6_SIDED),
+                reiBaseShapeProbability = 100,
+            ),
+        )
+    }
+
+    @Test
+    fun launcherViewModel_persistsReiBaseShapeProbabilityInZeroToHundredRange() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val initialVm = LauncherViewModel(app)
+        assertEquals(50, initialVm.reiBaseShapeProbability.value)
+
+        initialVm.setReiBaseShapeProbability(75)
+        assertEquals(75, initialVm.reiBaseShapeProbability.value)
+
+        initialVm.setReiBaseShapeProbability(150)
+        assertEquals(100, initialVm.reiBaseShapeProbability.value)
+
+        initialVm.setReiBaseShapeProbability(-20)
+        assertEquals(0, initialVm.reiBaseShapeProbability.value)
+
+        initialVm.setReiBaseShapeProbability(35)
+        val reloadedVm = LauncherViewModel(app)
+        assertEquals(35, reloadedVm.reiBaseShapeProbability.value)
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(sdk = [36], qualifiers = "es-w412dp-h915dp-420dpi")
+    fun settingsScreen_debugSectionSliderUpdatesProbabilityAndLiveComposition() {
+        var probabilityState by mutableIntStateOf(50)
+        var lastObservedEffectiveShape: IconShape? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                CompositionLocalProvider(
+                    LocalReiEnabled provides true,
+                    LocalReiSeed provides 999L,
+                    LocalGlobalIconShape provides IconShape.CIRCLE,
+                    LocalReiBaseShapeProbability provides probabilityState,
+                ) {
+                    lastObservedEffectiveShape = resolveEffectiveIconShape(
+                        componentKey = testApp.componentKey,
+                        packageName = testApp.packageName,
+                        globalIconShape = LocalGlobalIconShape.current,
+                        customIconShapes = emptyMap(),
+                        isReiEnabled = LocalReiEnabled.current,
+                        reiSeed = LocalReiSeed.current,
+                        reiBaseShapeProbability = LocalReiBaseShapeProbability.current,
+                    )
+                    SettingsScreen(
+                        currentMode = LauncherMode.APP_DRAWER,
+                        currentGridSize = HomeGridSize.GRID_4X6,
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = true,
+                        showDockBackground = true,
+                        currentSearchSpherePosition = SearchSpherePosition.LEFT,
+                        hapticsEnabled = false,
+                        pixelEdgeEnabled = false,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = false,
+                        isDefaultLauncher = true,
+                        dockCount = 4,
+                        onSelectMode = {},
+                        onSelectGridSize = {},
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleShowDockBackground = {},
+                        onSelectSearchSpherePosition = {},
+                        onToggleHaptics = {},
+                        onTogglePixelEdge = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        onOpenDefaultLauncherSettings = {},
+                        onResetDock = {},
+                        onBack = {},
+                        isReiEnabled = true,
+                        reiBaseShapeProbability = probabilityState,
+                        onChangeReiBaseShapeProbability = { probabilityState = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("settings_debug_header").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_debug_header").assertTextEquals("Debug")
+        composeRule.onNodeWithTag("rei_base_probability_value")
+            .performScrollTo()
+            .assertTextEquals("Probabilidad forma base (círculo): 50%")
+
+        composeRule.onNodeWithTag("rei_base_probability_slider")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
+        composeRule.waitForIdle()
+
+        assertEquals(100, probabilityState)
+        assertEquals(IconShape.CIRCLE, lastObservedEffectiveShape)
+        composeRule.onNodeWithTag("rei_base_probability_value")
+            .assertTextEquals("Probabilidad forma base (círculo): 100%")
+
+        composeRule.onNodeWithTag("rei_base_probability_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        composeRule.waitForIdle()
+
+        assertEquals(0, probabilityState)
+        assertTrue(lastObservedEffectiveShape != IconShape.CIRCLE)
+        composeRule.onNodeWithTag("rei_base_probability_value")
+            .assertTextEquals("Probabilidad forma base (círculo): 0%")
+    }
+
+    @Test
+    fun cookie12SidedAndFattenedSlantedPill_stayNormalizedAndMorphSmoothlyFromCircle() {
+        val density = Density(2f)
+        val canvasSize = Size(100f, 100f)
+
+        val cookiePolygon = IconShape.COOKIE_12_SIDED.toRoundedPolygon()
+        val cookieBounds = cookiePolygon.calculateBounds()
+        assertTrue(cookieBounds[0] >= -0.01f && cookieBounds[1] >= -0.01f)
+        assertTrue(cookieBounds[2] <= 1.01f && cookieBounds[3] <= 1.01f)
+        assertTrue(
+            "Expected COOKIE_12_SIDED to avoid degenerate sub-pixel micro-cubics",
+            cookiePolygon.cubics.none { c ->
+                kotlin.math.hypot((c.anchor1X - c.anchor0X).toDouble(), (c.anchor1Y - c.anchor0Y).toDouble()) < 0.01
+            },
+        )
+
+        val pillPolygon = IconShape.SLANTED_PILL.toRoundedPolygon()
+        val pillBounds = FloatArray(4).also { pillPolygon.calculateBounds(it, approximate = false) }
+        val pillWidth = pillBounds[2] - pillBounds[0]
+        val pillHeight = pillBounds[3] - pillBounds[1]
+        assertEquals(0.5f, (pillBounds[0] + pillBounds[2]) / 2f, 0.002f)
+        assertEquals(0.5f, (pillBounds[1] + pillBounds[3]) / 2f, 0.002f)
+        assertTrue("Expected optically compensated pill width in [1.04, 1.12], got $pillWidth", pillWidth in 1.04f..1.12f)
+        assertTrue("Expected optically compensated pill height in [1.04, 1.12], got $pillHeight", pillHeight in 1.04f..1.12f)
+        assertEquals(1.00f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
+
+        for (shape in listOf(IconShape.COOKIE_12_SIDED, IconShape.SLANTED_PILL)) {
+            val morph = Morph(IconShape.CIRCLE.toRoundedPolygon(), shape.toRoundedPolygon())
+            for (fraction in listOf(0f, 0.35f, 0.7f, 1f)) {
+                val outline = MorphPolygonShape(morph, fraction).createOutline(
+                    size = canvasSize,
+                    layoutDirection = LayoutDirection.Ltr,
+                    density = density,
+                )
+                assertTrue(outline is Outline.Generic)
+            }
+        }
+    }
+
+    @Test
+    fun computeDrawerIconMorphProgress_clampsAndRemapsContinuousRange() {
+        assertEquals(0f, computeDrawerIconMorphProgress(-0.25f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0f), 0.0001f)
+        assertEquals(0f, computeDrawerIconMorphProgress(0.25f), 0.0001f)
+        assertEquals(0.5f, computeDrawerIconMorphProgress(0.625f), 0.0001f)
+        assertEquals(1f, computeDrawerIconMorphProgress(1f), 0.0001f)
+        assertEquals(1f, computeDrawerIconMorphProgress(1.20f), 0.0001f)
+    }
+
+    @Test
+    fun iconShapePickerBottomSheet_switchesToCookie12AndSlantedPillWithBevelsWithoutHanging() {
+        var selectedShape by mutableStateOf(IconShape.CIRCLE)
+
+        composeRule.setContent {
+            RepixelTheme {
+                CompositionLocalProvider(
+                    LocalEnhancedIconsEnabled provides true,
+                    LocalIconBevelStrength provides IconBevelStrength.MEDIUM,
+                    LocalIconBevelSoftGlowEnabled provides true,
+                ) {
+                    IconShapePickerBottomSheet(
+                        app = testApp,
+                        currentShape = selectedShape,
+                        globalIconShape = IconShape.CIRCLE,
+                        hasCustomOverride = selectedShape != IconShape.CIRCLE,
+                        loadIcon = { null },
+                        getCachedIcon = { null },
+                        onSelectShape = { selectedShape = it },
+                        onResetShape = { selectedShape = IconShape.CIRCLE },
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        listOf(
+            IconShape.COOKIE_12_SIDED,
+            IconShape.SLANTED_PILL,
+            IconShape.COOKIE_6_SIDED,
+            IconShape.COOKIE_12_SIDED,
+            IconShape.SLANTED_PILL,
+        ).forEach { target ->
+            composeRule.onNodeWithTag("icon_shape_option_${target.name.lowercase()}")
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
+            assertEquals(target, selectedShape)
+        }
     }
 }
