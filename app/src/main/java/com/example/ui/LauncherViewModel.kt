@@ -756,6 +756,8 @@ class LauncherViewModel(
 
     private var iconPreloadJob: Job? = null
     private var initialWarmupJob: Job? = null
+    private var unclippedRewarmJob: Job? = null
+    private var unclippedRewarmRequestSeq: Long = 0L
 
     fun refreshInstalledApps(changedPackageName: String? = null) {
         viewModelScope.launch {
@@ -796,9 +798,9 @@ class LauncherViewModel(
         }
     }
 
-    private fun resolveDarkThemeForIconCache(): Boolean {
+    private fun resolveDarkThemeForIconCache(themeMode: ThemeMode = uiState.value.themeMode): Boolean {
         val appContext = getApplication<Application>()
-        return when (uiState.value.themeMode) {
+        return when (themeMode) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
             ThemeMode.SYSTEM -> {
@@ -812,12 +814,20 @@ class LauncherViewModel(
         apps: List<AppInfo>,
         defaultDock: List<AppInfo>,
         extraHomePlacements: List<HomeItemPlacement>,
+        prefs: PreferencesSnapshot? = null,
     ): List<AppInfo> {
-        val state = uiState.value
         val priorityKeys = buildSet {
-            state.dockSlots.forEach { if (it != null) add(it.componentKey) }
+            if (prefs != null) {
+                resolveDockSlots(apps, defaultDock, prefs.savedDockSlots)
+                    .forEach { if (it != null) add(it.componentKey) }
+                prefs.homeItems.forEach { add(it.componentKey) }
+                prefs.homeOnlyItems?.forEach { add(it.componentKey) }
+            } else {
+                val state = uiState.value
+                state.dockSlots.forEach { if (it != null) add(it.componentKey) }
+                state.homeItems.forEach { add(it.app.componentKey) }
+            }
             defaultDock.forEach { add(it.componentKey) }
-            state.homeItems.forEach { add(it.app.componentKey) }
             extraHomePlacements.forEach { add(it.componentKey) }
         }
         return buildList(apps.size) {
@@ -831,16 +841,13 @@ class LauncherViewModel(
         defaultDock: List<AppInfo>,
         extraHomePlacements: List<HomeItemPlacement> = emptyList(),
     ) {
-        val prioritizedApps = prioritizeAppsForPreload(apps, defaultDock, extraHomePlacements)
-        val totalCount = prioritizedApps.size
+        val totalCount = apps.size
         if (totalCount == 0) {
             _initialSetupState.value = InitialSetupState.Completed
             return
         }
 
         val appContext = getApplication<Application>()
-        val isThemed = uiState.value.themedIconsEnabled
-        val isDarkTheme = resolveDarkThemeForIconCache()
 
         _initialSetupState.value = InitialSetupState(
             isVisible = true,
@@ -851,10 +858,22 @@ class LauncherViewModel(
 
         initialWarmupJob = viewModelScope.launch {
             try {
+                // Wait for real DataStore preferences before resolving (isThemed, isDarkTheme)
+                // so IconLayerCacheKey matches what AppIconGraphic queries on first drawer open.
+                val prefs = preferencesSnapshotFlow.first()
+                val prioritizedApps = prioritizeAppsForPreload(
+                    apps = apps,
+                    defaultDock = defaultDock,
+                    extraHomePlacements = extraHomePlacements,
+                    prefs = prefs,
+                )
+                val isThemed = prefs.themedIconsEnabled
+                val isDarkTheme = resolveDarkThemeForIconCache(prefs.themeMode)
+
                 withContext(initialWarmupDispatcher) {
                     val queue = ConcurrentLinkedQueue(prioritizedApps)
                     val completedCounter = AtomicInteger(0)
-                    val workerCount = totalCount.coerceAtMost(INITIAL_WARMUP_CONCURRENCY)
+                    val workerCount = prioritizedApps.size.coerceAtMost(INITIAL_WARMUP_CONCURRENCY)
 
                     coroutineScope {
                         repeat(workerCount) {
@@ -919,12 +938,62 @@ class LauncherViewModel(
         _initialSetupState.value = InitialSetupState.Completed
     }
 
+    private fun launchUnclippedLayerCacheRewarm(
+        isThemed: Boolean,
+        isDarkTheme: Boolean,
+        prefs: PreferencesSnapshot? = null,
+    ) {
+        if (_initialSetupState.value.isVisible) return
+        val apps = allAppsFlow.value
+        if (apps.isEmpty()) return
+
+        val appContext = getApplication<Application>()
+        val prioritizedApps = prioritizeAppsForPreload(
+            apps = apps,
+            defaultDock = defaultDockAppsFlow.value,
+            extraHomePlacements = emptyList(),
+            prefs = prefs,
+        )
+
+        unclippedRewarmJob?.cancel()
+        unclippedRewarmJob = viewModelScope.launch(initialWarmupDispatcher) {
+            val queue = ConcurrentLinkedQueue(prioritizedApps)
+            val workerCount = prioritizedApps.size.coerceAtMost(INITIAL_WARMUP_CONCURRENCY)
+            coroutineScope {
+                repeat(workerCount) {
+                    launch {
+                        while (true) {
+                            val app = queue.poll() ?: break
+                            if (UnclippedAppIconLoader.getCached(
+                                    componentKey = app.componentKey,
+                                    isThemed = isThemed,
+                                    isDarkTheme = isDarkTheme,
+                                ) != null
+                            ) {
+                                continue
+                            }
+                            runCatching {
+                                UnclippedAppIconLoader.load(
+                                    context = appContext,
+                                    app = app,
+                                    isThemed = isThemed,
+                                    isDarkTheme = isDarkTheme,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun preloadSpecificApps(apps: List<AppInfo>) {
         if (apps.isEmpty()) return
         val appContext = getApplication<Application>()
-        val isThemed = uiState.value.themedIconsEnabled
-        val isDarkTheme = resolveDarkThemeForIconCache()
         viewModelScope.launch(initialWarmupDispatcher) {
+            val prefs = preferencesSnapshotFlow.first()
+            val isThemed = prefs.themedIconsEnabled
+            val isDarkTheme = resolveDarkThemeForIconCache(prefs.themeMode)
             for (app in apps) {
                 runCatching { appsRepository.loadAppIcon(app) }
                 runCatching {
@@ -945,23 +1014,28 @@ class LauncherViewModel(
         extraHomePlacements: List<HomeItemPlacement> = emptyList(),
     ) {
         if (apps.isEmpty()) return
-        val state = uiState.value
-        val prioritizedApps = prioritizeAppsForPreload(apps, defaultDock, extraHomePlacements)
         val appContext = getApplication<Application>()
-        val isDarkTheme = resolveDarkThemeForIconCache()
-        val shouldPreloadUnclipped = _isReiEnabled.value ||
-            _globalIconShape.value != IconShape.CIRCLE ||
-            state.themedIconsEnabled ||
-            _customIconShapes.value.isNotEmpty() ||
-            _reiCustomShapes.value.isNotEmpty()
         iconPreloadJob?.cancel()
         iconPreloadJob = viewModelScope.launch {
+            val prefs = preferencesSnapshotFlow.first()
+            val prioritizedApps = prioritizeAppsForPreload(
+                apps = apps,
+                defaultDock = defaultDock,
+                extraHomePlacements = extraHomePlacements,
+                prefs = prefs,
+            )
+            val isDarkTheme = resolveDarkThemeForIconCache(prefs.themeMode)
+            val shouldPreloadUnclipped = _isReiEnabled.value ||
+                _globalIconShape.value != IconShape.CIRCLE ||
+                prefs.themedIconsEnabled ||
+                _customIconShapes.value.isNotEmpty() ||
+                _reiCustomShapes.value.isNotEmpty()
             appsRepository.preloadIcons(prioritizedApps)
             if (shouldPreloadUnclipped) {
                 UnclippedAppIconLoader.preload(
                     context = appContext,
                     apps = prioritizedApps,
-                    isThemed = state.themedIconsEnabled,
+                    isThemed = prefs.themedIconsEnabled,
                     isDarkTheme = isDarkTheme,
                 )
             }
@@ -1257,8 +1331,17 @@ class LauncherViewModel(
     }
 
     fun setThemedIconsEnabled(enabled: Boolean) {
+        val requestSeq = ++unclippedRewarmRequestSeq
         viewModelScope.launch {
             preferencesRepository.setThemedIconsEnabled(enabled)
+            val prefs = preferencesSnapshotFlow.first()
+            if (requestSeq == unclippedRewarmRequestSeq) {
+                launchUnclippedLayerCacheRewarm(
+                    isThemed = enabled,
+                    isDarkTheme = resolveDarkThemeForIconCache(prefs.themeMode),
+                    prefs = prefs,
+                )
+            }
         }
     }
 
@@ -1299,8 +1382,17 @@ class LauncherViewModel(
     }
 
     fun setThemeMode(themeMode: ThemeMode) {
+        val requestSeq = ++unclippedRewarmRequestSeq
         viewModelScope.launch {
             preferencesRepository.setThemeMode(themeMode)
+            val prefs = preferencesSnapshotFlow.first()
+            if (requestSeq == unclippedRewarmRequestSeq) {
+                launchUnclippedLayerCacheRewarm(
+                    isThemed = prefs.themedIconsEnabled,
+                    isDarkTheme = resolveDarkThemeForIconCache(themeMode),
+                    prefs = prefs,
+                )
+            }
         }
     }
 

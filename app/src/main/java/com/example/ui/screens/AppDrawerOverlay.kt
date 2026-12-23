@@ -12,7 +12,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,6 +69,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
@@ -194,11 +198,15 @@ fun AppDrawerOverlay(
 
     val currentIsSearchInputFocused by rememberUpdatedState(isSearchInputFocused)
 
-    fun dismissKeyboardOnScroll() {
+    fun isKeyboardVisible(): Boolean {
         val isImeVisible = ViewCompat.getRootWindowInsets(view)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         val isSearchActive = currentIsSearchInputFocused?.invoke() ?: true
-        if (!isImeVisible && !isSearchActive) return
+        return isImeVisible || isSearchActive
+    }
+
+    fun dismissKeyboardOnScroll() {
+        if (!isKeyboardVisible()) return
         focusManager.clearFocus(force = true)
         keyboardController?.hide()
     }
@@ -324,10 +332,15 @@ fun AppDrawerOverlay(
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (isDismissing) return Offset.Zero
                 if (source == NestedScrollSource.UserInput && !hasDismissedKeyboardThisDrag) {
-                    keyboardDismissAccumulatedDy += available.y
-                    if (abs(keyboardDismissAccumulatedDy) >= keyboardDismissDragSlopPx) {
+                    if (!isKeyboardVisible()) {
                         hasDismissedKeyboardThisDrag = true
-                        dismissKeyboardOnScroll()
+                        keyboardDismissAccumulatedDy = 0f
+                    } else {
+                        keyboardDismissAccumulatedDy += available.y
+                        if (abs(keyboardDismissAccumulatedDy) >= keyboardDismissDragSlopPx) {
+                            hasDismissedKeyboardThisDrag = true
+                            dismissKeyboardOnScroll()
+                        }
                     }
                 }
                 if (source == NestedScrollSource.UserInput && available.y < 0f && drawerProgress.value < 1f) {
@@ -395,6 +408,7 @@ fun AppDrawerOverlay(
     val blurredWallpaper = LocalBlurredWallpaper.current
     val rootLayoutSize = LocalRootLayoutSize.current
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+    var gridContainerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Box(
         modifier = modifier
@@ -409,44 +423,80 @@ fun AppDrawerOverlay(
             .pointerInput(drawerProgress, keyboardDismissDragSlopPx) {
                 val velocityTracker = VelocityTracker()
                 var dragAccumulatedForKeyboard = 0f
-                detectVerticalDragGestures(
-                    onDragStart = {
-                        velocityTracker.resetTracking()
-                        dragAccumulatedForKeyboard = 0f
-                        hasDismissedKeyboardThisDrag = false
-                    },
-                    onDragEnd = {
-                        dragAccumulatedForKeyboard = 0f
-                        hasDismissedKeyboardThisDrag = false
-                        val velocity = velocityTracker.calculateVelocity()
-                        handleGestureRelease(velocity.y)
-                    },
-                    onDragCancel = {
-                        dragAccumulatedForKeyboard = 0f
-                        hasDismissedKeyboardThisDrag = false
-                        hasFiredGestureStartHaptic = false
-                        if (drawerProgress.value < 1f) {
-                            snapBackToOpen()
-                        } else {
-                            currentOnInteractiveDraggingChanged(false)
-                        }
-                    },
-                    onVerticalDrag = { change, dragAmount ->
-                        if (isDismissing) return@detectVerticalDragGestures
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downRootPos = containerBoundsInRoot?.let { bounds ->
+                        Offset(bounds.left + down.position.x, bounds.top + down.position.y)
+                    }
+                    // When the drawer is fully open and touch starts inside the apps grid,
+                    // exit immediately so LazyVerticalGrid + NestedScrollConnection own the scroll cleanly.
+                    val startedInsideOpenGrid = drawerProgress.value >= 0.999f &&
+                        downRootPos != null &&
+                        gridContainerBoundsInRoot?.contains(downRootPos) == true
+                    if (startedInsideOpenGrid) {
+                        return@awaitEachGesture
+                    }
+
+                    velocityTracker.resetTracking()
+                    dragAccumulatedForKeyboard = 0f
+                    hasDismissedKeyboardThisDrag = false
+
+                    val dragStartChange = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                        if (isDismissing) return@awaitVerticalTouchSlopOrCancellation
                         if (!hasDismissedKeyboardThisDrag) {
-                            dragAccumulatedForKeyboard += dragAmount
-                            if (abs(dragAccumulatedForKeyboard) >= keyboardDismissDragSlopPx) {
+                            if (!isKeyboardVisible()) {
                                 hasDismissedKeyboardThisDrag = true
-                                dismissKeyboardOnScroll()
+                            } else {
+                                dragAccumulatedForKeyboard += overSlop
+                                if (abs(dragAccumulatedForKeyboard) >= keyboardDismissDragSlopPx) {
+                                    hasDismissedKeyboardThisDrag = true
+                                    dismissKeyboardOnScroll()
+                                }
                             }
                         }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        val consumedY = snapProgressByDelta(dragAmount)
+                        val consumedY = snapProgressByDelta(overSlop)
                         if (consumedY != 0f) {
                             change.consume()
                         }
-                    },
-                )
+                    }
+
+                    if (dragStartChange != null) {
+                        val finished = verticalDrag(dragStartChange.id) { change ->
+                            if (isDismissing) return@verticalDrag
+                            val dragAmount = change.positionChange().y
+                            if (!hasDismissedKeyboardThisDrag) {
+                                if (!isKeyboardVisible()) {
+                                    hasDismissedKeyboardThisDrag = true
+                                } else {
+                                    dragAccumulatedForKeyboard += dragAmount
+                                    if (abs(dragAccumulatedForKeyboard) >= keyboardDismissDragSlopPx) {
+                                        hasDismissedKeyboardThisDrag = true
+                                        dismissKeyboardOnScroll()
+                                    }
+                                }
+                            }
+                            velocityTracker.addPosition(change.uptimeMillis, change.position)
+                            val consumedY = snapProgressByDelta(dragAmount)
+                            if (consumedY != 0f) {
+                                change.consume()
+                            }
+                        }
+                        dragAccumulatedForKeyboard = 0f
+                        hasDismissedKeyboardThisDrag = false
+                        if (finished) {
+                            val velocity = velocityTracker.calculateVelocity()
+                            handleGestureRelease(velocity.y)
+                        } else {
+                            hasFiredGestureStartHaptic = false
+                            if (drawerProgress.value < 1f) {
+                                snapBackToOpen()
+                            } else {
+                                currentOnInteractiveDraggingChanged(false)
+                            }
+                        }
+                    }
+                }
             },
     ) {
         val currentSheetTranslationY: () -> Float = {
@@ -508,10 +558,16 @@ fun AppDrawerOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .widthIn(max = 600.dp)
-                    .fillMaxWidth()
-                    .nestedScroll(drawerNestedScrollConnection),
-                contentAlignment = Alignment.Center,
-            ) {
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                val bounds = coords.boundsInRoot()
+                                if (gridContainerBoundsInRoot != bounds) {
+                                    gridContainerBoundsInRoot = bounds
+                                }
+                            }
+                            .nestedScroll(drawerNestedScrollConnection),
+                        contentAlignment = Alignment.Center,
+                    ) {
                 when {
                     isLoading && apps.isEmpty() -> {
                         Column(

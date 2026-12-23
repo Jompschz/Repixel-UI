@@ -1,9 +1,14 @@
 package com.example
 
+import android.app.Application
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageInfo
+import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,11 +19,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.IconDiskCache
+import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppInfo
 import com.example.model.IconType
 import com.example.model.InitialSetupState
+import com.example.model.ThemeMode
+import com.example.ui.LauncherViewModel
 import com.example.ui.screens.InitialSetupScreen
 import com.example.ui.theme.RepixelUITheme
+import com.example.ui.util.UnclippedAppIconLoader
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,6 +43,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -226,5 +238,100 @@ class IconDiskCacheAndSetupTest {
             .assertIsDisplayed()
             .performClick()
         assertTrue(continued)
+    }
+
+    @Test
+    fun initialWarmup_readsPersistedThemePrefsBeforeCachingAndRewarmsOnToggle() {
+        val appContext = context.applicationContext as Application
+        UnclippedAppIconLoader.clearCache()
+
+        val pkg = "com.test.precache.match"
+        val cls = "com.test.precache.match.MainActivity"
+        val componentKey = "$pkg/$cls"
+        installFakePackage(pkg, versionCode = 1L, lastUpdateTime = 100L)
+
+        val pmShadow = shadowOf(context.packageManager)
+        val activityInfo = ActivityInfo().apply {
+            packageName = pkg
+            name = cls
+        }
+        val resolveInfo = ResolveInfo().apply {
+            this.activityInfo = activityInfo
+            nonLocalizedLabel = "PreCacheMatch"
+        }
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        pmShadow.addResolveInfoForIntent(launcherIntent, resolveInfo)
+        pmShadow.setApplicationIcon(pkg, ColorDrawable(AndroidColor.BLUE))
+
+        val prefsRepo = LauncherPreferencesRepository(context)
+        runBlocking {
+            prefsRepo.setThemedIconsEnabled(true)
+            prefsRepo.setThemeMode(ThemeMode.DARK)
+        }
+
+        // Instantiate ViewModel WITHOUT collecting uiState (WhileSubscribed stays on defaults)
+        val viewModel = LauncherViewModel(appContext)
+        runBlocking {
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (!viewModel.initialSetupState.value.isReadyToContinue &&
+                System.currentTimeMillis() < deadline
+            ) {
+                ShadowLooper.idleMainLooper()
+                delay(20L)
+            }
+        }
+        assertTrue(viewModel.initialSetupState.value.isReadyToContinue)
+
+        // Exact key written must match DataStore's persisted (isThemed = true, isDarkTheme = true),
+        // not uiState's default (false, false).
+        assertNotNull(
+            UnclippedAppIconLoader.getCached(
+                componentKey = componentKey,
+                isThemed = true,
+                isDarkTheme = true,
+            )
+        )
+        assertNull(
+            UnclippedAppIconLoader.getCached(
+                componentKey = componentKey,
+                isThemed = false,
+                isDarkTheme = false,
+            )
+        )
+
+        viewModel.completeInitialSetup()
+        assertFalse(viewModel.initialSetupState.value.isVisible)
+
+        // Toggling preferences after startup must rewarm layerCache in the background
+        // without re-showing InitialSetupScreen.
+        viewModel.setThemedIconsEnabled(false)
+        viewModel.setThemeMode(ThemeMode.LIGHT)
+        runBlocking {
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (UnclippedAppIconLoader.getCached(
+                    componentKey = componentKey,
+                    isThemed = false,
+                    isDarkTheme = false,
+                ) == null && System.currentTimeMillis() < deadline
+            ) {
+                ShadowLooper.idleMainLooper()
+                delay(20L)
+            }
+        }
+
+        assertFalse(viewModel.initialSetupState.value.isVisible)
+        assertNotNull(
+            UnclippedAppIconLoader.getCached(
+                componentKey = componentKey,
+                isThemed = false,
+                isDarkTheme = false,
+            )
+        )
+
+        runBlocking {
+            prefsRepo.setThemedIconsEnabled(false)
+            prefsRepo.setThemeMode(ThemeMode.SYSTEM)
+        }
+        UnclippedAppIconLoader.clearCache()
     }
 }

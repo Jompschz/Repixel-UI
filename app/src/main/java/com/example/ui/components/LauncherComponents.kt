@@ -1451,57 +1451,87 @@ fun AppGridItem(
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.isConsumed) {
+                            return@awaitEachGesture
+                        }
                         val downPosition = down.position
                         val downRootPosition = itemCoordsHolder.coords?.relativeOffsetTo(
                             currentRootCoordinates?.invoke(),
                             downPosition,
                         )
                         val press = PressInteraction.Press(downPosition)
-                        homeInteractionSource.tryEmit(press)
+                        var pressEmitted = false
+                        if (!requireDragMovement) {
+                            homeInteractionSource.tryEmit(press)
+                            pressEmitted = true
+                        }
 
                         var liftedWithinTimeout = false
                         var movedOrCancelledEarly = false
                         var lastLocalPosition = downPosition
 
-                        val earlyOutcome = withTimeoutOrNull(longPressTimeoutMs) {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                    ?: event.changes.firstOrNull()
-                                if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
-                                    movedOrCancelledEarly = true
-                                    return@withTimeoutOrNull true
-                                }
-                                if (!change.pressed) {
-                                    liftedWithinTimeout = true
-                                    return@withTimeoutOrNull true
-                                }
-                                lastLocalPosition = change.position
-                                val localDistance = (change.position - downPosition).getDistance()
-                                val currentRootPos = itemCoordsHolder.coords?.relativeOffsetTo(
-                                    currentRootCoordinates?.invoke(),
-                                    change.position,
-                                )
-                                val rootDistance = if (downRootPosition != null && currentRootPos != null) {
-                                    (currentRootPos - downRootPosition).getDistance()
-                                } else {
-                                    0f
-                                }
-                                if (localDistance > touchSlop || rootDistance > touchSlop) {
-                                    movedOrCancelledEarly = true
-                                    return@withTimeoutOrNull true
-                                }
+                        val tapDelayMs = if (requireDragMovement) minOf(100L, longPressTimeoutMs) else 0L
+                        val phases = if (tapDelayMs > 0L) 2 else 1
+                        var earlyOutcome: Boolean? = null
+                        for (phase in 0 until phases) {
+                            if (phase == 1 && !pressEmitted) {
+                                homeInteractionSource.tryEmit(press)
+                                pressEmitted = true
                             }
-                            @Suppress("UNREACHABLE_CODE")
-                            true
+                            val windowMs = when {
+                                tapDelayMs <= 0L -> longPressTimeoutMs
+                                phase == 0 -> tapDelayMs
+                                else -> longPressTimeoutMs - tapDelayMs
+                            }
+                            if (windowMs <= 0L) continue
+                            earlyOutcome = withTimeoutOrNull(windowMs) {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Main)
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                    if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
+                                        movedOrCancelledEarly = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                    if (!change.pressed) {
+                                        liftedWithinTimeout = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                    lastLocalPosition = change.position
+                                    val localDistance = (change.position - downPosition).getDistance()
+                                    if (localDistance >= touchSlop) {
+                                        movedOrCancelledEarly = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                    val currentRootPos = itemCoordsHolder.coords?.relativeOffsetTo(
+                                        currentRootCoordinates?.invoke(),
+                                        change.position,
+                                    )
+                                    val rootDistance = if (downRootPosition != null && currentRootPos != null) {
+                                        (currentRootPos - downRootPosition).getDistance()
+                                    } else {
+                                        0f
+                                    }
+                                    if (rootDistance >= touchSlop) {
+                                        movedOrCancelledEarly = true
+                                        return@withTimeoutOrNull true
+                                    }
+                                }
+                                @Suppress("UNREACHABLE_CODE")
+                                true
+                            }
+                            if (earlyOutcome == true) break
                         }
 
                         if (earlyOutcome == true) {
                             if (liftedWithinTimeout && !movedOrCancelledEarly) {
+                                if (!pressEmitted) {
+                                    homeInteractionSource.tryEmit(press)
+                                }
                                 homeInteractionSource.tryEmit(PressInteraction.Release(press))
                                 RepixelHaptics.performAppLaunch(view, haptic)
                                 currentOnClick()
-                            } else {
+                            } else if (pressEmitted) {
                                 homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
                             }
                             return@awaitEachGesture
@@ -1515,13 +1545,17 @@ fun AppGridItem(
                         )
                         if (downRootPosition != null &&
                             settledRootPos != null &&
-                            (settledRootPos - downRootPosition).getDistance() > touchSlop
+                            (settledRootPos - downRootPosition).getDistance() >= touchSlop
                         ) {
-                            homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                            if (pressEmitted) {
+                                homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                            }
                             return@awaitEachGesture
                         }
 
-                        homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                        if (pressEmitted) {
+                            homeInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                        }
                         RepixelHaptics.performLongPress(view, haptic)
                         val anchorBounds = itemCoordsHolder.coords?.relativeBoundsTo(currentRootCoordinates?.invoke())
                             ?: Rect.Zero
