@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import android.util.LruCache
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
@@ -167,6 +168,7 @@ import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
+import com.example.ui.util.AppDebugLog
 import com.example.ui.util.RepixelHaptics
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.delay
@@ -1083,7 +1085,15 @@ fun AppIconGraphic(
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
-    val initialCached = remember(app.componentKey) { getCachedIcon(app) }
+    val initialCached = remember(app.componentKey) {
+        getCachedIcon(app).also { cached ->
+            if (cached == null) {
+                val msg = "MISS cache=processed componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
+                Log.d("IconCacheDiag", msg)
+                AppDebugLog.log("IconCacheDiag", msg)
+            }
+        }
+    }
     var loadedIcon by remember(app.componentKey) { mutableStateOf(initialCached) }
     if (loadedIcon == null) {
         LaunchedEffect(app.componentKey) {
@@ -1153,7 +1163,13 @@ fun AppIconGraphic(
                     componentKey = app.componentKey,
                     isThemed = themedIconsEnabled,
                     isDarkTheme = isDarkTheme,
-                )
+                ).also { cached ->
+                    if (cached == null) {
+                        val msg = "MISS cache=unclipped componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
+                        Log.d("IconCacheDiag", msg)
+                        AppDebugLog.log("IconCacheDiag", msg)
+                    }
+                }
             )
         }
         if (unclippedLayers == null) {

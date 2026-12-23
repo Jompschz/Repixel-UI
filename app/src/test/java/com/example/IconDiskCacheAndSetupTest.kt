@@ -27,6 +27,7 @@ import com.example.model.ThemeMode
 import com.example.ui.LauncherViewModel
 import com.example.ui.screens.InitialSetupScreen
 import com.example.ui.theme.RepixelUITheme
+import com.example.ui.util.AppDebugLog
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -333,5 +334,29 @@ class IconDiskCacheAndSetupTest {
             prefsRepo.setThemeMode(ThemeMode.SYSTEM)
         }
         UnclippedAppIconLoader.clearCache()
+    }
+
+    @Test
+    fun appDebugLog_keepsCircularMax300AndExportsCleanly() {
+        AppDebugLog.clear()
+        assertEquals("", AppDebugLog.exportText())
+
+        for (i in 1..305) {
+            AppDebugLog.log("IconCacheDiag", "entry-$i")
+        }
+
+        val entries = AppDebugLog.entries.value
+        assertEquals(AppDebugLog.MAX_ENTRIES, entries.size)
+        assertFalse(entries.first().contains("entry-1"))
+        assertFalse(entries.first().contains("entry-5"))
+        assertTrue(entries.first().contains("[IconCacheDiag] entry-6"))
+        assertTrue(entries.last().contains("[IconCacheDiag] entry-305"))
+
+        val exportedLines = AppDebugLog.exportText().split("\n")
+        assertEquals(AppDebugLog.MAX_ENTRIES, exportedLines.size)
+
+        AppDebugLog.clear()
+        assertTrue(AppDebugLog.entries.value.isEmpty())
+        assertEquals("", AppDebugLog.exportText())
     }
 }

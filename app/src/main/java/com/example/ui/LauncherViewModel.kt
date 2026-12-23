@@ -4,6 +4,8 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.IconDiskCache
@@ -28,6 +30,7 @@ import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.ui.util.AppDebugLog
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -869,6 +872,11 @@ class LauncherViewModel(
                 )
                 val isThemed = prefs.themedIconsEnabled
                 val isDarkTheme = resolveDarkThemeForIconCache(prefs.themeMode)
+                val warmupStartMs = SystemClock.elapsedRealtime()
+                AppDebugLog.log(
+                    "IconCacheDiag",
+                    "Warmup start: total=$totalCount, isThemed=$isThemed, isDarkTheme=$isDarkTheme",
+                )
 
                 withContext(initialWarmupDispatcher) {
                     val queue = ConcurrentLinkedQueue(prioritizedApps)
@@ -910,6 +918,11 @@ class LauncherViewModel(
                     }
 
                     IconDiskCache.markWarmCacheComplete(appContext)
+                    val elapsedMs = (SystemClock.elapsedRealtime() - warmupStartMs).coerceAtLeast(0L)
+                    val finishSummary =
+                        "Warmup complete: total=$totalCount, completed=${completedCounter.get()}, isThemed=$isThemed, isDarkTheme=$isDarkTheme, durationMs=$elapsedMs"
+                    Log.d("IconCacheDiag", finishSummary)
+                    AppDebugLog.log("IconCacheDiag", finishSummary)
                 }
 
                 _initialSetupState.value = InitialSetupState(
