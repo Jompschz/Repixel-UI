@@ -1321,52 +1321,78 @@ object LauncherLayoutEngine {
     }
 
     /**
-     * Transforms [sourcePlacement] into [newWidget]:
-     * 1. Removes [sourcePlacement] from [currentPlacements].
-     * 2. Places the widget at `(page, row, col)`, shifting left to `gridCols - spanX` if it
-     *    overflows the right edge and shifting upward to `gridRows - spanY` if it overflows
-     *    the bottom edge so it stays on the same page.
-     * 3. Avoids overlapping any existing widget (finding the nearest non-overlapping footprint
-     *    on the same page, or on a subsequent page as a safe fallback).
+     * Places [newWidget] onto the active grid while keeping existing app icons intact by default:
+     * 1. Optionally removes [sourcePlacement] only when [removeSourcePlacement] is true.
+     * 2. When [sourcePlacement] is provided, anchors near `(sourcePlacement.page, column, row)`
+     *    (clamped inward so `col + spanX <= gridCols` and `row + spanY <= gridRows`).
+     * 3. When [sourcePlacement] is null (adding from Drawer or Overview), looks for an empty
+     *    non-overlapping footprint on [preferredPage] first; if none fits with zero overlap, picks
+     *    the valid footprint on [preferredPage] overlapping the fewest app icons (or spills to a
+     *    subsequent page if blocked by other widgets).
      * 4. Displaces every overlapping app icon rightward (`col + 1`) in cascading reading order,
      *    skipping widget footprint cells so no app is ever lost or hidden beneath a widget.
      */
     fun placeWidgetWithHorizontalCascade(
         currentPlacements: List<HomeItemPlacement>,
         currentWidgets: List<WidgetPlacement>,
-        sourcePlacement: HomeItemPlacement,
+        sourcePlacement: HomeItemPlacement? = null,
         newWidget: WidgetPlacement,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        preferredPage: Int = sourcePlacement?.page ?: newWidget.page,
+        removeSourcePlacement: Boolean = false,
     ): BecomeWidgetResult {
-        val remainingApps = currentPlacements.filterNot { it.id == sourcePlacement.id }
+        val remainingApps = if (removeSourcePlacement && sourcePlacement != null) {
+            currentPlacements.filterNot { it.id == sourcePlacement.id }
+        } else {
+            currentPlacements
+        }
         val existingWidgets = currentWidgets
             .filterNot { it.id == newWidget.id || it.appWidgetId == newWidget.appWidgetId }
             .map { clampWidgetToGrid(it, gridSize) }
 
-        val clampedDesired = clampWidgetToGrid(
+        val existingWidgetCells = widgetOccupiedCells(existingWidgets, gridSize)
+        val safeSpanX = newWidget.spanX.coerceIn(1, gridSize.columns)
+        val safeSpanY = newWidget.spanY.coerceIn(1, gridSize.rows)
+        val safePage = preferredPage.coerceAtLeast(0)
+
+        val finalAnchor = if (sourcePlacement != null) {
+            val clampedDesired = clampWidgetToGrid(
+                widget = newWidget.copy(
+                    page = sourcePlacement.page.coerceAtLeast(0),
+                    column = sourcePlacement.column,
+                    row = sourcePlacement.row,
+                ),
+                gridSize = gridSize,
+            )
+            findNearestNonOverlappingWidgetAnchor(
+                existingWidgetCells = existingWidgetCells,
+                preferredPage = clampedDesired.page,
+                preferredCol = clampedDesired.column,
+                preferredRow = clampedDesired.row,
+                spanX = clampedDesired.spanX,
+                spanY = clampedDesired.spanY,
+                gridSize = gridSize,
+            )
+        } else {
+            findBestWidgetAnchorForPage(
+                existingWidgetCells = existingWidgetCells,
+                occupiedAppCells = remainingApps.mapTo(HashSet()) {
+                    Triple(it.page.coerceAtLeast(0), it.column, it.row)
+                },
+                preferredPage = safePage,
+                spanX = safeSpanX,
+                spanY = safeSpanY,
+                gridSize = gridSize,
+            )
+        }
+        val placedWidget = clampWidgetToGrid(
             widget = newWidget.copy(
-                page = sourcePlacement.page.coerceAtLeast(0),
-                column = sourcePlacement.column,
-                row = sourcePlacement.row,
+                page = finalAnchor.first,
+                column = finalAnchor.second,
+                row = finalAnchor.third,
             ),
             gridSize = gridSize,
-        )
-
-        val existingWidgetCells = widgetOccupiedCells(existingWidgets, gridSize)
-        val finalAnchor = findNearestNonOverlappingWidgetAnchor(
-            existingWidgetCells = existingWidgetCells,
-            preferredPage = clampedDesired.page,
-            preferredCol = clampedDesired.column,
-            preferredRow = clampedDesired.row,
-            spanX = clampedDesired.spanX,
-            spanY = clampedDesired.spanY,
-            gridSize = gridSize,
-        )
-        val placedWidget = clampedDesired.copy(
-            page = finalAnchor.first,
-            column = finalAnchor.second,
-            row = finalAnchor.third,
         )
         val updatedWidgets = existingWidgets + placedWidget
         val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
@@ -1733,6 +1759,58 @@ object LauncherLayoutEngine {
                 if (widget.page > targetPage) widget.copy(page = widget.page - 1) else widget
             }
         return remaining to removedIds
+    }
+
+    private fun findBestWidgetAnchorForPage(
+        existingWidgetCells: Set<Triple<Int, Int, Int>>,
+        occupiedAppCells: Set<Triple<Int, Int, Int>>,
+        preferredPage: Int,
+        spanX: Int,
+        spanY: Int,
+        gridSize: HomeGridSize,
+    ): Triple<Int, Int, Int> {
+        val maxCol = (gridSize.columns - spanX).coerceAtLeast(0)
+        val maxRow = (gridSize.rows - spanY).coerceAtLeast(0)
+        var bestAnchor: Triple<Int, Int, Int>? = null
+        var bestOverlapCount = Int.MAX_VALUE
+        for (r in 0..maxRow) {
+            for (c in 0..maxCol) {
+                var blockedByWidget = false
+                var appOverlapCount = 0
+                for (ry in r until (r + spanY)) {
+                    for (cx in c until (c + spanX)) {
+                        val cell = Triple(preferredPage, cx, ry)
+                        if (cell in existingWidgetCells) {
+                            blockedByWidget = true
+                            break
+                        }
+                        if (cell in occupiedAppCells) {
+                            appOverlapCount++
+                        }
+                    }
+                    if (blockedByWidget) break
+                }
+                if (!blockedByWidget) {
+                    if (appOverlapCount == 0) {
+                        return Triple(preferredPage, c, r)
+                    }
+                    if (appOverlapCount < bestOverlapCount) {
+                        bestOverlapCount = appOverlapCount
+                        bestAnchor = Triple(preferredPage, c, r)
+                    }
+                }
+            }
+        }
+        if (bestAnchor != null) return bestAnchor
+        return findNearestNonOverlappingWidgetAnchor(
+            existingWidgetCells = existingWidgetCells,
+            preferredPage = preferredPage,
+            preferredCol = 0,
+            preferredRow = 0,
+            spanX = spanX,
+            spanY = spanY,
+            gridSize = gridSize,
+        )
     }
 
     private fun findNearestNonOverlappingWidgetAnchor(

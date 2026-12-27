@@ -20,7 +20,7 @@ data class DebugFlags(
         const val MIN_OPTIMIZED_DRAWER_OPACITY = 0.50f
         const val MAX_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val OPTIMIZED_DRAWER_OPACITY_STEP = 0.20f
-        const val DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED = false
+        const val DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED = true
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)

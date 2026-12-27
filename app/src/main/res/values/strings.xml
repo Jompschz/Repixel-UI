@@ -279,7 +279,7 @@
     <string name="overview_coming_soon">Coming soon</string>
     <string name="cd_overview_action_wallpaper">Open system wallpaper and style</string>
     <string name="cd_overview_action_home_settings">Open RepixelUI home settings</string>
-    <string name="cd_overview_action_widgets">Widgets, coming soon</string>
+    <string name="cd_overview_action_widgets">Widgets</string>
     <string name="cd_overview_action_grid">Grid options, coming soon</string>
 
     <!-- Experimental: Search Invocation Halo -->
@@ -353,16 +353,21 @@
     <string name="aura_reset_history_confirm">Reset</string>
     <string name="aura_reset_history_cancel">Cancel</string>
 
-    <!-- Experimental Widgets & Become Widget -->
+    <!-- Experimental Widgets & Widget Pickers -->
     <string name="settings_debug_experimental_widgets_title">Experimental widgets</string>
-    <string name="settings_debug_experimental_widgets_desc">Enable Android widgets and the \"Become widget\" icon menu (experimental).</string>
-    <string name="context_menu_become_widget">Become widget</string>
+    <string name="settings_debug_experimental_widgets_desc">Enable Android widgets and widget pickers (experimental).</string>
+    <string name="context_menu_widgets">Widgets</string>
     <string name="context_menu_become_icon">Become icon</string>
     <string name="context_menu_remove_widget">Remove</string>
     <string name="widget_picker_title">Choose a widget</string>
-    <string name="widget_picker_subtitle">%1$s widgets</string>
+    <string name="widget_picker_subtitle">Add a widget from %1$s</string>
     <string name="widget_picker_span_badge">%1$d×%2$d</string>
     <string name="widget_picker_empty">No widgets available for this app.</string>
+    <string name="all_widgets_picker_title">Widgets</string>
+    <string name="all_widgets_picker_subtitle">Add a widget to page %1$d</string>
+    <string name="all_widgets_picker_search_hint">Search widgets or apps</string>
+    <string name="all_widgets_picker_empty">No widgets available on this device.</string>
+    <string name="all_widgets_picker_no_results">No matching widgets</string>
     <string name="widget_bind_failed_notice">Could not add widget</string>
     <string name="widget_auto_arrange_paused_notice">Auto-arrange paused for widgets</string>
     <string name="cd_widget_container">%1$s widget</string>

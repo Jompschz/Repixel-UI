@@ -663,6 +663,8 @@ class LauncherViewModel(
     private val explicitEmptyPagesFlow = MutableStateFlow<Set<Int>>(emptySet())
     private val pendingHomePlacementsFlow =
         MutableStateFlow<Pair<LauncherMode, List<HomeItemPlacement>>?>(null)
+    private val pendingWidgetPlacementsFlow =
+        MutableStateFlow<Pair<LauncherMode, List<WidgetPlacement>>?>(null)
 
     private data class NavigationFlags(
         val isDrawerOpen: Boolean,
@@ -924,12 +926,23 @@ class LauncherViewModel(
     private val widgetPrefsFlow = combine(
         preferencesRepository.homeWidgets,
         preferencesRepository.homeOnlyWidgets,
+        pendingWidgetPlacementsFlow,
         _debugFlags,
         allocatedWidgetIdsFlow,
-    ) { homeWidgets, homeOnlyWidgets, flags, allocatedIds ->
+    ) { homeWidgets, homeOnlyWidgets, pendingWidgets, flags, allocatedIds ->
+        val effectiveHomeWidgets = if (pendingWidgets?.first == LauncherMode.APP_DRAWER) {
+            pendingWidgets.second
+        } else {
+            homeWidgets
+        }
+        val effectiveHomeOnlyWidgets = if (pendingWidgets?.first == LauncherMode.HOME_ONLY) {
+            pendingWidgets.second
+        } else {
+            homeOnlyWidgets
+        }
         WidgetPrefsBundle(
-            homeWidgets = homeWidgets,
-            homeOnlyWidgets = homeOnlyWidgets,
+            homeWidgets = effectiveHomeWidgets,
+            homeOnlyWidgets = effectiveHomeOnlyWidgets,
             experimentalWidgetsEnabled = flags.experimentalWidgetsEnabled,
             allocatedWidgetIds = allocatedIds,
         )
@@ -1788,6 +1801,10 @@ class LauncherViewModel(
             blockedCells = remappedBlockedCells,
         )
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
+        pendingHomePlacementsFlow.value = state.launcherMode to result.updatedPlacements
+        if (activeWidgets.isNotEmpty()) {
+            pendingWidgetPlacementsFlow.value = state.launcherMode to remappedWidgets
+        }
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, result.updatedPlacements)
             if (activeWidgets.isNotEmpty()) {
@@ -1795,6 +1812,12 @@ class LauncherViewModel(
             }
             preferencesRepository.setDefaultHomePage(result.updatedDefaultHomePage)
             preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === result.updatedPlacements) null else current
+            }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === remappedWidgets) null else current
+            }
         }
     }
 
@@ -1855,14 +1878,16 @@ class LauncherViewModel(
     }
 
     /**
-     * Commits a bound widget onto the active Home grid in place of [sourcePlacement], shifting
-     * overflowing edges inward and cascading displaced app icons rightward (`col + 1`).
-     * When Home-Only auto-arrange is enabled, icons automatically re-compact around widgets
-     * without disabling auto-arrange.
+     * Commits a bound widget onto the active Home grid without deleting existing app icons.
+     * When [sourcePlacement] is provided, anchors near it and shifts displaced icons rightward (`col + 1`);
+     * when null (Drawer or Home Overview picker), picks the cleanest open space on [targetPage].
+     * When Home-Only auto-arrange is enabled, icons automatically re-compact around widgets.
      */
-    fun commitBecomeWidget(
-        sourceApp: AppInfo,
-        sourcePlacement: HomeItemPlacement,
+    fun commitAddWidget(
+        sourceApp: AppInfo?,
+        sourcePackageName: String,
+        sourcePlacement: HomeItemPlacement?,
+        targetPage: Int,
         appWidgetId: Int,
         providerComponentKey: String,
         spanX: Int,
@@ -1874,14 +1899,15 @@ class LauncherViewModel(
         val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         knownUnboundWidgetIds.remove(appWidgetId)
         boundProviderCache.remove(appWidgetId)
+        val safePage = (sourcePlacement?.page ?: targetPage).coerceAtLeast(0)
         val newWidget = WidgetPlacement(
             appWidgetId = appWidgetId,
             providerComponentKey = providerComponentKey,
-            sourcePackageName = sourceApp.packageName,
-            sourceComponentKey = sourceApp.componentKey,
-            page = sourcePlacement.page,
-            column = sourcePlacement.column,
-            row = sourcePlacement.row,
+            sourcePackageName = sourceApp?.packageName ?: sourcePackageName,
+            sourceComponentKey = sourceApp?.componentKey.orEmpty(),
+            page = safePage,
+            column = sourcePlacement?.column ?: 0,
+            row = sourcePlacement?.row ?: 0,
             spanX = spanX,
             spanY = spanY,
         )
@@ -1892,6 +1918,8 @@ class LauncherViewModel(
             newWidget = newWidget,
             gridSize = state.homeGridSize,
             autoArrange = shouldAutoArrange,
+            preferredPage = safePage,
+            removeSourcePlacement = false,
         )
         val nextEmptyPages = if (shouldAutoArrange) {
             emptySet()
@@ -1900,6 +1928,7 @@ class LauncherViewModel(
         }
         explicitEmptyPagesFlow.value = nextEmptyPages
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        pendingWidgetPlacementsFlow.value = state.launcherMode to outcome.updatedWidgets
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
@@ -1907,9 +1936,30 @@ class LauncherViewModel(
             pendingHomePlacementsFlow.update { current ->
                 if (current?.second === outcome.updatedPlacements) null else current
             }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedWidgets) null else current
+            }
         }
         return false
     }
+
+    fun commitBecomeWidget(
+        sourceApp: AppInfo,
+        sourcePlacement: HomeItemPlacement,
+        appWidgetId: Int,
+        providerComponentKey: String,
+        spanX: Int,
+        spanY: Int,
+    ): Boolean = commitAddWidget(
+        sourceApp = sourceApp,
+        sourcePackageName = sourceApp.packageName,
+        sourcePlacement = sourcePlacement,
+        targetPage = sourcePlacement.page,
+        appWidgetId = appWidgetId,
+        providerComponentKey = providerComponentKey,
+        spanX = spanX,
+        spanY = spanY,
+    )
 
     /**
      * Reverts a placed widget back to its source 1x1 app icon at `(page, col, row)`.
@@ -1936,11 +1986,15 @@ class LauncherViewModel(
             autoArrange = shouldAutoArrange,
         )
         pendingHomePlacementsFlow.value = state.launcherMode to updatedPlacements
+        pendingWidgetPlacementsFlow.value = state.launcherMode to updatedWidgets
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, updatedWidgets)
             pendingHomePlacementsFlow.update { current ->
                 if (current?.second === updatedPlacements) null else current
+            }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === updatedWidgets) null else current
             }
         }
     }
@@ -2011,11 +2065,15 @@ class LauncherViewModel(
         ) ?: return false
 
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        pendingWidgetPlacementsFlow.value = state.launcherMode to outcome.updatedWidgets
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
             pendingHomePlacementsFlow.update { current ->
                 if (current?.second === outcome.updatedPlacements) null else current
+            }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedWidgets) null else current
             }
         }
         return true
@@ -2054,12 +2112,16 @@ class LauncherViewModel(
         }
         explicitEmptyPagesFlow.value = nextEmptyPages
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        pendingWidgetPlacementsFlow.value = state.launcherMode to outcome.updatedWidgets
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
             preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
             pendingHomePlacementsFlow.update { current ->
                 if (current?.second === outcome.updatedPlacements) null else current
+            }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedWidgets) null else current
             }
         }
         return true
@@ -2094,6 +2156,7 @@ class LauncherViewModel(
         if (compactedPlacements != null) {
             pendingHomePlacementsFlow.value = state.launcherMode to compactedPlacements
         }
+        pendingWidgetPlacementsFlow.value = state.launcherMode to remaining
         viewModelScope.launch {
             saveActiveWidgetPlacements(state.launcherMode, remaining)
             if (compactedPlacements != null) {
@@ -2101,6 +2164,9 @@ class LauncherViewModel(
                 pendingHomePlacementsFlow.update { current ->
                     if (current?.second === compactedPlacements) null else current
                 }
+            }
+            pendingWidgetPlacementsFlow.update { current ->
+                if (current?.second === remaining) null else current
             }
         }
     }

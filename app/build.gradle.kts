@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.repixelui.rkmpzq"
     minSdk = 24
     targetSdk = 37
-    versionCode = 15
-    versionName = "15.0"
+    versionCode = 1
+    versionName = "0.1-alpha.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

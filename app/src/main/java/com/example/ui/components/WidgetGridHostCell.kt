@@ -3,9 +3,9 @@ package com.example.ui.components
 import android.util.Log
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +36,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -43,7 +46,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,7 +82,6 @@ private val WIDGET_OUTER_PADDING = 4.dp
  *   `widgetHost` is null, or `createView()` fails/produces an empty view, while keeping
  *   long-press "Become icon" accessible at all times.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun WidgetGridHostCell(
     widget: CellItem.Widget,
@@ -96,13 +102,16 @@ fun WidgetGridHostCell(
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val currentWidget by rememberUpdatedState(widget)
+    val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnShowMenu by rememberUpdatedState(onShowWidgetContextMenu)
     val currentOnRebind by rememberUpdatedState(onRebindWidget)
     val currentOnStartDrag by rememberUpdatedState(onStartWidgetDrag)
     val currentOnMoveDrag by rememberUpdatedState(onMoveWidgetDrag)
     val currentOnEndDrag by rememberUpdatedState(onEndWidgetDrag)
     val currentOnCancelDrag by rememberUpdatedState(onCancelWidgetDrag)
+    var cellCoords by remember(widget.id) { mutableStateOf<LayoutCoordinates?>(null) }
     var cellBoundsInRoot by remember(widget.id) { mutableStateOf(Rect.Zero) }
+    var isLongPressLocked by remember(widget.id) { mutableStateOf(false) }
 
     fun rawScreenToRootOffset(rawX: Float, rawY: Float): Offset {
         val loc = IntArray(2)
@@ -159,22 +168,231 @@ fun WidgetGridHostCell(
         }
     }
 
+    val host = widgetHost
+    val provider = resolvedProviderInfo
+    val canAttemptLiveHost = host != null && provider != null && !createFailed
+
     Box(
         modifier = modifier
             .alpha(if (isHiddenForDrag) 0f else 1f)
             .padding(WIDGET_OUTER_PADDING)
             .onGloballyPositioned { coords ->
-                cellBoundsInRoot = coords.relativeBoundsTo(rootCoordinates())
+                cellCoords = coords
+                cellBoundsInRoot = coords.relativeBoundsTo(currentRootCoordinates())
+            }
+            .pointerInput(widget.id, canAttemptLiveHost) {
+                val touchSlop = viewConfiguration.touchSlop
+                val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                val dragStartThresholdPx = minOf(
+                    touchSlop,
+                    10.dp.toPx(),
+                ).coerceAtLeast(6.dp.toPx())
+
+                if (!canAttemptLiveHost) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.isConsumed) return@awaitEachGesture
+                        val downPosition = down.position
+                        val downRootPosition = cellCoords?.relativeOffsetTo(
+                            currentRootCoordinates(),
+                            downPosition,
+                        )
+                        var liftedWithinTimeout = false
+                        var movedOrCancelledEarly = false
+                        var lastLocalPosition = downPosition
+
+                        val earlyOutcome = withTimeoutOrNull(longPressTimeoutMs) {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Main)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
+                                    movedOrCancelledEarly = true
+                                    return@withTimeoutOrNull true
+                                }
+                                if (!change.pressed) {
+                                    liftedWithinTimeout = true
+                                    return@withTimeoutOrNull true
+                                }
+                                lastLocalPosition = change.position
+                                val localDist = (change.position - downPosition).getDistance()
+                                if (localDist >= touchSlop) {
+                                    movedOrCancelledEarly = true
+                                    return@withTimeoutOrNull true
+                                }
+                                val currentRootPos = cellCoords?.relativeOffsetTo(
+                                    currentRootCoordinates(),
+                                    change.position,
+                                )
+                                val rootDist = if (downRootPosition != null && currentRootPos != null) {
+                                    (currentRootPos - downRootPosition).getDistance()
+                                } else {
+                                    0f
+                                }
+                                if (rootDist >= touchSlop) {
+                                    movedOrCancelledEarly = true
+                                    return@withTimeoutOrNull true
+                                }
+                            }
+                            @Suppress("UNREACHABLE_CODE")
+                            true
+                        }
+
+                        if (earlyOutcome == true) {
+                            if (liftedWithinTimeout && !movedOrCancelledEarly && resolvedProviderInfo == null) {
+                                currentOnRebind(currentWidget)
+                            }
+                            return@awaitEachGesture
+                        }
+
+                        val settledRootPos = cellCoords?.relativeOffsetTo(
+                            currentRootCoordinates(),
+                            lastLocalPosition,
+                        )
+                        if (downRootPosition != null &&
+                            settledRootPos != null &&
+                            (settledRootPos - downRootPosition).getDistance() >= touchSlop
+                        ) {
+                            return@awaitEachGesture
+                        }
+
+                        RepixelHaptics.performLongPress(view, haptic)
+                        val anchor = cellCoords?.relativeBoundsTo(currentRootCoordinates())
+                            ?.takeIf { it != Rect.Zero }
+                            ?: cellBoundsInRoot
+                        currentOnShowMenu(currentWidget, anchor)
+
+                        val postMenuAnchorLocal = lastLocalPosition
+                        val postMenuAnchorRoot = settledRootPos
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                            if (change == null || !change.pressed) {
+                                change?.consume()
+                                break
+                            }
+                            change.consume()
+
+                            val localMoved = (change.position - postMenuAnchorLocal).getDistance()
+                            val currentRootPos = cellCoords?.relativeOffsetTo(
+                                currentRootCoordinates(),
+                                change.position,
+                            )
+                            val rootMoved = if (postMenuAnchorRoot != null && currentRootPos != null) {
+                                (currentRootPos - postMenuAnchorRoot).getDistance()
+                            } else {
+                                0f
+                            }
+                            if (maxOf(localMoved, rootMoved) > dragStartThresholdPx) {
+                                val rootPos = currentRootPos ?: if (anchor != Rect.Zero) {
+                                    Offset(anchor.left + change.position.x, anchor.top + change.position.y)
+                                } else {
+                                    change.position
+                                }
+                                val grabOffset = when {
+                                    anchor != Rect.Zero && postMenuAnchorRoot != null -> Offset(
+                                        x = (postMenuAnchorRoot.x - anchor.left).coerceIn(0f, anchor.width),
+                                        y = (postMenuAnchorRoot.y - anchor.top).coerceIn(0f, anchor.height),
+                                    )
+                                    anchor != Rect.Zero -> Offset(
+                                        x = postMenuAnchorLocal.x.coerceIn(0f, anchor.width),
+                                        y = postMenuAnchorLocal.y.coerceIn(0f, anchor.height),
+                                    )
+                                    else -> Offset(
+                                        x = postMenuAnchorLocal.x.coerceAtLeast(0f),
+                                        y = postMenuAnchorLocal.y.coerceAtLeast(0f),
+                                    )
+                                }
+                                currentOnStartDrag(currentWidget, rootPos, grabOffset)
+                                break
+                            }
+                        }
+                    }
+                } else {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        var lastLocal = down.position
+                        var lastRoot = cellCoords?.relativeOffsetTo(
+                            currentRootCoordinates(),
+                            down.position,
+                        )
+                        var anchorLocal: Offset? = null
+                        var anchorRoot: Offset? = null
+                        var dragStarted = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                    ?: event.changes.firstOrNull()
+                                if (change == null || !change.pressed) {
+                                    if (isLongPressLocked && !dragStarted) {
+                                        change?.consume()
+                                    }
+                                    break
+                                }
+                                val currentRoot = cellCoords?.relativeOffsetTo(
+                                    currentRootCoordinates(),
+                                    change.position,
+                                )
+                                if (isLongPressLocked && !dragStarted) {
+                                    change.consume()
+                                    val resolvedAnchorLocal = anchorLocal ?: lastLocal.also { anchorLocal = it }
+                                    val resolvedAnchorRoot = anchorRoot ?: (lastRoot ?: currentRoot).also { anchorRoot = it }
+                                    val localMoved = (change.position - resolvedAnchorLocal).getDistance()
+                                    val rootMoved = if (resolvedAnchorRoot != null && currentRoot != null) {
+                                        (currentRoot - resolvedAnchorRoot).getDistance()
+                                    } else {
+                                        0f
+                                    }
+                                    if (maxOf(localMoved, rootMoved) > dragStartThresholdPx) {
+                                        dragStarted = true
+                                        isLongPressLocked = false
+                                        val bounds = cellBoundsInRoot
+                                        val rootPos = currentRoot ?: if (bounds != Rect.Zero) {
+                                            Offset(bounds.left + change.position.x, bounds.top + change.position.y)
+                                        } else {
+                                            change.position
+                                        }
+                                        val preDragRoot = resolvedAnchorRoot ?: lastRoot
+                                        val grabOffset = when {
+                                            bounds != Rect.Zero && preDragRoot != null -> Offset(
+                                                x = (preDragRoot.x - bounds.left).coerceIn(0f, bounds.width),
+                                                y = (preDragRoot.y - bounds.top).coerceIn(0f, bounds.height),
+                                            )
+                                            bounds != Rect.Zero -> Offset(
+                                                x = resolvedAnchorLocal.x.coerceIn(0f, bounds.width),
+                                                y = resolvedAnchorLocal.y.coerceIn(0f, bounds.height),
+                                            )
+                                            else -> Offset(
+                                                x = resolvedAnchorLocal.x.coerceAtLeast(0f),
+                                                y = resolvedAnchorLocal.y.coerceAtLeast(0f),
+                                            )
+                                        }
+                                        currentOnStartDrag(currentWidget, rootPos, grabOffset)
+                                        break
+                                    }
+                                } else {
+                                    lastLocal = change.position
+                                    if (currentRoot != null) {
+                                        lastRoot = currentRoot
+                                    }
+                                }
+                            }
+                        } finally {
+                            isLongPressLocked = false
+                        }
+                    }
+                }
             }
             .clip(RoundedCornerShape(WIDGET_CORNER_RADIUS))
             .semantics { contentDescription = widgetCd }
             .testTag("home_widget_${widget.id}"),
     ) {
-        val host = widgetHost
-        val provider = resolvedProviderInfo
-        val canAttemptLiveHost = host != null && provider != null && !createFailed
-
-        if (canAttemptLiveHost) {
+        if (host != null && provider != null && !createFailed) {
             // Render subtle fallback card underneath while RemoteViews inflates so the tile is
             // never invisible if a provider delays its first update or returns an empty view.
             if (liveChildCount == 0) {
@@ -182,7 +400,9 @@ fun WidgetGridHostCell(
                     widget = widget,
                     displayLabel = displayLabel,
                     getCachedIcon = getCachedIcon,
+                    attachPointerHandler = true,
                     onLongPress = {
+                        isLongPressLocked = true
                         RepixelHaptics.performLongPress(view, haptic)
                         currentOnShowMenu(currentWidget, cellBoundsInRoot)
                     },
@@ -212,6 +432,7 @@ fun WidgetGridHostCell(
                             )
                             created.setPadding(0, 0, 0, 0)
                             created.onWidgetLongPress = { _, _ ->
+                                isLongPressLocked = true
                                 val anchor = if (cellBoundsInRoot != Rect.Zero) {
                                     cellBoundsInRoot
                                 } else {
@@ -220,6 +441,7 @@ fun WidgetGridHostCell(
                                 currentOnShowMenu(currentWidget, anchor)
                             }
                             created.onWidgetDragStart = { rawX, rawY ->
+                                isLongPressLocked = false
                                 val rootPos = rawScreenToRootOffset(rawX, rawY)
                                 val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
                                     Offset(
@@ -266,6 +488,7 @@ fun WidgetGridHostCell(
                                 )
                             }
                             hostView.onWidgetLongPress = { _, _ ->
+                                isLongPressLocked = true
                                 val anchor = if (cellBoundsInRoot != Rect.Zero) {
                                     cellBoundsInRoot
                                 } else {
@@ -274,6 +497,7 @@ fun WidgetGridHostCell(
                                 currentOnShowMenu(currentWidget, anchor)
                             }
                             hostView.onWidgetDragStart = { rawX, rawY ->
+                                isLongPressLocked = false
                                 val rootPos = rawScreenToRootOffset(rawX, rawY)
                                 val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
                                     Offset(
@@ -311,6 +535,7 @@ fun WidgetGridHostCell(
                 widget = widget,
                 displayLabel = displayLabel,
                 getCachedIcon = getCachedIcon,
+                attachPointerHandler = false,
                 onClick = {
                     if (resolvedProviderInfo == null) {
                         currentOnRebind(currentWidget)
@@ -325,16 +550,19 @@ fun WidgetGridHostCell(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WidgetFallbackCard(
     widget: CellItem.Widget,
     displayLabel: String,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    attachPointerHandler: Boolean = false,
     onClick: () -> Unit = {},
     onLongPress: () -> Unit,
 ) {
     val cachedIcon = widget.sourceApp?.let { getCachedIcon(it) }
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
+
     Surface(
         shape = RoundedCornerShape(WIDGET_CORNER_RADIUS),
         color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
@@ -343,9 +571,54 @@ private fun WidgetFallbackCard(
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxSize()
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongPress,
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick {
+                    currentOnClick()
+                    true
+                }
+                onLongClick {
+                    currentOnLongPress()
+                    true
+                }
+            }
+            .then(
+                if (attachPointerHandler) {
+                    Modifier.pointerInput(widget.id) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val touchSlop = viewConfiguration.touchSlop
+                            val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+                            var movedBeforeLongPress = false
+                            var upInsideBeforeTimeout = false
+                            try {
+                                withTimeout(longPressTimeoutMs) {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                            ?: break
+                                        if (!change.pressed) {
+                                            upInsideBeforeTimeout = !change.isConsumed
+                                            break
+                                        }
+                                        if (change.isConsumed || (change.position - down.position).getDistance() > touchSlop) {
+                                            movedBeforeLongPress = true
+                                            break
+                                        }
+                                    }
+                                }
+                                if (upInsideBeforeTimeout && !movedBeforeLongPress) {
+                                    currentOnClick()
+                                }
+                            } catch (_: PointerEventTimeoutCancellationException) {
+                                currentOnLongPress()
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
             )
             .testTag("home_widget_fallback_${widget.id}"),
     ) {

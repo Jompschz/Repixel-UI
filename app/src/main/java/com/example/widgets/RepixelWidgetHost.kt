@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
+import android.os.UserManager
 import android.util.Log
 import android.util.SizeF
 import android.view.HapticFeedbackConstants
@@ -51,12 +52,15 @@ class RepixelAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
 
     private var downX: Float = 0f
     private var downY: Float = 0f
+    private var lastRawX: Float = 0f
+    private var lastRawY: Float = 0f
     private var longPressDownX: Float = 0f
     private var longPressDownY: Float = 0f
     private var longPressTriggered: Boolean = false
     private var isLongPressPending: Boolean = false
     private var isDraggingWidget: Boolean = false
     private var relayoutPosted: Boolean = false
+    private var isSendingCancelToChildren: Boolean = false
 
     private val measureAndLayoutRunnable = Runnable {
         relayoutPosted = false
@@ -76,9 +80,19 @@ class RepixelAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         isLongPressPending = false
         longPressTriggered = true
         isDraggingWidget = false
-        longPressDownX = downX
-        longPressDownY = downY
+        longPressDownX = lastRawX
+        longPressDownY = lastRawY
         parent?.requestDisallowInterceptTouchEvent(true)
+        // Cancel pressed state in any clickable RemoteViews child before opening menu/drag.
+        val now = android.os.SystemClock.uptimeMillis()
+        val cancelEvent = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        isSendingCancelToChildren = true
+        try {
+            super.dispatchTouchEvent(cancelEvent)
+        } finally {
+            isSendingCancelToChildren = false
+            cancelEvent.recycle()
+        }
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         val location = IntArray(2)
         getLocationInWindow(location)
@@ -148,90 +162,86 @@ class RepixelAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
         }
     }
 
-    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (isSendingCancelToChildren) {
+            return super.dispatchTouchEvent(ev)
+        }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.rawX
                 downY = ev.rawY
+                lastRawX = ev.rawX
+                lastRawY = ev.rawY
                 longPressTriggered = false
                 isDraggingWidget = false
                 isLongPressPending = true
                 removeCallbacks(longPressRunnable)
                 postDelayed(longPressRunnable, longPressTimeoutMs)
+                val childHandled = super.dispatchTouchEvent(ev)
+                // Keep receiving MOVE/UP/CANCEL even when RemoteViews has no clickable child,
+                // without disallowing HorizontalPager interception until longPress triggers.
+                return childHandled || isLongPressPending
             }
 
             MotionEvent.ACTION_MOVE -> {
+                lastRawX = ev.rawX
+                lastRawY = ev.rawY
                 if (isLongPressPending) {
                     val distance = hypot((ev.rawX - downX).toDouble(), (ev.rawY - downY).toDouble())
                     if (distance > touchSlop) {
                         cancelLongPressCheck()
                     }
-                } else if (longPressTriggered) {
-                    return true
                 }
-            }
-
-            MotionEvent.ACTION_UP,
-            MotionEvent.ACTION_CANCEL,
-            -> {
-                val consumedByLongPress = longPressTriggered
-                cancelLongPressCheck()
-                longPressTriggered = false
-                isDraggingWidget = false
-                parent?.requestDisallowInterceptTouchEvent(false)
-                if (consumedByLongPress) {
-                    return true
-                }
-            }
-        }
-        return longPressTriggered || super.onInterceptTouchEvent(ev)
-    }
-
-    override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (!longPressTriggered && !isDraggingWidget) {
-            return super.onTouchEvent(ev)
-        }
-        when (ev.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                if (!isDraggingWidget) {
-                    val distance = hypot(
-                        (ev.rawX - longPressDownX).toDouble(),
-                        (ev.rawY - longPressDownY).toDouble(),
-                    )
-                    if (distance > touchSlop) {
-                        isDraggingWidget = true
-                        onWidgetDragStart?.invoke(ev.rawX, ev.rawY)
+                if (longPressTriggered || isDraggingWidget) {
+                    if (!isDraggingWidget) {
+                        val distance = hypot(
+                            (ev.rawX - longPressDownX).toDouble(),
+                            (ev.rawY - longPressDownY).toDouble(),
+                        )
+                        if (distance > touchSlop) {
+                            isDraggingWidget = true
+                            onWidgetDragStart?.invoke(ev.rawX, ev.rawY)
+                        }
+                    } else {
+                        onWidgetDragMove?.invoke(ev.rawX, ev.rawY)
                     }
-                } else {
-                    onWidgetDragMove?.invoke(ev.rawX, ev.rawY)
+                    return true
                 }
-                return true
+                return super.dispatchTouchEvent(ev)
             }
 
             MotionEvent.ACTION_UP -> {
+                val wasTriggered = longPressTriggered
                 val wasDragging = isDraggingWidget
-                isDraggingWidget = false
-                longPressTriggered = false
                 cancelLongPressCheck()
+                longPressTriggered = false
+                isDraggingWidget = false
                 parent?.requestDisallowInterceptTouchEvent(false)
-                if (wasDragging) {
-                    onWidgetDragEnd?.invoke(ev.rawX, ev.rawY)
+                if (wasTriggered || wasDragging) {
+                    if (wasDragging) {
+                        onWidgetDragEnd?.invoke(ev.rawX, ev.rawY)
+                    }
+                    return true
                 }
-                return true
+                return super.dispatchTouchEvent(ev)
             }
 
             MotionEvent.ACTION_CANCEL -> {
                 // Once onWidgetDragStart fires, Compose's root PointerEventPass.Initial consumes
                 // subsequent pointer events and intentionally dispatches ACTION_CANCEL to the
                 // underlying AndroidView; clear local touch flags without aborting the live drag.
-                isDraggingWidget = false
-                longPressTriggered = false
+                val wasTriggered = longPressTriggered || isDraggingWidget
                 cancelLongPressCheck()
+                longPressTriggered = false
+                isDraggingWidget = false
                 parent?.requestDisallowInterceptTouchEvent(false)
-                return true
+                if (wasTriggered) {
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
             }
         }
-        return true
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun cancelLongPress() {
@@ -338,6 +348,35 @@ class RepixelWidgetHost(context: Context) {
                     info.provider?.packageName == packageName
                 }
             }
+        }.getOrDefault(emptyList())
+    }
+
+    fun getAllInstalledProviders(): List<AppWidgetProviderInfo> {
+        return runCatching {
+            val collected = LinkedHashMap<String, AppWidgetProviderInfo>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val userManager = appContext.getSystemService(UserManager::class.java)
+                val profiles = userManager?.userProfiles?.takeIf { it.isNotEmpty() }
+                    ?: listOf(Process.myUserHandle())
+                for (profile in profiles) {
+                    val list = runCatching {
+                        appWidgetManager.getInstalledProvidersForProfile(profile).orEmpty()
+                    }.getOrDefault(emptyList())
+                    for (info in list) {
+                        val comp = info.provider ?: continue
+                        val key = "${comp.flattenToShortString()}@${info.profile?.hashCode() ?: 0}"
+                        collected.putIfAbsent(key, info)
+                    }
+                }
+            }
+            if (collected.isEmpty()) {
+                for (info in appWidgetManager.installedProviders.orEmpty()) {
+                    val comp = info.provider ?: continue
+                    val key = comp.flattenToShortString()
+                    collected.putIfAbsent(key, info)
+                }
+            }
+            collected.values.toList()
         }.getOrDefault(emptyList())
     }
 
@@ -612,9 +651,56 @@ class RepixelWidgetHost(context: Context) {
         const val HOST_ID: Int = 0x5250584C
         const val REQUEST_CODE_CONFIGURE_WIDGET: Int = 0x5743
 
+        private fun pxToDpInt(px: Int, density: Float): Int {
+            if (px <= 0) return 0
+            val safeDensity = density.takeIf { it > 0f } ?: 1f
+            return kotlin.math.round(px / safeDensity).toInt().coerceAtLeast(1)
+        }
+
+        private fun minDpToCells(
+            dp: Int,
+            maxCells: Int,
+            cellSpanDpAtCount: ((Int) -> Float)? = null,
+        ): Int {
+            val googleCells = ceil((dp.coerceAtLeast(1) + 30f) / 70f).toInt().coerceIn(1, maxCells)
+            if (cellSpanDpAtCount == null) return googleCells
+            var actualFit = maxCells
+            for (k in 1..maxCells) {
+                if (cellSpanDpAtCount(k) + 1f >= dp) {
+                    actualFit = k
+                    break
+                }
+            }
+            return minOf(googleCells, actualFit).coerceIn(1, maxCells)
+        }
+
+        private fun maxDpToCells(
+            dp: Int,
+            minCells: Int,
+            gridMaxCells: Int,
+            cellSpanDpAtCount: ((Int) -> Float)? = null,
+        ): Int {
+            val googleCells = ceil((dp.coerceAtLeast(1) + 30f) / 70f).toInt().coerceIn(1, gridMaxCells)
+            val resolved = if (cellSpanDpAtCount == null) {
+                googleCells
+            } else {
+                var actualMaxFit = 1
+                for (k in gridMaxCells downTo 1) {
+                    if (cellSpanDpAtCount(k) <= dp + 1f) {
+                        actualMaxFit = k
+                        break
+                    }
+                }
+                maxOf(googleCells, actualMaxFit)
+            }
+            return resolved.coerceIn(minCells, gridMaxCells)
+        }
+
         fun computeWidgetSpan(
             providerInfo: AppWidgetProviderInfo,
             gridSize: HomeGridSize,
+            density: Float = 1f,
+            gridMetrics: com.example.model.HomeGridLayoutMetrics? = null,
         ): Pair<Int, Int> {
             val targetCellsW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 providerInfo.targetCellWidth
@@ -627,11 +713,13 @@ class RepixelWidgetHost(context: Context) {
                 0
             }
             return computeWidgetSpanFromMetrics(
-                minWidthDp = providerInfo.minWidth,
-                minHeightDp = providerInfo.minHeight,
+                minWidthDp = pxToDpInt(providerInfo.minWidth, density),
+                minHeightDp = pxToDpInt(providerInfo.minHeight, density),
                 targetCellWidth = targetCellsW,
                 targetCellHeight = targetCellsH,
                 gridSize = gridSize,
+                density = density,
+                gridMetrics = gridMetrics,
             )
         }
 
@@ -641,16 +729,26 @@ class RepixelWidgetHost(context: Context) {
             targetCellWidth: Int,
             targetCellHeight: Int,
             gridSize: HomeGridSize,
+            density: Float = 1f,
+            gridMetrics: com.example.model.HomeGridLayoutMetrics? = null,
         ): Pair<Int, Int> {
+            val safeDensity = density.takeIf { it > 0f } ?: 1f
+            val validMetrics = gridMetrics?.takeIf { it.isValid }
+            val colSpanDp: ((Int) -> Float)? = validMetrics?.let { m ->
+                { k -> ((m.cellWidthPx * k + m.columnSpacingPx * (k - 1).coerceAtLeast(0)) / safeDensity - 8f).coerceAtLeast(1f) }
+            }
+            val rowSpanDp: ((Int) -> Float)? = validMetrics?.let { m ->
+                { k -> ((m.rowHeightPx * k) / safeDensity - 8f).coerceAtLeast(1f) }
+            }
             val rawSpanX = if (targetCellWidth > 0) {
                 targetCellWidth
             } else {
-                ceil((minWidthDp.coerceAtLeast(1) + 30f) / 70f).toInt()
+                minDpToCells(minWidthDp, gridSize.columns, colSpanDp)
             }
             val rawSpanY = if (targetCellHeight > 0) {
                 targetCellHeight
             } else {
-                ceil((minHeightDp.coerceAtLeast(1) + 30f) / 70f).toInt()
+                minDpToCells(minHeightDp, gridSize.rows, rowSpanDp)
             }
             val clampedX = rawSpanX.coerceIn(1, gridSize.columns)
             val clampedY = rawSpanY.coerceIn(1, gridSize.rows)
@@ -660,12 +758,16 @@ class RepixelWidgetHost(context: Context) {
         /**
          * Computes discrete grid resize bounds (`minSpanX`, `minSpanY`, `maxSpanX`, `maxSpanY`)
          * and allowed axes from [AppWidgetProviderInfo] clamped to `gridSize.columns × gridSize.rows`.
+         * Converts Android's pixel-based dimension fields to dp using [density] and compares
+         * against actual grid cell sizes when [gridMetrics] is available.
          */
         fun computeWidgetResizeBounds(
             providerInfo: AppWidgetProviderInfo?,
             currentSpanX: Int,
             currentSpanY: Int,
             gridSize: HomeGridSize,
+            density: Float = 1f,
+            gridMetrics: com.example.model.HomeGridLayoutMetrics? = null,
         ): WidgetResizeBounds {
             if (providerInfo == null) {
                 val safeX = currentSpanX.coerceIn(1, gridSize.columns)
@@ -679,25 +781,78 @@ class RepixelWidgetHost(context: Context) {
                     maxSpanY = safeY,
                 )
             }
-            val maxResizeW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val maxResizeWPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 providerInfo.maxResizeWidth
             } else {
                 0
             }
-            val maxResizeH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val maxResizeHPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 providerInfo.maxResizeHeight
             } else {
                 0
             }
-            return computeWidgetResizeBoundsFromMetrics(
+            val targetCellsW = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                providerInfo.targetCellWidth
+            } else {
+                0
+            }
+            val targetCellsH = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                providerInfo.targetCellHeight
+            } else {
+                0
+            }
+            val rawMinW = pxToDpInt(providerInfo.minWidth, density)
+            val rawMinH = pxToDpInt(providerInfo.minHeight, density)
+            val rawMinResizeW = pxToDpInt(providerInfo.minResizeWidth, density)
+            val rawMinResizeH = pxToDpInt(providerInfo.minResizeHeight, density)
+            // AOSP Launcher3 rule: minimum resize dimension never exceeds default minWidth/minHeight.
+            val effectiveMinResizeW = when {
+                rawMinResizeW <= 0 -> 0
+                rawMinW > 0 -> minOf(rawMinResizeW, rawMinW)
+                else -> rawMinResizeW
+            }
+            val effectiveMinResizeH = when {
+                rawMinResizeH <= 0 -> 0
+                rawMinH > 0 -> minOf(rawMinResizeH, rawMinH)
+                else -> rawMinResizeH
+            }
+            val rawMaxResizeW = pxToDpInt(maxResizeWPx, density)
+            val rawMaxResizeH = pxToDpInt(maxResizeHPx, density)
+            val effectiveMaxResizeW = if (rawMaxResizeW > 0 && effectiveMinResizeW > 0 && rawMaxResizeW < effectiveMinResizeW) {
+                0
+            } else {
+                rawMaxResizeW
+            }
+            val effectiveMaxResizeH = if (rawMaxResizeH > 0 && effectiveMinResizeH > 0 && rawMaxResizeH < effectiveMinResizeH) {
+                0
+            } else {
+                rawMaxResizeH
+            }
+            val bounds = computeWidgetResizeBoundsFromMetrics(
                 resizeMode = providerInfo.resizeMode,
-                minResizeWidthDp = providerInfo.minResizeWidth,
-                minResizeHeightDp = providerInfo.minResizeHeight,
-                maxResizeWidthDp = maxResizeW,
-                maxResizeHeightDp = maxResizeH,
+                minResizeWidthDp = effectiveMinResizeW,
+                minResizeHeightDp = effectiveMinResizeH,
+                maxResizeWidthDp = effectiveMaxResizeW,
+                maxResizeHeightDp = effectiveMaxResizeH,
                 currentSpanX = currentSpanX,
                 currentSpanY = currentSpanY,
                 gridSize = gridSize,
+                density = density,
+                gridMetrics = gridMetrics,
+            )
+            val cappedMinX = if (bounds.canResizeHorizontal && targetCellsW in 1..gridSize.columns) {
+                minOf(bounds.minSpanX, targetCellsW)
+            } else {
+                bounds.minSpanX
+            }
+            val cappedMinY = if (bounds.canResizeVertical && targetCellsH in 1..gridSize.rows) {
+                minOf(bounds.minSpanY, targetCellsH)
+            } else {
+                bounds.minSpanY
+            }
+            return bounds.copy(
+                minSpanX = cappedMinX.coerceIn(1, bounds.maxSpanX),
+                minSpanY = cappedMinY.coerceIn(1, bounds.maxSpanY),
             )
         }
 
@@ -710,26 +865,33 @@ class RepixelWidgetHost(context: Context) {
             currentSpanX: Int,
             currentSpanY: Int,
             gridSize: HomeGridSize,
+            density: Float = 1f,
+            gridMetrics: com.example.model.HomeGridLayoutMetrics? = null,
         ): WidgetResizeBounds {
             val safeCurrentX = currentSpanX.coerceIn(1, gridSize.columns)
             val safeCurrentY = currentSpanY.coerceIn(1, gridSize.rows)
             val canHorizontal = (resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0
             val canVertical = (resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL) != 0
-
-            fun dpToCells(dp: Int, maxCells: Int): Int =
-                ceil((dp.coerceAtLeast(1) + 30f) / 70f).toInt().coerceIn(1, maxCells)
+            val safeDensity = density.takeIf { it > 0f } ?: 1f
+            val validMetrics = gridMetrics?.takeIf { it.isValid }
+            val colSpanDp: ((Int) -> Float)? = validMetrics?.let { m ->
+                { k -> ((m.cellWidthPx * k + m.columnSpacingPx * (k - 1).coerceAtLeast(0)) / safeDensity - 8f).coerceAtLeast(1f) }
+            }
+            val rowSpanDp: ((Int) -> Float)? = validMetrics?.let { m ->
+                { k -> ((m.rowHeightPx * k) / safeDensity - 8f).coerceAtLeast(1f) }
+            }
 
             val minX = if (!canHorizontal) {
                 safeCurrentX
             } else if (minResizeWidthDp > 0) {
-                dpToCells(minResizeWidthDp, gridSize.columns)
+                minDpToCells(minResizeWidthDp, gridSize.columns, colSpanDp)
             } else {
                 1
             }
             val minY = if (!canVertical) {
                 safeCurrentY
             } else if (minResizeHeightDp > 0) {
-                dpToCells(minResizeHeightDp, gridSize.rows)
+                minDpToCells(minResizeHeightDp, gridSize.rows, rowSpanDp)
             } else {
                 1
             }
@@ -737,14 +899,14 @@ class RepixelWidgetHost(context: Context) {
             val maxX = if (!canHorizontal) {
                 safeCurrentX
             } else if (maxResizeWidthDp > 0) {
-                dpToCells(maxResizeWidthDp, gridSize.columns).coerceIn(minX, gridSize.columns)
+                maxDpToCells(maxResizeWidthDp, minX, gridSize.columns, colSpanDp)
             } else {
                 gridSize.columns
             }
             val maxY = if (!canVertical) {
                 safeCurrentY
             } else if (maxResizeHeightDp > 0) {
-                dpToCells(maxResizeHeightDp, gridSize.rows).coerceIn(minY, gridSize.rows)
+                maxDpToCells(maxResizeHeightDp, minY, gridSize.rows, rowSpanDp)
             } else {
                 gridSize.rows
             }

@@ -148,6 +148,7 @@ fun HomeOnlyScreen(
     onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit = { _, _ -> },
     onRebindWidget: (CellItem.Widget) -> Unit = {},
     isWidgetDragging: Boolean = false,
+    isWidgetInteractionActive: Boolean = false,
     widgetDragFingerPosition: Offset = Offset.Zero,
     activeDraggingWidgetId: String? = null,
     onRegisterHomeGridMetrics: (HomeGridLayoutMetrics) -> Unit = {},
@@ -204,6 +205,8 @@ fun HomeOnlyScreen(
     }
 
     val currentDragState by rememberUpdatedState(dragState)
+    val currentIsWidgetDragging by rememberUpdatedState(isWidgetDragging)
+    val currentIsWidgetInteractionActive by rememberUpdatedState(isWidgetInteractionActive)
     val currentHomeNavState by rememberUpdatedState(homeNavigationState)
     val currentOnDismissHomeContextMenu by rememberUpdatedState(onDismissHomeContextMenu)
     val currentOnEnterEditGrid by rememberUpdatedState(onEnterEditGrid)
@@ -220,13 +223,19 @@ fun HomeOnlyScreen(
                     onTap = { localOffset ->
                         if (currentHomeNavState == HomeNavigationState.EditGrid &&
                             !currentDragState.isDragging &&
+                            !currentIsWidgetDragging &&
+                            !currentIsWidgetInteractionActive &&
                             !isPointOnInteractiveApp(localOffset)
                         ) {
                             currentOnExitEditGrid()
                         }
                     },
                     onLongPress = { localOffset ->
-                        if (!currentDragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                        if (!currentDragState.isDragging &&
+                            !currentIsWidgetDragging &&
+                            !currentIsWidgetInteractionActive &&
+                            !isPointOnInteractiveApp(localOffset)
+                        ) {
                             currentOnDismissHomeContextMenu()
                             RepixelHaptics.performLongPress(view, haptic)
                             if (currentHomeNavState == HomeNavigationState.Home) {
@@ -270,7 +279,7 @@ fun HomeOnlyScreen(
                     referenceCellWidth = referenceCellWidth,
                 )
 
-                val basePageCount = remember(homeOnlyItems, widgets, explicitEmptyPages) {
+                val computedBasePageCount = remember(homeOnlyItems, widgets, explicitEmptyPages) {
                     val maxOccupied = homeOnlyItems.maxOfOrNull { it.placement.page }
                     val maxWidgetPage = widgets.maxOfOrNull { it.page }
                     val maxExplicit = explicitEmptyPages.maxOfOrNull { it } ?: -1
@@ -279,6 +288,19 @@ fun HomeOnlyScreen(
                     } else {
                         maxOf((maxOccupied ?: 0) + 1, (maxWidgetPage ?: 0) + 1, maxExplicit + 1)
                     }
+                }
+                var minPageCountDuringDrag by remember { mutableIntStateOf(computedBasePageCount) }
+                LaunchedEffect(anyDragActive, computedBasePageCount) {
+                    if (!anyDragActive) {
+                        minPageCountDuringDrag = computedBasePageCount
+                    } else if (computedBasePageCount > minPageCountDuringDrag) {
+                        minPageCountDuringDrag = computedBasePageCount
+                    }
+                }
+                val basePageCount = if (anyDragActive) {
+                    maxOf(computedBasePageCount, minPageCountDuringDrag)
+                } else {
+                    computedBasePageCount
                 }
                 val pageCount = if (basePageCount == 0) {
                     0
@@ -471,7 +493,7 @@ fun HomeOnlyScreen(
                                             beyondViewportPageCount = 1,
                                             contentPadding = PaddingValues(0.dp),
                                             pageSpacing = 0.dp,
-                                            userScrollEnabled = !anyDragActive,
+                                            userScrollEnabled = !anyDragActive && !isWidgetInteractionActive,
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .testTag("home_pager"),
@@ -482,7 +504,7 @@ fun HomeOnlyScreen(
                                             val pageWidgets = remember(widgets, pageIndex) {
                                                 if (widgets.isEmpty()) emptyList() else widgets.filter { it.page == pageIndex }
                                             }
-                                            val occupiedOnPage = remember(pageItems, pageWidgets, activeDraggingItemId, gridSize) {
+                                            val occupiedOnPage = remember(pageItems, pageWidgets, activeDraggingItemId, activeDraggingWidgetId, gridSize) {
                                                 buildSet {
                                                     pageItems.forEach { item ->
                                                         if (item.id != activeDraggingItemId) {
@@ -490,6 +512,7 @@ fun HomeOnlyScreen(
                                                         }
                                                     }
                                                     pageWidgets.forEach { w ->
+                                                        if (w.id == activeDraggingWidgetId) return@forEach
                                                         val sx = w.spanX.coerceIn(1, gridSize.columns)
                                                         val sy = w.spanY.coerceIn(1, gridSize.rows)
                                                         val sc = w.col.coerceIn(0, (gridSize.columns - sx).coerceAtLeast(0))

@@ -241,7 +241,7 @@ fun HomeIconContextMenu(
     experimentalWidgetsEnabled: Boolean = false,
     hasAppWidgetsOverride: Boolean? = null,
     queryAppHasWidgets: (suspend (String) -> Boolean)? = null,
-    onBecomeWidget: (AppInfo, HomeItemPlacement) -> Unit = { _, _ -> },
+    onOpenAppWidgets: (AppInfo, HomeItemPlacement?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -260,14 +260,13 @@ fun HomeIconContextMenu(
         loadedShortcuts = shortcutsOverride ?: loadAppShortcuts(context, menuState.app.packageName)
     }
 
-    var canBecomeWidget by remember(
+    var canShowAppWidgets by remember(
         menuState.app.packageName,
-        menuState.placement,
         experimentalWidgetsEnabled,
         hasAppWidgetsOverride,
     ) {
         mutableStateOf(
-            if (experimentalWidgetsEnabled && menuState.placement != null) {
+            if (experimentalWidgetsEnabled) {
                 hasAppWidgetsOverride ?: false
             } else {
                 false
@@ -276,16 +275,15 @@ fun HomeIconContextMenu(
     }
     LaunchedEffect(
         menuState.app.packageName,
-        menuState.placement,
         experimentalWidgetsEnabled,
         hasAppWidgetsOverride,
     ) {
-        if (!experimentalWidgetsEnabled || menuState.placement == null) {
-            canBecomeWidget = false
+        if (!experimentalWidgetsEnabled) {
+            canShowAppWidgets = false
         } else if (hasAppWidgetsOverride != null) {
-            canBecomeWidget = hasAppWidgetsOverride
+            canShowAppWidgets = hasAppWidgetsOverride
         } else {
-            canBecomeWidget = queryAppHasWidgets?.invoke(menuState.app.packageName) ?: false
+            canShowAppWidgets = queryAppHasWidgets?.invoke(menuState.app.packageName) ?: false
         }
     }
 
@@ -369,7 +367,7 @@ fun HomeIconContextMenu(
 
         val initialEstimatedHeightPx = with(density) {
             val baseHeight = ACTION_CAPSULE_HEIGHT
-            val becomeWidgetExtra = if (canBecomeWidget && menuState.placement != null) {
+            val widgetsCardExtra = if (experimentalWidgetsEnabled && canShowAppWidgets) {
                 ACTION_CAPSULE_HEIGHT + BLOCK_VERTICAL_GAP
             } else {
                 0.dp
@@ -379,7 +377,7 @@ fun HomeIconContextMenu(
                 isShortcutsExpanded -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
                 else -> 64.dp
             }
-            (baseHeight + becomeWidgetExtra + shortcutsExtra + CARET_HEIGHT).toPx()
+            (baseHeight + widgetsCardExtra + shortcutsExtra + CARET_HEIGHT).toPx()
         }
 
         var measuredMenuSize by remember(menuState) { mutableStateOf(IntSize.Zero) }
@@ -474,7 +472,8 @@ fun HomeIconContextMenu(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            if (canShowRemoveFromHome && placement != null) {
+                            val removePlacement = placement.takeIf { canShowRemoveFromHome }
+                            if (removePlacement != null) {
                                 ExpressiveMenuActionRow(
                                     icon = Icons.Rounded.RemoveCircle,
                                     label = stringResource(R.string.context_menu_remove_home),
@@ -483,7 +482,7 @@ fun HomeIconContextMenu(
                                     onClick = {
                                         RepixelHaptics.performSubtleTick(view, haptic)
                                         onDismiss()
-                                        onRemoveFromHome(placement)
+                                        onRemoveFromHome(removePlacement)
                                     },
                                 )
                             } else if (canShowAddToHome) {
@@ -571,12 +570,11 @@ fun HomeIconContextMenu(
                 )
             }
 
-            val becomeWidgetPlacement = menuState.placement
-            val showBecomeWidgetCard = experimentalWidgetsEnabled && canBecomeWidget && becomeWidgetPlacement != null
+            val showAppWidgetsCard = experimentalWidgetsEnabled && canShowAppWidgets
 
             @Composable
-            fun BecomeWidgetActionCard() {
-                if (!showBecomeWidgetCard || becomeWidgetPlacement == null) return
+            fun AppWidgetsActionCard() {
+                if (!showAppWidgetsCard) return
                 Surface(
                     shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
                     color = blockContainerColor,
@@ -585,7 +583,7 @@ fun HomeIconContextMenu(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = ACTION_CAPSULE_HEIGHT)
-                        .testTag("context_menu_become_widget_card"),
+                        .testTag("context_menu_widgets_card"),
                 ) {
                     Box(
                         modifier = Modifier
@@ -595,13 +593,13 @@ fun HomeIconContextMenu(
                     ) {
                         ExpressiveMenuActionRow(
                             icon = Icons.Rounded.Widgets,
-                            label = stringResource(R.string.context_menu_become_widget),
+                            label = stringResource(R.string.context_menu_widgets),
                             tint = MaterialTheme.colorScheme.onSurface,
-                            testTag = "context_menu_become_widget",
+                            testTag = "context_menu_widgets",
                             onClick = {
                                 RepixelHaptics.performSubtleTick(view, haptic)
                                 onDismiss()
-                                onBecomeWidget(menuState.app, becomeWidgetPlacement)
+                                onOpenAppWidgets(menuState.app, menuState.placement)
                             },
                         )
                     }
@@ -635,8 +633,8 @@ fun HomeIconContextMenu(
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
                 }
 
-                if (showBecomeWidgetCard) {
-                    BecomeWidgetActionCard()
+                if (showAppWidgetsCard) {
+                    AppWidgetsActionCard()
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
                 }
 
@@ -644,9 +642,9 @@ fun HomeIconContextMenu(
             } else {
                 ActionAndUtilityRow()
 
-                if (showBecomeWidgetCard) {
+                if (showAppWidgetsCard) {
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-                    BecomeWidgetActionCard()
+                    AppWidgetsActionCard()
                 }
 
                 if (loadedShortcuts.isNotEmpty()) {

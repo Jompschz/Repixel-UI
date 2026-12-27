@@ -7,6 +7,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,8 +40,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -267,10 +274,20 @@ fun WidgetResizeFrameOverlay(
     val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     var activeHandle by remember(widget.id) { mutableStateOf<WidgetResizeEdge?>(null) }
-    var previewCol by remember(widget.id, widget.col) { mutableIntStateOf(widget.col) }
-    var previewRow by remember(widget.id, widget.row) { mutableIntStateOf(widget.row) }
-    var previewSpanX by remember(widget.id, widget.spanX) { mutableIntStateOf(widget.spanX) }
-    var previewSpanY by remember(widget.id, widget.spanY) { mutableIntStateOf(widget.spanY) }
+    var previewCol by remember(widget.id) { mutableIntStateOf(widget.col) }
+    var previewRow by remember(widget.id) { mutableIntStateOf(widget.row) }
+    var previewSpanX by remember(widget.id) { mutableIntStateOf(widget.spanX) }
+    var previewSpanY by remember(widget.id) { mutableIntStateOf(widget.spanY) }
+    var overlayCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+    LaunchedEffect(widget.id, widget.col, widget.row, widget.spanX, widget.spanY, activeHandle) {
+        if (activeHandle == null) {
+            previewCol = widget.col
+            previewRow = widget.row
+            previewSpanX = widget.spanX
+            previewSpanY = widget.spanY
+        }
+    }
 
     BackHandler(enabled = true) {
         currentOnDismiss()
@@ -303,6 +320,7 @@ fun WidgetResizeFrameOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { overlayCoords = it }
             .zIndex(14f),
     ) {
         // Unified tap-outside dismiss layer (sits beneath the frame, handles, and context menu)
@@ -337,11 +355,13 @@ fun WidgetResizeFrameOverlay(
         }
 
         // Main Material 3 Expressive resize frame (body drag initiates widget drag-and-drop)
+        var frameCoords by remember(widget.id) { mutableStateOf<LayoutCoordinates?>(null) }
         Box(
             modifier = Modifier
                 .zIndex(15f)
                 .offset { IntOffset(animLeftPx.roundToInt(), animTopPx.roundToInt()) }
                 .size(width = frameWidthDp, height = frameHeightDp)
+                .onGloballyPositioned { frameCoords = it }
                 .padding(2.dp)
                 .clip(RoundedCornerShape(RESIZE_FRAME_CORNER))
                 .background(
@@ -358,19 +378,54 @@ fun WidgetResizeFrameOverlay(
                 )
                 .semantics { contentDescription = frameCd }
                 .pointerInput(widget.id) {
-                    detectTapGestures(onTap = { /* Keep resize mode open on frame tap */ })
-                }
-                .pointerInput(widget.id, gridMetrics) {
-                    detectDragGestures(
-                        onDragStart = { localOffset ->
-                            val rootOffset = Offset(
-                                x = animLeftPx + localOffset.x,
-                                y = animTopPx + localOffset.y,
-                            )
-                            currentOnStartDrag(currentWidget, rootOffset, localOffset)
-                        },
-                        onDrag = { _, _ -> },
-                    )
+                    val dragStartThresholdPx = minOf(
+                        viewConfiguration.touchSlop,
+                        10.dp.toPx(),
+                    ).coerceAtLeast(6.dp.toPx())
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (down.isConsumed) return@awaitEachGesture
+                        val startLocal = down.position
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+                                ?: break
+                            if (change.isConsumed || !change.pressed || change.changedToUpIgnoreConsumed()) {
+                                // Consume stationary tap so dismiss backdrop beneath does not receive it
+                                if (!change.pressed && !change.isConsumed) {
+                                    change.consume()
+                                }
+                                break
+                            }
+                            if ((change.position - startLocal).getDistance() >= dragStartThresholdPx) {
+                                change.consume()
+                                val overlayPos = overlayCoords?.let { root ->
+                                    frameCoords?.takeIf { root.isAttached && it.isAttached }?.let { fc ->
+                                        root.localPositionOf(fc, change.position)
+                                    }
+                                } ?: Offset(
+                                    x = animLeftPx + change.position.x,
+                                    y = animTopPx + change.position.y,
+                                )
+                                val grabOffset = Offset(
+                                    x = (overlayPos.x - animLeftPx).coerceIn(0f, animWidthPx.coerceAtLeast(1f)),
+                                    y = (overlayPos.y - animTopPx).coerceIn(0f, animHeightPx.coerceAtLeast(1f)),
+                                )
+                                currentOnStartDrag(
+                                    currentWidget.copy(
+                                        col = previewCol,
+                                        row = previewRow,
+                                        spanX = previewSpanX,
+                                        spanY = previewSpanY,
+                                    ),
+                                    overlayPos,
+                                    grabOffset,
+                                )
+                                break
+                            }
+                        }
+                    }
                 }
                 .testTag("widget_resize_frame"),
         )
@@ -418,6 +473,8 @@ fun WidgetResizeFrameOverlay(
                 WidgetResizeEdge.BOTTOM -> "widget_resize_handle_bottom"
             }
 
+            var handleCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
             Box(
                 modifier = Modifier
                     .zIndex(15.5f)
@@ -428,72 +485,128 @@ fun WidgetResizeFrameOverlay(
                         )
                     }
                     .size(RESIZE_HANDLE_HIT_SIZE)
+                    .onGloballyPositioned { handleCoords = it }
                     .semantics { contentDescription = handleCd }
                     .pointerInput(widget.id, edge, gridSize) {
-                        var startCol = 0
-                        var startRow = 0
-                        var startSpanX = 1
-                        var startSpanY = 1
-                        var accumDx = 0f
-                        var accumDy = 0f
-                        var lastSnapped = SnappedWidgetGridRect(0, 0, 1, 1)
+                        fun pointerInOverlay(localPos: Offset): Offset? {
+                            val root = overlayCoords ?: return null
+                            val child = handleCoords ?: return null
+                            if (!root.isAttached || !child.isAttached) return null
+                            return root.localPositionOf(child, localPos)
+                        }
 
-                        detectDragGestures(
-                            onDragStart = {
-                                val w = currentWidget
-                                startCol = previewCol
-                                startRow = previewRow
-                                startSpanX = previewSpanX
-                                startSpanY = previewSpanY
-                                accumDx = 0f
-                                accumDy = 0f
-                                lastSnapped = SnappedWidgetGridRect(startCol, startRow, startSpanX, startSpanY)
-                                activeHandle = edge
-                                RepixelHaptics.performSubtleTick(view, haptic)
-                                currentOnHandleDragStart()
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                accumDx += dragAmount.x
-                                accumDy += dragAmount.y
-                                val snapped = computeSnappedResizeRect(
-                                    edge = edge,
-                                    startCol = startCol,
-                                    startRow = startRow,
-                                    startSpanX = startSpanX,
-                                    startSpanY = startSpanY,
-                                    page = currentWidget.page,
-                                    dragDeltaXPx = accumDx,
-                                    dragDeltaYPx = accumDy,
-                                    cellStepXPx = currentMetrics.cellStepXPx,
-                                    cellStepYPx = currentMetrics.cellStepYPx,
-                                    gridSize = gridSize,
-                                    bounds = currentBounds,
-                                    otherWidgetCells = currentOtherWidgetCells,
-                                )
-                                if (snapped != lastSnapped) {
-                                    lastSnapped = snapped
-                                    previewCol = snapped.col
-                                    previewRow = snapped.row
-                                    previewSpanX = snapped.spanX
-                                    previewSpanY = snapped.spanY
-                                    RepixelHaptics.performSubtleTick(view, haptic)
-                                    currentOnPreview(snapped.col, snapped.row, snapped.spanX, snapped.spanY)
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startCol = previewCol
+                            val startRow = previewRow
+                            val startSpanX = previewSpanX
+                            val startSpanY = previewSpanY
+                            val startPointerInOverlay = pointerInOverlay(down.position)
+                            val startLocalPos = down.position
+                            var accumDx = 0f
+                            var accumDy = 0f
+                            var dragStarted = false
+                            var lastSnapped = SnappedWidgetGridRect(startCol, startRow, startSpanX, startSpanY)
+                            var completed = false
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                        ?: event.changes.firstOrNull()
+                                        ?: break
+
+                                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                        if (dragStarted) {
+                                            change.consume()
+                                            val committedRect = lastSnapped
+                                            previewCol = committedRect.col
+                                            previewRow = committedRect.row
+                                            previewSpanX = committedRect.spanX
+                                            previewSpanY = committedRect.spanY
+                                            activeHandle = null
+                                            currentOnCommit(
+                                                committedRect.col,
+                                                committedRect.row,
+                                                committedRect.spanX,
+                                                committedRect.spanY,
+                                            )
+                                        }
+                                        completed = true
+                                        break
+                                    }
+
+                                    val currentOverlay = if (startPointerInOverlay != null) {
+                                        pointerInOverlay(change.position)
+                                    } else {
+                                        null
+                                    }
+                                    val totalDx: Float
+                                    val totalDy: Float
+                                    if (startPointerInOverlay != null && currentOverlay != null) {
+                                        totalDx = currentOverlay.x - startPointerInOverlay.x
+                                        totalDy = currentOverlay.y - startPointerInOverlay.y
+                                    } else {
+                                        val delta = change.positionChange()
+                                        accumDx += delta.x
+                                        accumDy += delta.y
+                                        totalDx = accumDx
+                                        totalDy = accumDy
+                                    }
+
+                                    if (!dragStarted) {
+                                        val dist = if (startPointerInOverlay != null && currentOverlay != null) {
+                                            Offset(totalDx, totalDy).getDistance()
+                                        } else {
+                                            (change.position - startLocalPos).getDistance()
+                                        }
+                                        if (dist >= viewConfiguration.touchSlop) {
+                                            dragStarted = true
+                                            activeHandle = edge
+                                            RepixelHaptics.performSubtleTick(view, haptic)
+                                            currentOnHandleDragStart()
+                                        }
+                                    }
+
+                                    if (dragStarted) {
+                                        change.consume()
+                                        val snapped = computeSnappedResizeRect(
+                                            edge = edge,
+                                            startCol = startCol,
+                                            startRow = startRow,
+                                            startSpanX = startSpanX,
+                                            startSpanY = startSpanY,
+                                            page = currentWidget.page,
+                                            dragDeltaXPx = totalDx,
+                                            dragDeltaYPx = totalDy,
+                                            cellStepXPx = currentMetrics.cellStepXPx,
+                                            cellStepYPx = currentMetrics.cellStepYPx,
+                                            gridSize = gridSize,
+                                            bounds = currentBounds,
+                                            otherWidgetCells = currentOtherWidgetCells,
+                                        )
+                                        if (snapped != lastSnapped) {
+                                            lastSnapped = snapped
+                                            previewCol = snapped.col
+                                            previewRow = snapped.row
+                                            previewSpanX = snapped.spanX
+                                            previewSpanY = snapped.spanY
+                                            RepixelHaptics.performSubtleTick(view, haptic)
+                                            currentOnPreview(snapped.col, snapped.row, snapped.spanX, snapped.spanY)
+                                        }
+                                    }
                                 }
-                            },
-                            onDragEnd = {
-                                activeHandle = null
-                                currentOnCommit(previewCol, previewRow, previewSpanX, previewSpanY)
-                            },
-                            onDragCancel = {
-                                activeHandle = null
-                                previewCol = currentWidget.col
-                                previewRow = currentWidget.row
-                                previewSpanX = currentWidget.spanX
-                                previewSpanY = currentWidget.spanY
-                                currentOnCancel()
-                            },
-                        )
+                            } finally {
+                                if (!completed && dragStarted) {
+                                    activeHandle = null
+                                    previewCol = currentWidget.col
+                                    previewRow = currentWidget.row
+                                    previewSpanX = currentWidget.spanX
+                                    previewSpanY = currentWidget.spanY
+                                    currentOnCancel()
+                                }
+                            }
+                        }
                     }
                     .testTag(handleTag),
                 contentAlignment = Alignment.Center,

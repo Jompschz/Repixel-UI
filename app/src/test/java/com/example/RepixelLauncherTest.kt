@@ -7468,11 +7468,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("overview_auto_arrange_toggle").assertIsOff()
         composeRule.onNodeWithTag("overview_auto_arrange_notice_banner").assertIsDisplayed()
 
-        // 5. Bottom Expressive actions: Widgets & Grid show "Coming soon", Wallpaper & Home settings invoke callbacks
-        composeRule.onNodeWithTag("overview_action_widgets").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("overview_coming_soon_banner").assertIsDisplayed()
-
+        // 5. Bottom Expressive actions: Grid shows "Coming soon", Wallpaper & Home settings invoke callbacks, Widgets opens all-apps sheet
         composeRule.onNodeWithTag("overview_action_grid").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("overview_coming_soon_banner").assertIsDisplayed()
@@ -7481,6 +7477,10 @@ class RepixelLauncherTest {
         assertTrue(wallpaperOpened)
         composeRule.onNodeWithTag("overview_action_home_settings").assertIsDisplayed().performClick()
         assertTrue(settingsOpened)
+
+        composeRule.onNodeWithTag("overview_action_widgets").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("all_apps_widgets_sheet").assertIsDisplayed()
     }
 
     @Test

@@ -225,6 +225,7 @@ fun PageOverviewCarousel(
     onAddPage: () -> Int = { pageCount },
     onToggleAutoArrange: (Boolean) -> Unit = {},
     onOpenWallpaperPicker: () -> Unit = {},
+    onOpenWidgetsPicker: ((Int) -> Unit)? = null,
     allowDeletePopulatedPages: Boolean = true,
     iconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     homeGridSizePx: Size? = null,
@@ -865,10 +866,15 @@ fun PageOverviewCarousel(
                     label = stringResource(R.string.overview_action_widgets),
                     contentDescription = stringResource(R.string.cd_overview_action_widgets),
                     onClick = {
-                        HapticsHelper.playSubtleTick(view, haptic)
-                        noticeText = comingSoonLabel
-                        noticeTestTag = "overview_coming_soon_banner"
-                        noticeNonce++
+                        if (onOpenWidgetsPicker != null) {
+                            HapticsHelper.playClick(view, haptic)
+                            onOpenWidgetsPicker(pagerState.currentPage.coerceIn(0, safePageCount - 1))
+                        } else {
+                            HapticsHelper.playSubtleTick(view, haptic)
+                            noticeText = comingSoonLabel
+                            noticeTestTag = "overview_coming_soon_banner"
+                            noticeNonce++
+                        }
                     },
                     modifier = Modifier
                         .weight(1f)

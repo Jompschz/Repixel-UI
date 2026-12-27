@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
@@ -26,17 +27,21 @@ import com.example.model.DebugFlags
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
+import com.example.model.HomeNavigationState
 import com.example.model.LauncherMode
+import com.example.model.LauncherUiState
 import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.model.WidgetContextMenuState
 import com.example.model.WidgetPlacement
+import com.example.ui.components.AllAppsWidgetsSheet
 import com.example.ui.components.BecomeWidgetPickerSheet
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.PageOverviewCarousel
+import com.example.ui.components.WidgetAppGroup
 import com.example.ui.components.WidgetContextMenu
 import com.example.ui.components.WidgetPickerOption
 import com.example.ui.screens.SettingsScreen
@@ -72,9 +77,9 @@ class ExperimentalWidgetsTest {
     )
 
     @Test
-    fun debugFlagsDefaultDisablesExperimentalWidgetsAndSettingsToggleWorks() {
-        assertFalse(DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED)
-        assertFalse(DebugFlags().experimentalWidgetsEnabled)
+    fun debugFlagsDefaultEnablesExperimentalWidgetsAndSettingsToggleWorks() {
+        assertTrue(DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED)
+        assertTrue(DebugFlags().experimentalWidgetsEnabled)
 
         var toggledValue: Boolean? = null
         composeRule.setContent {
@@ -119,6 +124,12 @@ class ExperimentalWidgetsTest {
         composeRule.onNodeWithTag("debug_experimental_widgets_switch")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertIsOn()
+            .performClick()
+
+        composeRule.waitForIdle()
+        assertEquals(false, toggledValue)
+        composeRule.onNodeWithTag("debug_experimental_widgets_switch")
             .assertIsOff()
             .performClick()
 
@@ -167,11 +178,11 @@ class ExperimentalWidgetsTest {
         composeRule.waitForIdle()
 
         assertFalse("Provider query must never execute when experimentalWidgetsEnabled is false", queryInvoked)
-        composeRule.onNodeWithTag("context_menu_become_widget").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_widgets").assertDoesNotExist()
     }
 
     @Test
-    fun homeIconContextMenuShowsBecomeWidgetAndPickerSelectsOption() {
+    fun homeIconContextMenuShowsWidgetsOnHomeAndDrawerAndPickerSelectsOption() {
         val app = sampleApp(2)
         val placement = HomeItemPlacement(
             packageName = app.packageName,
@@ -187,20 +198,22 @@ class ExperimentalWidgetsTest {
             spanX = 2,
             spanY = 2,
         )
-        var becomeTriggered = false
+        var widgetsMenuTriggered = false
+        var openedPlacement: HomeItemPlacement? = placement
         var pickedOption: WidgetPickerOption? = null
 
         composeRule.setContent {
             var showPicker by remember { mutableStateOf(false) }
+            var useDrawerMenu by remember { mutableStateOf(false) }
             RepixelUITheme(darkTheme = false, dynamicColor = false) {
                 if (!showPicker) {
                     HomeIconContextMenu(
                         menuState = HomeContextMenuState(
                             app = app,
-                            placement = placement,
+                            placement = if (useDrawerMenu) null else placement,
                             anchorBounds = Rect(120f, 300f, 240f, 420f),
                         ),
-                        showRemoveFromHome = true,
+                        showRemoveFromHome = !useDrawerMenu,
                         onAppInfo = {},
                         onEditShape = {},
                         onRemoveFromHome = {},
@@ -209,8 +222,9 @@ class ExperimentalWidgetsTest {
                         onDismiss = {},
                         experimentalWidgetsEnabled = true,
                         hasAppWidgetsOverride = true,
-                        onBecomeWidget = { _, _ ->
-                            becomeTriggered = true
+                        onOpenAppWidgets = { _, srcPlacement ->
+                            widgetsMenuTriggered = true
+                            openedPlacement = srcPlacement
                             showPicker = true
                         },
                     )
@@ -219,7 +233,11 @@ class ExperimentalWidgetsTest {
                         app = app,
                         options = listOf(option),
                         getCachedIcon = { null },
-                        onSelectOption = { pickedOption = it },
+                        onSelectOption = {
+                            pickedOption = it
+                            showPicker = false
+                            useDrawerMenu = true
+                        },
                         onDismiss = { showPicker = false },
                     )
                 }
@@ -227,12 +245,13 @@ class ExperimentalWidgetsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("context_menu_become_widget")
+        composeRule.onNodeWithTag("context_menu_widgets")
             .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
 
-        assertTrue(becomeTriggered)
+        assertTrue(widgetsMenuTriggered)
+        assertEquals(placement, openedPlacement)
         composeRule.onNodeWithTag("become_widget_picker_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("Quick Clock").assertIsDisplayed()
         composeRule.onNodeWithText("2×2").assertIsDisplayed()
@@ -240,6 +259,14 @@ class ExperimentalWidgetsTest {
         composeRule.waitForIdle()
 
         assertEquals(option, pickedOption)
+        // Now verify Drawer context menu (placement == null) also exposes "Widgets"
+        widgetsMenuTriggered = false
+        composeRule.onNodeWithTag("context_menu_widgets")
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(widgetsMenuTriggered)
+        assertEquals(null, openedPlacement)
     }
 
     @Test
@@ -270,13 +297,12 @@ class ExperimentalWidgetsTest {
             gridSize = grid,
         )
 
-        // 2x2 placed at col=3 on 4-col grid shifts left to col=2 (gridCols - spanX)
+        // 2x2 placed at col=3 on 4-col grid shifts left to col=2 (gridCols - spanX), keeping all 5 apps intact
         assertEquals(2, outcome.placedWidget.column)
         assertEquals(0, outcome.placedWidget.row)
         assertEquals(0, outcome.placedWidget.page)
-        assertTrue(outcome.updatedPlacements.none { it.id == "src" })
-        // All 4 non-source apps are preserved without overlap
-        assertEquals(4, outcome.updatedPlacements.size)
+        assertTrue(outcome.updatedPlacements.any { it.id == "src" })
+        assertEquals(5, outcome.updatedPlacements.size)
 
         val widgetFootprint = LauncherLayoutEngine.widgetOccupiedCells(outcome.updatedWidgets, grid)
         val appCells = outcome.updatedPlacements.map { Triple(it.page, it.column, it.row) }
@@ -355,7 +381,7 @@ class ExperimentalWidgetsTest {
                 gridSize = grid,
             )
 
-            assertEquals(placements.size - 1, outcome.updatedPlacements.size)
+            assertEquals(placements.size, outcome.updatedPlacements.size)
             assertEquals(grid.columns - 2, outcome.placedWidget.column)
             assertEquals(grid.rows - 2, outcome.placedWidget.row)
             val blocked = LauncherLayoutEngine.widgetOccupiedCells(outcome.updatedWidgets, grid)
@@ -1219,6 +1245,7 @@ class ExperimentalWidgetsTest {
             newWidget = newWidget,
             gridSize = grid,
             autoArrange = true,
+            removeSourcePlacement = true,
         )
         val placedBlocked = LauncherLayoutEngine.widgetOccupiedCells(placed.updatedWidgets, grid)
         assertEquals(6, placed.updatedPlacements.size)
@@ -1400,6 +1427,583 @@ class ExperimentalWidgetsTest {
         assertEquals(
             4,
             freeAfterHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
+        )
+    }
+
+    @Test
+    fun providerPixelDimensionsConvertWithDensityAndAllowTwoByOneAndTwoByTwoResize() {
+        val grid = HomeGridSize.GRID_4X6
+        val density = 3.0f
+        // Realistic phone grid metrics at 3.0x density (~384dp grid width, ~600dp height)
+        val phoneMetrics = com.example.model.HomeGridLayoutMetrics(
+            gridBoundsInRoot = Rect(0f, 0f, 1152f, 1800f),
+            page = 0,
+            cellWidthPx = 279f,
+            columnSpacingPx = 12f,
+            rowHeightPx = 300f,
+        )
+        // Android AppWidgetProviderInfo stores minWidth/minResizeWidth/maxResizeWidth in px!
+        val info2x1Min = android.appwidget.AppWidgetProviderInfo().apply {
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+            minWidth = (110 * density).toInt() // 330px -> 110dp
+            minHeight = (110 * density).toInt() // 330px -> 110dp (2x2 default)
+            minResizeWidth = (110 * density).toInt() // 330px -> 110dp (2 cols)
+            minResizeHeight = (40 * density).toInt() // 120px -> 40dp (1 row)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                targetCellWidth = 2
+                targetCellHeight = 2
+                maxResizeWidth = (320 * density).toInt() // 4 cols
+                maxResizeHeight = (320 * density).toInt() // 4+ rows
+            }
+        }
+
+        val (spanX, spanY) = RepixelWidgetHost.computeWidgetSpan(
+            providerInfo = info2x1Min,
+            gridSize = grid,
+            density = density,
+            gridMetrics = phoneMetrics,
+        )
+        assertEquals(2, spanX)
+        assertEquals(2, spanY)
+
+        val bounds = RepixelWidgetHost.computeWidgetResizeBounds(
+            providerInfo = info2x1Min,
+            currentSpanX = spanX,
+            currentSpanY = spanY,
+            gridSize = grid,
+            density = density,
+            gridMetrics = phoneMetrics,
+        )
+        assertTrue(bounds.canResizeHorizontal)
+        assertTrue(bounds.canResizeVertical)
+        assertEquals(2, bounds.minSpanX)
+        assertEquals(1, bounds.minSpanY)
+        assertEquals(4, bounds.maxSpanX)
+        assertTrue("2x2 -> 2x1 resize must be permitted without clamping to 3x4", bounds.maxSpanY >= 4)
+
+        // Even a 130dp minResizeWidth fits comfortably inside 2 real columns (~182dp inner)
+        val infoActualFit = android.appwidget.AppWidgetProviderInfo().apply {
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+            minWidth = (130 * density).toInt()
+            minHeight = (110 * density).toInt()
+            minResizeWidth = (130 * density).toInt()
+            minResizeHeight = (80 * density).toInt()
+        }
+        val actualFitBounds = RepixelWidgetHost.computeWidgetResizeBounds(
+            providerInfo = infoActualFit,
+            currentSpanX = 2,
+            currentSpanY = 2,
+            gridSize = grid,
+            density = density,
+            gridMetrics = phoneMetrics,
+        )
+        assertEquals(2, actualFitBounds.minSpanX)
+        assertEquals(1, actualFitBounds.minSpanY)
+    }
+
+    @Test
+    fun widgetResizeFrameSequentialHandleDragsCommitAndAllowReResizingWithoutJump() {
+        val app = sampleApp(21)
+        val metrics = com.example.model.HomeGridLayoutMetrics(
+            gridBoundsInRoot = Rect(0f, 0f, 400f, 600f),
+            page = 0,
+            cellWidthPx = 100f,
+            columnSpacingPx = 0f,
+            rowHeightPx = 100f,
+        )
+        val bounds = com.example.model.WidgetResizeBounds(
+            canResizeHorizontal = true,
+            canResizeVertical = true,
+            minSpanX = 1,
+            minSpanY = 1,
+            maxSpanX = 4,
+            maxSpanY = 6,
+        )
+        var committedWidget by mutableStateOf(
+            CellItem.Widget(
+                id = "w_seq",
+                appWidgetId = 210,
+                providerInfo = null,
+                providerComponentKey = "com.example.app21/.Widget",
+                sourcePackageName = app.packageName,
+                sourceComponentKey = app.componentKey,
+                sourceApp = app,
+                page = 0,
+                row = 1,
+                col = 0,
+                spanX = 2,
+                spanY = 2,
+            )
+        )
+        val commits = mutableListOf<List<Int>>()
+        var dragStartedFromFrame = false
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                com.example.ui.components.WidgetResizeFrameOverlay(
+                    widget = committedWidget,
+                    gridMetrics = metrics,
+                    gridSize = HomeGridSize.GRID_4X6,
+                    resizeBounds = bounds,
+                    otherWidgetCells = emptySet(),
+                    onHandleDragStart = {},
+                    onPreviewResize = { _, _, _, _ -> },
+                    onCommitResize = { c, r, sx, sy ->
+                        commits.add(listOf(c, r, sx, sy))
+                        committedWidget = committedWidget.copy(col = c, row = r, spanX = sx, spanY = sy)
+                    },
+                    onCancelResize = {},
+                    onStartWidgetDrag = { _, _, _ -> dragStartedFromFrame = true },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Expand right handle by +100px -> 3x2 (must not overshoot to 3x4/maxSpan!)
+        composeRule.onNodeWithTag("widget_resize_handle_right").performTouchInput {
+            down(center)
+            moveBy(Offset(105f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(0, 1, 3, 2), commits.last())
+
+        // 2. Immediately shrink bottom handle by -100px -> 3x1 (verifies re-resize works without dismissing)
+        composeRule.onNodeWithTag("widget_resize_handle_bottom").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -105f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(0, 1, 3, 1), commits.last())
+
+        // 3. Shrink right handle back to 2x1 -> 2x1
+        composeRule.onNodeWithTag("widget_resize_handle_right").performTouchInput {
+            down(center)
+            moveBy(Offset(-105f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(listOf(0, 1, 2, 1), commits.last())
+
+        // 4. Drag frame interior -> initiates widget drag-and-drop
+        composeRule.onNodeWithTag("widget_resize_frame").performTouchInput {
+            down(center)
+            moveBy(Offset(40f, 60f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(dragStartedFromFrame)
+    }
+
+    @Test
+    fun autoSortAllowsMovingWidgetAnywhereIncludingBottomAndNewPage() {
+        val grid = HomeGridSize.GRID_4X6
+        val apps = (0 until 8).map { idx -> testApp("com.example.free$idx", "Free $idx") }
+        val placements = apps.mapIndexed { idx, app ->
+            HomeItemPlacement(
+                packageName = app.packageName,
+                componentKey = app.componentKey,
+                page = 0,
+                column = idx % 4,
+                row = 2 + (idx / 4),
+                id = "f_$idx",
+            )
+        }
+        val widget = WidgetPlacement(
+            id = "w_free_move",
+            appWidgetId = 808,
+            providerComponentKey = "com.example.clock/.ClockProvider",
+            sourcePackageName = "com.example.clock",
+            page = 0,
+            column = 0,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+
+        // Move widget to bottom-right of page 0 with autoArrange = true
+        val bottomMove = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = placements,
+            currentWidgets = listOf(widget),
+            targetWidgetId = "w_free_move",
+            targetPage = 0,
+            targetCol = 2,
+            targetRow = 4,
+            gridSize = grid,
+            autoArrange = true,
+        )!!
+        assertEquals(Triple(0, 2, 4), Triple(bottomMove.placedWidget.page, bottomMove.placedWidget.column, bottomMove.placedWidget.row))
+        assertEquals(8, bottomMove.updatedPlacements.size)
+        val bottomBlocked = LauncherLayoutEngine.widgetOccupiedCells(bottomMove.updatedWidgets, grid)
+        assertTrue(bottomMove.updatedPlacements.none { Triple(it.page, it.column, it.row) in bottomBlocked })
+
+        // Move widget to middle (col=1, row=2) with autoArrange = true
+        val middleMove = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = bottomMove.updatedPlacements,
+            currentWidgets = bottomMove.updatedWidgets,
+            targetWidgetId = "w_free_move",
+            targetPage = 0,
+            targetCol = 1,
+            targetRow = 2,
+            gridSize = grid,
+            autoArrange = true,
+        )!!
+        assertEquals(Triple(0, 1, 2), Triple(middleMove.placedWidget.page, middleMove.placedWidget.column, middleMove.placedWidget.row))
+        val middleBlocked = LauncherLayoutEngine.widgetOccupiedCells(middleMove.updatedWidgets, grid)
+        assertTrue(middleMove.updatedPlacements.none { Triple(it.page, it.column, it.row) in middleBlocked })
+
+        // Move widget onto new trailing page 1 with autoArrange = true -> widget stays on page 1, icons compact on page 0
+        val page1Move = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = middleMove.updatedPlacements,
+            currentWidgets = middleMove.updatedWidgets,
+            targetWidgetId = "w_free_move",
+            targetPage = 1,
+            targetCol = 1,
+            targetRow = 3,
+            gridSize = grid,
+            autoArrange = true,
+        )!!
+        assertEquals(Triple(1, 1, 3), Triple(page1Move.placedWidget.page, page1Move.placedWidget.column, page1Move.placedWidget.row))
+        assertTrue(page1Move.updatedPlacements.all { it.page == 0 })
+        assertEquals(
+            2,
+            LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
+                placements = page1Move.updatedPlacements,
+                widgets = page1Move.updatedWidgets,
+                explicitEmptyPages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
+    fun addingWidgetFromOverviewOrDrawerFindsCleanSlotAndKeepsAllIcons() {
+        val grid = HomeGridSize.GRID_4X6
+        val apps = (0 until 4).map { idx ->
+            HomeItemPlacement(
+                packageName = "com.example.keep$idx",
+                componentKey = "com.example.keep$idx/.Main",
+                page = 0,
+                column = idx,
+                row = 0,
+                id = "keep_$idx",
+            )
+        }
+        val outcome = LauncherLayoutEngine.placeWidgetWithHorizontalCascade(
+            currentPlacements = apps,
+            currentWidgets = emptyList(),
+            sourcePlacement = null,
+            newWidget = WidgetPlacement(
+                appWidgetId = 909,
+                providerComponentKey = "com.example.weather/.ForecastWidget",
+                sourcePackageName = "com.example.weather",
+                page = 0,
+                column = 0,
+                row = 0,
+                spanX = 2,
+                spanY = 2,
+                id = "w_add_clean",
+            ),
+            gridSize = grid,
+            preferredPage = 0,
+            removeSourcePlacement = false,
+        )
+
+        // Clean empty space exists starting at row 1, so existing row-0 icons aren't unnecessarily disturbed
+        assertEquals(0, outcome.placedWidget.page)
+        assertEquals(1, outcome.placedWidget.row)
+        assertEquals(4, outcome.updatedPlacements.size)
+        val blocked = LauncherLayoutEngine.widgetOccupiedCells(outcome.updatedWidgets, grid)
+        assertTrue(outcome.updatedPlacements.none { Triple(it.page, it.column, it.row) in blocked })
+    }
+
+    @Test
+    fun allAppsWidgetsSheetSearchesFiltersAndSelectsWidget() {
+        val clockApp = testApp("com.example.clock", "Clock")
+        val weatherApp = testApp("com.example.weather", "Weather")
+        val groups = listOf(
+            WidgetAppGroup(
+                appLabel = "Clock",
+                packageName = clockApp.packageName,
+                appInfo = clockApp,
+                options = listOf(
+                    WidgetPickerOption(
+                        label = "Analog Clock",
+                        providerComponentKey = "com.example.clock/.AnalogWidget",
+                        spanX = 2,
+                        spanY = 2,
+                    ),
+                ),
+            ),
+            WidgetAppGroup(
+                appLabel = "Weather",
+                packageName = weatherApp.packageName,
+                appInfo = weatherApp,
+                options = listOf(
+                    WidgetPickerOption(
+                        label = "Weekly Forecast",
+                        providerComponentKey = "com.example.weather/.ForecastWidget",
+                        spanX = 4,
+                        spanY = 2,
+                    ),
+                ),
+            ),
+        )
+        var pickedGroup: WidgetAppGroup? = null
+        var pickedOption: WidgetPickerOption? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                AllAppsWidgetsSheet(
+                    targetPage = 1,
+                    groups = groups,
+                    isLoading = false,
+                    getCachedIcon = { null },
+                    onSelectWidget = { grp, opt ->
+                        pickedGroup = grp
+                        pickedOption = opt
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("all_apps_widgets_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Analog Clock").assertIsDisplayed()
+        composeRule.onNodeWithText("Weekly Forecast").assertIsDisplayed()
+
+        // Filter by widget name
+        composeRule.onNodeWithTag("all_widgets_search_input").performTextInput("Forecast")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Weekly Forecast").assertIsDisplayed()
+        composeRule.onNodeWithText("Analog Clock").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("all_widgets_option_${weatherApp.packageName}_0").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(weatherApp.packageName, pickedGroup?.packageName)
+        assertEquals("Weekly Forecast", pickedOption?.label)
+    }
+
+    @Test
+    fun repixelLauncherRootOverviewWidgetsActionOpensAllAppsSheetAndAddsWidgetToTargetPage() {
+        val weatherApp = testApp("com.example.weather", "Weather")
+        val dockApps = (1..4).map { sampleApp(it) }
+        val homeItems = listOf(
+            ResolvedHomeItem(
+                app = dockApps[0],
+                placement = HomeItemPlacement(dockApps[0].packageName, dockApps[0].componentKey, page = 0, column = 0, row = 0, id = "h0"),
+            ),
+        )
+        val group = WidgetAppGroup(
+            appLabel = "Weather",
+            packageName = weatherApp.packageName,
+            appInfo = weatherApp,
+            options = listOf(
+                WidgetPickerOption(
+                    label = "Daily Weather",
+                    providerComponentKey = "com.example.weather/.DailyWidget",
+                    spanX = 2,
+                    spanY = 2,
+                ),
+            ),
+        )
+        var navState by mutableStateOf(HomeNavigationState.PageOverviewCarousel)
+        var addedPackage: String? = null
+        var addedTargetPage: Int? = null
+        var addedOption: WidgetPickerOption? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + weatherApp,
+                        filteredApps = dockApps + weatherApp,
+                        homeItems = homeItems,
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        homeNavigationState = navState,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onHomeNavigationStateChanged = { navState = it },
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                    allAppsWidgetGroupsOverride = listOf(group),
+                    onRequestAddWidget = { _, pkg, _, targetPage, option ->
+                        addedPackage = pkg
+                        addedTargetPage = targetPage
+                        addedOption = option
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("overview_action_widgets").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("all_apps_widgets_sheet").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("all_widgets_option_${weatherApp.packageName}_0").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(weatherApp.packageName, addedPackage)
+        assertEquals(0, addedTargetPage)
+        assertEquals("Daily Weather", addedOption?.label)
+        assertEquals(HomeNavigationState.Home, navState)
+    }
+
+    @Test
+    fun repixelLauncherRootDirectTouchDragMovesWidgetAndDisplacesAppIcons() {
+        val widgetApp = testApp("com.example.clock", "Clock")
+        val blockerApp = sampleApp(5)
+        val dockApps = (1..4).map { sampleApp(it) }
+        val startWidget = CellItem.Widget(
+            id = "w_drag",
+            appWidgetId = 515,
+            providerInfo = null,
+            providerComponentKey = "com.example.clock/.ClockWidget",
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val startItems = listOf(
+            ResolvedHomeItem(
+                app = blockerApp,
+                placement = HomeItemPlacement(
+                    packageName = blockerApp.packageName,
+                    componentKey = blockerApp.componentKey,
+                    page = 0,
+                    column = 2,
+                    row = 2,
+                    id = "blocker_item",
+                ),
+            ),
+        )
+        var currentWidgets by mutableStateOf(listOf(startWidget))
+        var currentHomeOnlyItems by mutableStateOf(startItems)
+        var committedMove: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + widgetApp + blockerApp,
+                        filteredApps = dockApps + widgetApp + blockerApp,
+                        homeOnlyItems = currentHomeOnlyItems,
+                        homeOnlyWidgets = currentWidgets,
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.HOME_ONLY,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        autoArrangeHomeOnly = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                    onCommitWidgetMove = { widgetId, targetPage, targetCol, targetRow ->
+                        committedMove = Triple(targetPage, targetCol, targetRow)
+                        val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+                            currentPlacements = currentHomeOnlyItems.map { it.placement },
+                            currentWidgets = currentWidgets.map { it.toPlacement() },
+                            targetWidgetId = widgetId,
+                            targetPage = targetPage,
+                            targetCol = targetCol,
+                            targetRow = targetRow,
+                            gridSize = HomeGridSize.GRID_4X6,
+                            autoArrange = true,
+                        ) ?: return@RepixelLauncherRoot false
+                        currentWidgets = currentWidgets.map { w ->
+                            if (w.id == widgetId) {
+                                w.copy(
+                                    page = outcome.placedWidget.page,
+                                    col = outcome.placedWidget.column,
+                                    row = outcome.placedWidget.row,
+                                )
+                            } else {
+                                w
+                            }
+                        }
+                        val byId = currentHomeOnlyItems.associateBy { it.id }
+                        currentHomeOnlyItems = outcome.updatedPlacements.mapNotNull { p ->
+                            byId[p.id]?.copy(placement = p)
+                        }
+                        true
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Long-press on the fallback widget card and drag downward & rightward directly to (col=2, row=2)
+        composeRule.onNodeWithTag("home_widget_fallback_w_drag")
+            .assertIsDisplayed()
+            .performTouchInput {
+                down(center)
+            }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("home_widget_fallback_w_drag")
+            .performTouchInput {
+                moveBy(Offset(200f, 320f), delayMillis = 120L)
+            }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_drag_ghost").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("repixel_root_surface")
+            .performTouchInput {
+                up()
+            }
+        composeRule.waitForIdle()
+
+        val move = committedMove
+        assertTrue("Widget direct touch drag must commit a moved position, got $move", move != null && (move.second != 0 || move.third != 0))
+        val updatedBlocked = LauncherLayoutEngine.cellItemWidgetsOccupiedCells(currentWidgets, HomeGridSize.GRID_4X6)
+        assertTrue(
+            "All home icons must be displaced cleanly away from moved widget cells",
+            currentHomeOnlyItems.none { Triple(it.placement.page, it.placement.column, it.placement.row) in updatedBlocked },
         )
     }
 }

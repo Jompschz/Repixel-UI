@@ -73,7 +73,9 @@ suspend fun loadWidgetPickerOptions(
     gridSize: HomeGridSize,
 ): List<WidgetPickerOption> = withContext(Dispatchers.IO) {
     val pm = context.packageManager
-    val densityDpi = context.resources.displayMetrics.densityDpi
+    val displayMetrics = context.resources.displayMetrics
+    val densityDpi = displayMetrics.densityDpi
+    val density = displayMetrics.density
     providers.mapNotNull { info ->
         val component = info.provider ?: return@mapNotNull null
         val label = runCatching { info.loadLabel(pm) }
@@ -81,7 +83,11 @@ suspend fun loadWidgetPickerOptions(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: component.shortClassName.substringAfterLast('.')
-        val (spanX, spanY) = RepixelWidgetHost.computeWidgetSpan(info, gridSize)
+        val (spanX, spanY) = RepixelWidgetHost.computeWidgetSpan(
+            providerInfo = info,
+            gridSize = gridSize,
+            density = density,
+        )
         val previewBitmap = runCatching {
             info.loadPreviewImage(context, densityDpi)?.let { drawable ->
                 val rawW = drawable.intrinsicWidth.takeIf { it > 0 } ?: 180
@@ -106,8 +112,8 @@ suspend fun loadWidgetPickerOptions(
 
 /**
  * Compact Material 3 Expressive modal bottom sheet allowing the user to pick one of an app's
- * widgets during the "Become widget" flow. Uses surfaceContainerLow / surfaceContainerHighest
- * Monet hierarchy with zero heavy borders.
+ * available widgets and add it to Home. Uses surfaceContainerLow / surfaceContainerHighest
+ * Monet hierarchy with zero borders.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -241,7 +247,7 @@ fun BecomeWidgetPickerSheet(
 }
 
 @Composable
-private fun WidgetPickerOptionCard(
+internal fun WidgetPickerOptionCard(
     option: WidgetPickerOption,
     fallbackAppIcon: ProcessedAppIcon?,
     testTag: String,

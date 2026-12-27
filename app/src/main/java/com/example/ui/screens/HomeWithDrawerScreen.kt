@@ -149,6 +149,7 @@ fun HomeWithDrawerScreen(
     onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit = { _, _ -> },
     onRebindWidget: (CellItem.Widget) -> Unit = {},
     isWidgetDragging: Boolean = false,
+    isWidgetInteractionActive: Boolean = false,
     widgetDragFingerPosition: Offset = Offset.Zero,
     activeDraggingWidgetId: String? = null,
     onRegisterHomeGridMetrics: (HomeGridLayoutMetrics) -> Unit = {},
@@ -211,6 +212,8 @@ fun HomeWithDrawerScreen(
 
     val currentDrawerProgress by rememberUpdatedState(drawerProgress)
     val currentDragState by rememberUpdatedState(dragState)
+    val currentIsWidgetDragging by rememberUpdatedState(isWidgetDragging)
+    val currentIsWidgetInteractionActive by rememberUpdatedState(isWidgetInteractionActive)
     val currentHomeNavState by rememberUpdatedState(homeNavigationState)
     val currentOnInteractiveDrawerDrag by rememberUpdatedState(onInteractiveDrawerDrag)
     val currentOnInteractiveDrawerRelease by rememberUpdatedState(onInteractiveDrawerRelease)
@@ -230,13 +233,19 @@ fun HomeWithDrawerScreen(
                     onTap = { localOffset ->
                         if (currentHomeNavState == HomeNavigationState.EditGrid &&
                             !currentDragState.isDragging &&
+                            !currentIsWidgetDragging &&
+                            !currentIsWidgetInteractionActive &&
                             !isPointOnInteractiveApp(localOffset)
                         ) {
                             currentOnExitEditGrid()
                         }
                     },
                     onLongPress = { localOffset ->
-                        if (!currentDragState.isDragging && !isPointOnInteractiveApp(localOffset)) {
+                        if (!currentDragState.isDragging &&
+                            !currentIsWidgetDragging &&
+                            !currentIsWidgetInteractionActive &&
+                            !isPointOnInteractiveApp(localOffset)
+                        ) {
                             currentOnDismissHomeContextMenu()
                             RepixelHaptics.performLongPress(view, haptic)
                             if (currentHomeNavState == HomeNavigationState.Home) {
@@ -257,7 +266,11 @@ fun HomeWithDrawerScreen(
                         isTrackingDrawerSwipe = false
                     },
                     onDragEnd = {
-                        if (!currentDragState.isDragging && isTrackingDrawerSwipe) {
+                        if (!currentDragState.isDragging &&
+                            !currentIsWidgetDragging &&
+                            !currentIsWidgetInteractionActive &&
+                            isTrackingDrawerSwipe
+                        ) {
                             val velocityY = velocityTracker.calculateVelocity().y
                             currentOnInteractiveDrawerRelease(velocityY)
                         }
@@ -270,7 +283,11 @@ fun HomeWithDrawerScreen(
                         isTrackingDrawerSwipe = false
                     },
                     onVerticalDrag = { change, dragAmount ->
-                        if (currentDragState.isDragging || currentHomeNavState != HomeNavigationState.Home) {
+                        if (currentDragState.isDragging ||
+                            currentIsWidgetDragging ||
+                            currentIsWidgetInteractionActive ||
+                            currentHomeNavState != HomeNavigationState.Home
+                        ) {
                             return@detectVerticalDragGestures
                         }
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
@@ -514,7 +531,7 @@ fun HomeWithDrawerScreen(
                                 beyondViewportPageCount = 1,
                                 contentPadding = PaddingValues(0.dp),
                                 pageSpacing = 0.dp,
-                                userScrollEnabled = !anyDragActive && isDrawerClosedForPager,
+                                userScrollEnabled = !anyDragActive && !isWidgetInteractionActive && isDrawerClosedForPager,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("home_pager"),
@@ -525,7 +542,7 @@ fun HomeWithDrawerScreen(
                                 val pageWidgets = remember(widgets, pageIndex) {
                                     if (widgets.isEmpty()) emptyList() else widgets.filter { it.page == pageIndex }
                                 }
-                                val occupiedOnPage = remember(pageItems, pageWidgets, activeDraggingItemId, gridSize) {
+                                val occupiedOnPage = remember(pageItems, pageWidgets, activeDraggingItemId, activeDraggingWidgetId, gridSize) {
                                     buildSet {
                                         pageItems.forEach { item ->
                                             if (item.id != activeDraggingItemId) {
@@ -533,6 +550,7 @@ fun HomeWithDrawerScreen(
                                             }
                                         }
                                         pageWidgets.forEach { w ->
+                                            if (w.id == activeDraggingWidgetId) return@forEach
                                             val sx = w.spanX.coerceIn(1, gridSize.columns)
                                             val sy = w.spanY.coerceIn(1, gridSize.rows)
                                             val sc = w.col.coerceIn(0, (gridSize.columns - sx).coerceAtLeast(0))
