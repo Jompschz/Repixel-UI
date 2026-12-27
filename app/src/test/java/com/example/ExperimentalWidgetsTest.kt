@@ -7,6 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -2005,5 +2008,363 @@ class ExperimentalWidgetsTest {
             "All home icons must be displaced cleanly away from moved widget cells",
             currentHomeOnlyItems.none { Triple(it.placement.page, it.placement.column, it.placement.row) in updatedBlocked },
         )
+    }
+
+    @Test
+    fun decodeWidgetsJsonGeneratesDeterministicIdsAcrossRepeatedReadsWhenMissingId() {
+        val rawWithoutId = """
+            [
+              {
+                "appWidgetId": 42,
+                "providerComponentKey": "com.example.clock/.ClockWidget",
+                "sourcePackageName": "com.example.clock",
+                "sourceComponentKey": "com.example.clock/.ClockActivity",
+                "page": 0,
+                "column": 1,
+                "row": 2,
+                "spanX": 2,
+                "spanY": 2
+              }
+            ]
+        """.trimIndent()
+        val firstDecode = LauncherPreferencesRepository.decodeWidgetsJson(rawWithoutId)
+        val secondDecode = LauncherPreferencesRepository.decodeWidgetsJson(rawWithoutId)
+        assertEquals(1, firstDecode.size)
+        assertTrue(firstDecode.first().id.isNotBlank())
+        assertEquals(firstDecode.first().id, secondDecode.first().id)
+    }
+
+    @Test
+    fun moveWidgetWithHorizontalCascadeDoesNotSelfBlockOnDuplicateAppWidgetIdOrFallbackTarget() {
+        val grid = HomeGridSize.GRID_4X6
+        val primary = WidgetPlacement(
+            id = "w_primary",
+            appWidgetId = 77,
+            providerComponentKey = "com.example.clock/.ClockWidget",
+            sourcePackageName = "com.example.clock",
+            page = 0,
+            column = 0,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val duplicateRecord = primary.copy(id = "w_stale_dup")
+        val movedAdjacent = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = emptyList(),
+            currentWidgets = listOf(primary, duplicateRecord),
+            targetWidgetId = "w_primary",
+            targetPage = 0,
+            targetCol = 1,
+            targetRow = 0,
+            gridSize = grid,
+        )
+        assertTrue("Duplicate appWidgetId entry must not block adjacent move", movedAdjacent != null)
+        assertEquals(1, movedAdjacent!!.updatedWidgets.size)
+        assertEquals(1, movedAdjacent.placedWidget.column)
+
+        val movedViaFallback = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = emptyList(),
+            currentWidgets = listOf(primary),
+            targetWidgetId = "w_transient_stale_id",
+            targetPage = 0,
+            targetCol = 2,
+            targetRow = 3,
+            gridSize = grid,
+            fallbackTarget = primary.copy(id = "w_transient_stale_id"),
+        )
+        assertTrue("Fallback target by appWidgetId must allow valid move", movedViaFallback != null)
+        assertEquals(2, movedViaFallback!!.placedWidget.column)
+        assertEquals(3, movedViaFallback.placedWidget.row)
+    }
+
+    @Test
+    fun repixelLauncherRootResizeFrameInteriorDragMovesWidgetValidlyWithoutRedError() {
+        val dockApps = listOf(sampleApp(1), sampleApp(2), sampleApp(3), sampleApp(4))
+        val widgetApp = sampleApp(10)
+        val appInPath = sampleApp(11)
+        val startWidget = CellItem.Widget(
+            id = "w_frame_drag",
+            appWidgetId = 612,
+            providerInfo = null,
+            providerComponentKey = "com.example.clock/.ClockWidget",
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        // Simulate a duplicate appWidgetId leftover record that previously made every move red
+        val duplicatePhantom = startWidget.copy(id = "w_frame_drag_dup")
+        val startItems = listOf(
+            ResolvedHomeItem(
+                app = appInPath,
+                placement = HomeItemPlacement(
+                    packageName = appInPath.packageName,
+                    componentKey = appInPath.componentKey,
+                    page = 0,
+                    column = 2,
+                    row = 2,
+                    id = "app_in_path",
+                ),
+            ),
+        )
+        var currentWidgets by mutableStateOf(listOf(startWidget, duplicatePhantom))
+        var currentHomeItems by mutableStateOf(startItems)
+        var committedMove: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + widgetApp + appInPath,
+                        filteredApps = dockApps + widgetApp + appInPath,
+                        homeItems = currentHomeItems,
+                        homeWidgets = currentWidgets,
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                    onCommitWidgetMove = { widgetId, targetPage, targetCol, targetRow ->
+                        committedMove = Triple(targetPage, targetCol, targetRow)
+                        val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+                            currentPlacements = currentHomeItems.map { it.placement },
+                            currentWidgets = currentWidgets.map { it.toPlacement() },
+                            targetWidgetId = widgetId,
+                            targetPage = targetPage,
+                            targetCol = targetCol,
+                            targetRow = targetRow,
+                            gridSize = HomeGridSize.GRID_4X6,
+                            autoArrange = false,
+                        ) ?: return@RepixelLauncherRoot false
+                        currentWidgets = listOf(
+                            startWidget.copy(
+                                page = outcome.placedWidget.page,
+                                col = outcome.placedWidget.column,
+                                row = outcome.placedWidget.row,
+                            )
+                        )
+                        val byId = currentHomeItems.associateBy { it.id }
+                        currentHomeItems = outcome.updatedPlacements.mapNotNull { p ->
+                            byId[p.id]?.copy(placement = p)
+                        }
+                        true
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Long-press widget and lift finger so WidgetResizeFrameOverlay remains active
+        composeRule.onNodeWithTag("home_widget_fallback_w_frame_drag")
+            .assertIsDisplayed()
+            .performTouchInput {
+                down(center)
+            }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_widget_fallback_w_frame_drag")
+            .performTouchInput {
+                up()
+            }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+
+        // 2. Drag the interior of widget_resize_frame onto (col=2, row=2) and check preview is valid (not red)
+        composeRule.onNodeWithTag("widget_resize_frame")
+            .performTouchInput {
+                down(center)
+                moveBy(Offset(200f, 320f), delayMillis = 120L)
+            }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_drag_footprint_preview")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "valid"))
+
+        // 3. Release on root and verify widget committed at moved anchor & displaced icon cleanly
+        composeRule.onNodeWithTag("repixel_root_surface")
+            .performTouchInput {
+                up()
+            }
+        composeRule.waitForIdle()
+
+        val move = committedMove
+        assertTrue("Resize-frame interior drag must commit moved position, got $move", move != null && (move.second != 0 || move.third != 0))
+        val updatedBlocked = LauncherLayoutEngine.cellItemWidgetsOccupiedCells(currentWidgets, HomeGridSize.GRID_4X6)
+        assertTrue(
+            "App icon in drop path must cascade away from moved widget cells",
+            currentHomeItems.none { Triple(it.placement.page, it.placement.column, it.placement.row) in updatedBlocked },
+        )
+    }
+
+    @Test
+    fun repixelLauncherRootLiveHostWidgetDragStaysValidAndCommitsMovedPosition() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val host = RepixelWidgetHost(context)
+        host.startListening()
+        val providerInfo = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName(context.packageName, "com.example.TestClockProvider")
+            minWidth = 110
+            minHeight = 110
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        val dockApps = listOf(sampleApp(1), sampleApp(2), sampleApp(3), sampleApp(4))
+        val widgetApp = sampleApp(12)
+        val appInPath = sampleApp(13)
+        val startWidget = CellItem.Widget(
+            id = "w_live_drag",
+            appWidgetId = 808,
+            providerInfo = providerInfo,
+            providerComponentKey = providerInfo.provider.flattenToShortString(),
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val startItems = listOf(
+            ResolvedHomeItem(
+                app = appInPath,
+                placement = HomeItemPlacement(
+                    packageName = appInPath.packageName,
+                    componentKey = appInPath.componentKey,
+                    page = 0,
+                    column = 2,
+                    row = 2,
+                    id = "live_app_in_path",
+                ),
+            ),
+        )
+        var currentWidgets by mutableStateOf(listOf(startWidget))
+        var currentHomeItems by mutableStateOf(startItems)
+        var committedMove: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + widgetApp + appInPath,
+                        filteredApps = dockApps + widgetApp + appInPath,
+                        homeItems = currentHomeItems,
+                        homeWidgets = currentWidgets,
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                    widgetHost = host,
+                    onCommitWidgetMove = { widgetId, targetPage, targetCol, targetRow ->
+                        committedMove = Triple(targetPage, targetCol, targetRow)
+                        val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+                            currentPlacements = currentHomeItems.map { it.placement },
+                            currentWidgets = currentWidgets.map { it.toPlacement() },
+                            targetWidgetId = widgetId,
+                            targetPage = targetPage,
+                            targetCol = targetCol,
+                            targetRow = targetRow,
+                            gridSize = HomeGridSize.GRID_4X6,
+                            autoArrange = false,
+                            fallbackTarget = currentWidgets.first().toPlacement(),
+                        ) ?: return@RepixelLauncherRoot false
+                        currentWidgets = listOf(
+                            startWidget.copy(
+                                page = outcome.placedWidget.page,
+                                col = outcome.placedWidget.column,
+                                row = outcome.placedWidget.row,
+                            )
+                        )
+                        val byId = currentHomeItems.associateBy { it.id }
+                        currentHomeItems = outcome.updatedPlacements.mapNotNull { p ->
+                            byId[p.id]?.copy(placement = p)
+                        }
+                        true
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        try {
+            // Long-press live widget cell, lift to show resize frame, then drag interior
+            composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .assertIsDisplayed()
+                .performTouchInput {
+                    down(center)
+                }
+            composeRule.mainClock.advanceTimeBy(650L)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .performTouchInput {
+                    up()
+                }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("widget_resize_frame")
+                .performTouchInput {
+                    down(center)
+                    moveBy(Offset(200f, 320f), delayMillis = 120L)
+                }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("widget_drag_footprint_preview")
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "valid"))
+
+            composeRule.onNodeWithTag("repixel_root_surface")
+                .performTouchInput {
+                    up()
+                }
+            composeRule.waitForIdle()
+
+            val move = committedMove
+            assertTrue("Live host widget drag must commit moved position, got $move", move != null && (move.second != 0 || move.third != 0))
+        } finally {
+            host.stopListening()
+            host.clearViewCache()
+        }
     }
 }

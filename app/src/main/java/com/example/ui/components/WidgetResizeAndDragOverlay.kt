@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -700,6 +701,9 @@ fun WidgetDragPreviewOverlay(
                     color = outlineColor,
                     shape = RoundedCornerShape(24.dp),
                 )
+                .semantics {
+                    stateDescription = if (dragState.isDropValid) "valid" else "invalid"
+                }
                 .testTag("widget_drag_footprint_preview"),
         )
 

@@ -1268,7 +1268,7 @@ class LauncherViewModel(
         val appByComponent = allApps.associateBy { it.componentKey }
         val appByPackage = allApps.groupBy { it.packageName }
 
-        return placements.map { raw ->
+        val rawResolved = placements.map { raw ->
             val clamped = LauncherLayoutEngine.clampWidgetToGrid(raw, gridSize)
             val id = clamped.appWidgetId
             val waitingForHostAllocation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
@@ -1306,6 +1306,48 @@ class LauncherViewModel(
                 spanX = clamped.spanX,
                 spanY = clamped.spanY,
             )
+        }
+
+        // Deduplicate identical appWidgetIds (preferring bound entries) so duplicate records
+        // never self-block drag-and-drop or resize.
+        val dedupedByAppWidgetId = LinkedHashMap<String, CellItem.Widget>(rawResolved.size)
+        rawResolved.forEach { widget ->
+            val key = if (widget.appWidgetId >= 0) "aw:${widget.appWidgetId}" else "id:${widget.id}"
+            val existing = dedupedByAppWidgetId[key]
+            if (existing == null || (existing.providerInfo == null && widget.providerInfo != null)) {
+                dedupedByAppWidgetId[key] = widget
+            }
+        }
+        val uniqueWidgets = dedupedByAppWidgetId.values.toList()
+        if (allocatedWidgetIds == null || uniqueWidgets.size <= 1) {
+            return uniqueWidgets
+        }
+
+        val boundFootprintCells = LauncherLayoutEngine.cellItemWidgetsOccupiedCells(
+            widgets = uniqueWidgets.filter { it.providerInfo != null },
+            gridSize = gridSize,
+        )
+        if (boundFootprintCells.isEmpty()) {
+            return uniqueWidgets
+        }
+
+        // Drop unallocated/dead fallback entries that overlap an active bound widget so invisible
+        // leftover records from earlier sessions cannot trap live widgets in place.
+        return uniqueWidgets.filter { widget ->
+            val isUnallocated = widget.appWidgetId !in allocatedWidgetIds || widget.appWidgetId in knownUnboundWidgetIds
+            if (widget.providerInfo != null || !isUnallocated) {
+                true
+            } else {
+                val footprint = LauncherLayoutEngine.widgetFootprintCells(
+                    page = widget.page,
+                    column = widget.col,
+                    row = widget.row,
+                    spanX = widget.spanX,
+                    spanY = widget.spanY,
+                    gridSize = gridSize,
+                )
+                footprint.none { it in boundFootprintCells }
+            }
         }
     }
 

@@ -1896,15 +1896,17 @@ fun RepixelLauncherRoot(
             val isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY
             val baseline = committedOverrideItems
                 ?: if (isHomeOnly) effectiveHomeOnlyItems else uiState.homeItems
+            val currentPlacements = activeModeWidgets.map { it.toPlacement() }
             val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
                 currentPlacements = baseline.map { it.placement },
-                currentWidgets = activeModeWidgets.map { it.toPlacement() },
+                currentWidgets = currentPlacements,
                 targetWidgetId = dragged.id,
                 targetPage = targetPage,
                 targetCol = col,
                 targetRow = row,
                 gridSize = uiState.homeGridSize,
                 autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
+                fallbackTarget = dragged.toPlacement(),
             )
             if (outcome != null) {
                 isValid = true
@@ -1920,6 +1922,11 @@ fun RepixelLauncherRoot(
             } else {
                 isValid = false
                 previewItemsForWidget = null
+                val msg = "Widget drag rejected for id=${dragged.id} appWidgetId=${dragged.appWidgetId} " +
+                    "target=($targetPage,$col,$row span=${dragged.spanX}x${dragged.spanY}) " +
+                    "others=${currentPlacements.filterNot { it.id == dragged.id }.joinToString { "(${it.id},aw=${it.appWidgetId},p=${it.page},c=${it.column},r=${it.row},s=${it.spanX}x${it.spanY})" }}"
+                Log.w(RepixelWidgetHost.LOG_TAG, msg)
+                AppDebugLog.log(RepixelWidgetHost.LOG_TAG, msg)
             }
             RepixelHaptics.performSubtleTick(view, haptic)
         }
@@ -1940,6 +1947,7 @@ fun RepixelLauncherRoot(
     ) {
         if (!debugFlags.experimentalWidgetsEnabled ||
             dragState.isDragging ||
+            widgetDragState.isDragging ||
             uiState.isDrawerOpen ||
             uiState.isSettingsOpen
         ) {

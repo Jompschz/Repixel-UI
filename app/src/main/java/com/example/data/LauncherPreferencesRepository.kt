@@ -667,11 +667,13 @@ class LauncherPreferencesRepository(private val context: Context) {
                         val widgetId = if (rawId.isNotEmpty() && seenIds.add(rawId)) {
                             rawId
                         } else {
-                            var generated = UUID.randomUUID().toString()
-                            while (!seenIds.add(generated)) {
-                                generated = UUID.randomUUID().toString()
+                            val baseId = "widget_${appWidgetId}_${providerComponentKey.hashCode()}"
+                            var candidate = baseId
+                            var suffix = 1
+                            while (!seenIds.add(candidate)) {
+                                candidate = "${baseId}_${suffix++}"
                             }
-                            generated
+                            candidate
                         }
                         add(
                             WidgetPlacement(

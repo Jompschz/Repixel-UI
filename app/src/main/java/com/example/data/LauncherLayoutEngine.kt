@@ -1437,10 +1437,24 @@ object LauncherLayoutEngine {
         gridSize: HomeGridSize,
         resizeBounds: WidgetResizeBounds? = null,
         autoArrange: Boolean = false,
+        fallbackTarget: WidgetPlacement? = null,
     ): BecomeWidgetResult? {
-        val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
+        val target = currentWidgets.firstOrNull { it.id == targetWidgetId }
+            ?: fallbackTarget?.let { fb ->
+                if (fb.appWidgetId >= 0) {
+                    currentWidgets.firstOrNull { it.appWidgetId == fb.appWidgetId } ?: fb
+                } else {
+                    fb
+                }
+            }
+            ?: return null
+        val isSameWidget: (WidgetPlacement) -> Boolean = { candidate ->
+            candidate.id == target.id ||
+                candidate.id == targetWidgetId ||
+                (target.appWidgetId >= 0 && candidate.appWidgetId == target.appWidgetId)
+        }
         val otherWidgets = currentWidgets
-            .filterNot { it.id == targetWidgetId }
+            .filterNot(isSameWidget)
             .map { clampWidgetToGrid(it, gridSize) }
 
         val minX = (resizeBounds?.minSpanX ?: 1).coerceIn(1, gridSize.columns)
@@ -1474,9 +1488,7 @@ object LauncherLayoutEngine {
             spanX = safeSpanX,
             spanY = safeSpanY,
         )
-        val updatedWidgets = currentWidgets.map { widget ->
-            if (widget.id == targetWidgetId) resizedWidget else clampWidgetToGrid(widget, gridSize)
-        }
+        val updatedWidgets = otherWidgets + resizedWidget
         val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
             remainingApps = currentPlacements,
             updatedWidgets = updatedWidgets,
@@ -1518,10 +1530,24 @@ object LauncherLayoutEngine {
         targetRow: Int,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        fallbackTarget: WidgetPlacement? = null,
     ): BecomeWidgetResult? {
-        val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
+        val target = currentWidgets.firstOrNull { it.id == targetWidgetId }
+            ?: fallbackTarget?.let { fb ->
+                if (fb.appWidgetId >= 0) {
+                    currentWidgets.firstOrNull { it.appWidgetId == fb.appWidgetId } ?: fb
+                } else {
+                    fb
+                }
+            }
+            ?: return null
+        val isSameWidget: (WidgetPlacement) -> Boolean = { candidate ->
+            candidate.id == target.id ||
+                candidate.id == targetWidgetId ||
+                (target.appWidgetId >= 0 && candidate.appWidgetId == target.appWidgetId)
+        }
         val otherWidgets = currentWidgets
-            .filterNot { it.id == targetWidgetId }
+            .filterNot(isSameWidget)
             .map { clampWidgetToGrid(it, gridSize) }
 
         val safeSpanX = target.spanX.coerceIn(1, gridSize.columns)
@@ -1550,9 +1576,7 @@ object LauncherLayoutEngine {
             spanX = safeSpanX,
             spanY = safeSpanY,
         )
-        val updatedWidgets = currentWidgets.map { widget ->
-            if (widget.id == targetWidgetId) movedWidget else clampWidgetToGrid(widget, gridSize)
-        }
+        val updatedWidgets = otherWidgets + movedWidget
         val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
             remainingApps = currentPlacements,
             updatedWidgets = updatedWidgets,
