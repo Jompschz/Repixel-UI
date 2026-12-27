@@ -101,6 +101,8 @@
     <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
     <string name="settings_themed_icons_title">Themed icons</string>
     <string name="settings_themed_icons_desc">Adapt app icons to match your wallpaper colors</string>
+    <string name="settings_dynamic_icons_title">Dynamic icons</string>
+    <string name="settings_dynamic_icons_desc">Live time on the clock and current date on the calendar</string>
     <string name="settings_section_icon_shapes">Icon shapes</string>
     <string name="settings_rei_title">Random Expressive Icons (REI)</string>
     <string name="settings_rei_desc">Assign a fixed Material 3 Expressive shape to each app deterministically.</string>
@@ -273,6 +275,8 @@
     <string name="settings_invocation_halo_style_title">Halo palette</string>
     <string name="halo_style_monet">Monet tones</string>
     <string name="halo_style_vibrant">Vibrant gradient</string>
+    <string name="settings_context_menu_high_luminosity_title">High-luminosity context menu</string>
+    <string name="settings_context_menu_high_luminosity_desc">Brighten app context menu cards so they stand out more clearly over wallpapers and the drawer.</string>
 
     <!-- Debug: REI Calibration -->
     <string name="settings_section_debug">Debug</string>

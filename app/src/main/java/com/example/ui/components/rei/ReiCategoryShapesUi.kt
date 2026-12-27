@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,8 +54,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -95,6 +92,8 @@ import com.example.model.IconShape
 import com.example.model.ProcessedAppIcon
 import com.example.model.ReiCategoryRule
 import com.example.model.ReiCategoryShapesConfig
+import com.example.ui.components.ExpressiveCheckbox
+import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.labelResId
 import com.example.ui.components.toComposeShape
 import com.example.ui.util.RepixelHaptics
@@ -230,7 +229,7 @@ fun ReiCategoryShapesExpandableSection(
                         .size(22.dp)
                         .rotate(chevronRotation),
                 )
-                Switch(
+                ExpressiveSwitch(
                     checked = enabled,
                     onCheckedChange = { next ->
                         onToggleEnabled(next)
@@ -241,13 +240,6 @@ fun ReiCategoryShapesExpandableSection(
                     modifier = Modifier
                         .semantics { contentDescription = title }
                         .testTag("rei_category_shapes_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
             }
 
@@ -472,19 +464,12 @@ private fun ReiCategoryCard(
                     .height(26.dp)
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
             )
-            Switch(
+            ExpressiveSwitch(
                 checked = rule.enabled,
                 onCheckedChange = onToggleEnabled,
                 modifier = Modifier
                     .semantics { contentDescription = toggleCd }
                     .testTag("rei_category_switch_${rule.id}"),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
             )
         }
     }
@@ -699,7 +684,7 @@ private fun ReiCategoryEditorBottomSheet(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Switch(
+                            ExpressiveSwitch(
                                 checked = ruleEnabled,
                                 onCheckedChange = { next ->
                                     RepixelHaptics.performModeSwitch(view, haptic)
@@ -708,13 +693,6 @@ private fun ReiCategoryEditorBottomSheet(
                                 modifier = Modifier
                                     .semantics { contentDescription = enableTitle }
                                     .testTag("rei_category_editor_enabled_switch"),
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                ),
                             )
                         }
                     }
@@ -1112,7 +1090,7 @@ private fun CategoryAppSelectableRow(
                 }
             }
         }
-        Checkbox(
+        ExpressiveCheckbox(
             checked = checked,
             onCheckedChange = null,
         )

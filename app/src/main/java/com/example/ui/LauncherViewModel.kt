@@ -664,6 +664,16 @@ class LauncherViewModel(
         val showHomeBlurPrompt: Boolean,
         val auraSettings: AuraSettings,
         val contextMenuShortcutsExpanded: Boolean,
+        val contextMenuHighLuminosity: Boolean,
+        val dynamicIconsEnabled: Boolean,
+    )
+
+    private data class MiscUiPrefs(
+        val isBlurWallpaperOutdated: Boolean,
+        val showHomeBlurPrompt: Boolean,
+        val contextMenuShortcutsExpanded: Boolean,
+        val contextMenuHighLuminosity: Boolean,
+        val dynamicIconsEnabled: Boolean,
     )
 
     private val navigationFlagsFlow = combine(
@@ -785,8 +795,16 @@ class LauncherViewModel(
         preferencesRepository.isBlurWallpaperOutdated,
         preferencesRepository.showHomeBlurPrompt,
         preferencesRepository.contextMenuShortcutsExpanded,
-    ) { outdated, showPrompt, shortcutsExpanded ->
-        Triple(outdated, showPrompt, shortcutsExpanded)
+        preferencesRepository.contextMenuHighLuminosity,
+        preferencesRepository.dynamicIconsEnabled,
+    ) { outdated, showPrompt, shortcutsExpanded, highLuminosity, dynamicIconsEnabled ->
+        MiscUiPrefs(
+            isBlurWallpaperOutdated = outdated,
+            showHomeBlurPrompt = showPrompt,
+            contextMenuShortcutsExpanded = shortcutsExpanded,
+            contextMenuHighLuminosity = highLuminosity,
+            dynamicIconsEnabled = dynamicIconsEnabled,
+        )
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -820,10 +838,12 @@ class LauncherViewModel(
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
             realBlurEnabled = extra[5] as Boolean,
-            isBlurWallpaperOutdated = blurStatus.first,
-            showHomeBlurPrompt = blurStatus.second,
+            isBlurWallpaperOutdated = blurStatus.isBlurWallpaperOutdated,
+            showHomeBlurPrompt = blurStatus.showHomeBlurPrompt,
             auraSettings = auraSettings,
-            contextMenuShortcutsExpanded = blurStatus.third,
+            contextMenuShortcutsExpanded = blurStatus.contextMenuShortcutsExpanded,
+            contextMenuHighLuminosity = blurStatus.contextMenuHighLuminosity,
+            dynamicIconsEnabled = blurStatus.dynamicIconsEnabled,
         )
     }
 
@@ -947,6 +967,7 @@ class LauncherViewModel(
             showDrawerAppLabels = prefs.showDrawerAppLabels,
             enhancedIconsEnabled = prefs.enhancedIconsEnabled,
             themedIconsEnabled = prefs.themedIconsEnabled,
+            dynamicIconsEnabled = prefs.dynamicIconsEnabled,
             iconBevelStrength = prefs.iconBevelStrength,
             iconBevelSoftGlowEnabled = prefs.iconBevelSoftGlowEnabled,
             showDockBackground = prefs.showDockBackground,
@@ -976,6 +997,7 @@ class LauncherViewModel(
             auraTotalTrackedLaunches = auraTotalTrackedLaunches,
             auraUsageAccessGranted = auraUsageAccessGranted,
             contextMenuShortcutsExpanded = prefs.contextMenuShortcutsExpanded,
+            contextMenuHighLuminosity = prefs.contextMenuHighLuminosity,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1785,6 +1807,18 @@ class LauncherViewModel(
     fun setContextMenuShortcutsExpanded(expanded: Boolean) {
         viewModelScope.launch {
             preferencesRepository.setContextMenuShortcutsExpanded(expanded)
+        }
+    }
+
+    fun setContextMenuHighLuminosity(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setContextMenuHighLuminosity(enabled)
+        }
+    }
+
+    fun setDynamicIconsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setDynamicIconsEnabled(enabled)
         }
     }
 

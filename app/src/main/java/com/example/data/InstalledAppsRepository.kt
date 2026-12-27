@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppInfo
 import com.example.model.AppShapeCategory
+import com.example.model.DynamicIconType
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.ui.util.UnclippedAppIconLoader
@@ -98,6 +99,7 @@ class InstalledAppsRepository(private val context: Context) {
                         applicationInfo = activityInfo.applicationInfo,
                         packageName = pkg,
                     ),
+                    dynamicIconType = DynamicIconType.fromPackageName(pkg),
                 )
             }
             .distinctBy { it.componentKey }

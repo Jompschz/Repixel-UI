@@ -63,6 +63,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val AURA_SMART_TIME_SUGGESTIONS = booleanPreferencesKey("aura_smart_time_suggestions")
         val AURA_ENHANCED_ACCURACY = booleanPreferencesKey("aura_enhanced_accuracy")
         val CONTEXT_MENU_SHORTCUTS_EXPANDED = booleanPreferencesKey("context_menu_shortcuts_expanded")
+        val CONTEXT_MENU_HIGH_LUMINOSITY = booleanPreferencesKey("context_menu_high_luminosity")
+        val DYNAMIC_ICONS_ENABLED = booleanPreferencesKey("dynamic_icons_enabled")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -94,6 +96,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val themedIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.THEMED_ICONS_ENABLED] ?: false
+    }
+
+    val dynamicIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.DYNAMIC_ICONS_ENABLED] ?: true
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
@@ -205,6 +211,10 @@ class LauncherPreferencesRepository(private val context: Context) {
         prefs[Keys.CONTEXT_MENU_SHORTCUTS_EXPANDED] ?: false
     }
 
+    val contextMenuHighLuminosity: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.CONTEXT_MENU_HIGH_LUMINOSITY] ?: false
+    }
+
     suspend fun setLauncherMode(mode: LauncherMode) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.LAUNCHER_MODE] = mode.name
@@ -244,6 +254,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setThemedIconsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.THEMED_ICONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setDynamicIconsEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.DYNAMIC_ICONS_ENABLED] = enabled
         }
     }
 
@@ -462,6 +478,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setContextMenuShortcutsExpanded(expanded: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.CONTEXT_MENU_SHORTCUTS_EXPANDED] = expanded
+        }
+    }
+
+    suspend fun setContextMenuHighLuminosity(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.CONTEXT_MENU_HIGH_LUMINOSITY] = enabled
         }
     }
 

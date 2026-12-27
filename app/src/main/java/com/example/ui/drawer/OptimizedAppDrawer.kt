@@ -119,11 +119,14 @@ import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.AuraTimeBlock
 import com.example.model.DebugFlags
+import com.example.model.DynamicIconType
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ProcessedAppIcon
+import com.example.ui.components.DynamicIconLayerContent
 import com.example.ui.components.LocalCustomIconShapes
+import com.example.ui.components.LocalDynamicIconsEnabled
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
 import com.example.ui.components.LocalIconBevelDarkTheme
@@ -141,10 +144,12 @@ import com.example.ui.components.LocalReiShapePhysicsEnabled
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.getCachedIconMorph
+import com.example.ui.components.iconBevelOverlay
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
+import com.example.ui.components.resolveActiveDynamicIconType
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveGridIconSize
@@ -441,7 +446,7 @@ fun OptimizedAppDrawer(
     val drawerBackgroundColor = remember(drawerSolidColor, clampedBackgroundOpacity) {
         drawerSolidColor.copy(alpha = clampedBackgroundOpacity)
     }
-    val drawerContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val drawerContentColor = MaterialTheme.colorScheme.onSecondaryContainer
     val drawerSecondaryContentColor = drawerContentColor.copy(alpha = 0.78f)
 
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -617,7 +622,7 @@ fun OptimizedAppDrawer(
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     CircularProgressIndicator(
-                                        color = MaterialTheme.colorScheme.primary,
+                                        color = drawerContentColor,
                                         strokeWidth = 3.dp,
                                     )
                                     Text(
@@ -706,6 +711,7 @@ fun OptimizedAppDrawer(
 
                                     val enhancedIcons = LocalEnhancedIconsEnabled.current
                                     val themedIconsEnabled = LocalThemedIconsEnabled.current
+                                    val dynamicIconsEnabled = LocalDynamicIconsEnabled.current
                                     val bevelStrength = LocalIconBevelStrength.current
                                     val bevelSoftGlow = LocalIconBevelSoftGlowEnabled.current
                                     val customShapes = LocalCustomIconShapes.current
@@ -921,14 +927,10 @@ fun OptimizedAppDrawer(
                                                 contentType = "aura_card",
                                             ) {
                                                 val blockLabel = stringResource(auraTimeBlock.labelRes())
-                                                val auraCardBaseColor = if (isDarkTheme) {
-                                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                                } else {
-                                                    MaterialTheme.colorScheme.surfaceContainerLowest
-                                                }
-                                                val auraCardAlpha = remember(clampedBackgroundOpacity, isDarkTheme) {
-                                                    val minAlpha = if (isDarkTheme) 0.22f else 0.28f
-                                                    val maxAlpha = if (isDarkTheme) 0.44f else 0.56f
+                                                val auraCardBaseColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                val auraCardAlpha = remember(clampedBackgroundOpacity) {
+                                                    val minAlpha = 0.08f
+                                                    val maxAlpha = 0.14f
                                                     (minAlpha + clampedBackgroundOpacity * (maxAlpha - minAlpha))
                                                         .coerceIn(minAlpha, maxAlpha)
                                                 }
@@ -988,6 +990,12 @@ fun OptimizedAppDrawer(
                                                                 ?: customShapes[app.packageName]
                                                             val reiOverride = reiCustomShapes[app.componentKey]
                                                                 ?: reiCustomShapes[app.packageName]
+                                                            val activeOverride = if (isReiEnabled) reiOverride else manualOverride
+                                                            val activeDynamicType = resolveActiveDynamicIconType(
+                                                                app = app,
+                                                                dynamicIconsEnabled = dynamicIconsEnabled,
+                                                                hasManualOverride = activeOverride != null,
+                                                            )
                                                             val effectiveShape = remember(
                                                                 app.componentKey,
                                                                 app.packageName,
@@ -1107,6 +1115,7 @@ fun OptimizedAppDrawer(
                                                                     onShowContextMenu = onItemShowContextMenu,
                                                                     onDismissContextMenu = stableDismissContextMenu,
                                                                     scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                                                    activeDynamicType = activeDynamicType,
                                                                     iconTestTag = if (isDrawerInteractive) {
                                                                         "aura_suggestion_icon_${app.packageName}"
                                                                     } else {
@@ -1131,6 +1140,12 @@ fun OptimizedAppDrawer(
                                                 ?: customShapes[app.packageName]
                                             val reiOverride = reiCustomShapes[app.componentKey]
                                                 ?: reiCustomShapes[app.packageName]
+                                            val activeOverride = if (isReiEnabled) reiOverride else manualOverride
+                                            val activeDynamicType = resolveActiveDynamicIconType(
+                                                app = app,
+                                                dynamicIconsEnabled = dynamicIconsEnabled,
+                                                hasManualOverride = activeOverride != null,
+                                            )
                                             val effectiveShape = remember(
                                                 app.componentKey,
                                                 app.packageName,
@@ -1248,6 +1263,7 @@ fun OptimizedAppDrawer(
                                                 onShowContextMenu = onItemShowContextMenu,
                                                 onDismissContextMenu = stableDismissContextMenu,
                                                 scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                                activeDynamicType = activeDynamicType,
                                                 iconTestTag = if (isDrawerInteractive) {
                                                     "grid_icon_${app.packageName}"
                                                 } else {
@@ -1306,6 +1322,7 @@ private fun OptimizedDrawerAppItem(
     onShowContextMenu: ((Rect) -> Unit)?,
     onDismissContextMenu: (() -> Unit)?,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
+    activeDynamicType: DynamicIconType = DynamicIconType.NONE,
     iconTestTag: String,
 ) {
     val context = LocalContext.current
@@ -1324,10 +1341,16 @@ private fun OptimizedDrawerAppItem(
     val currentOnShowContextMenu by rememberUpdatedState(onShowContextMenu)
     val currentOnDismissContextMenu by rememberUpdatedState(onDismissContextMenu)
 
-    var iconEntry by remember(iconKey) {
-        mutableStateOf(OptimizedDrawerIconCache.getCached(iconKey))
+    var iconEntry by remember(iconKey, activeDynamicType) {
+        mutableStateOf(
+            if (activeDynamicType != DynamicIconType.NONE) {
+                null
+            } else {
+                OptimizedDrawerIconCache.getCached(iconKey)
+            }
+        )
     }
-    if (iconEntry == null) {
+    if (activeDynamicType == DynamicIconType.NONE && iconEntry == null) {
         LaunchedEffect(iconKey) {
             iconEntry = OptimizedDrawerIconCache.loadOrRasterize(
                 context = context,
@@ -1553,6 +1576,12 @@ private fun OptimizedDrawerAppItem(
             isMorphRenderingActive = isMorphRenderingActive,
             touchMorphProgress = touchMorphProgress,
             scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+            activeDynamicType = activeDynamicType,
+            themedIconsEnabled = iconKey.isThemed,
+            isDarkTheme = iconKey.isDarkTheme,
+            enhancedIcons = iconKey.enhancedIcons,
+            bevelStrength = iconKey.bevelStrength,
+            bevelSoftGlowEnabled = iconKey.bevelSoftGlow,
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
                 .testTag(iconTestTag),
@@ -1585,8 +1614,84 @@ private fun OptimizedDrawerIconGraphic(
     isMorphRenderingActive: Boolean,
     touchMorphProgress: Animatable<Float, AnimationVector1D>,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
+    activeDynamicType: DynamicIconType = DynamicIconType.NONE,
+    themedIconsEnabled: Boolean = false,
+    isDarkTheme: Boolean = false,
+    enhancedIcons: Boolean = true,
+    bevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
+    bevelSoftGlowEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (activeDynamicType != DynamicIconType.NONE) {
+        val activeMorph = remember(effectiveShape, baseShape) {
+            if (effectiveShape != baseShape) {
+                getCachedIconMorph(startShape = effectiveShape, endShape = baseShape)
+            } else {
+                null
+            }
+        }
+        val morphPath = remember(effectiveShape, baseShape) { Path() }
+        val morphMatrix = remember(effectiveShape, baseShape) { Matrix() }
+        val restingShape = effectiveShape.toComposeShape()
+
+        Box(
+            modifier = modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    val p = if (isMorphRenderingActive) touchMorphProgress.value.coerceIn(0f, 1f) else 0f
+                    val baseScale = if (activeMorph != null && p > 0.001f) {
+                        floatLerp(
+                            start = effectiveShape.visualScale,
+                            stop = baseShape.visualScale,
+                            fraction = p,
+                        )
+                    } else {
+                        effectiveShape.visualScale
+                    }
+                    val pressScale = baseScale * floatLerp(1f, 0.93f, p)
+                    val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                    val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                        (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                    scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                    rotationZ = (if (activeMorph != null) p * 10f else 0f) + physicsTilt
+                    shape = if (activeMorph != null && p > 0.001f) {
+                        MorphPolygonShape(
+                            morph = activeMorph,
+                            percentage = p,
+                            reusablePath = morphPath,
+                            reusableMatrix = morphMatrix,
+                        )
+                    } else {
+                        restingShape
+                    }
+                    clip = true
+                }
+                .iconBevelOverlay(
+                    enabled = enhancedIcons && !isMorphRenderingActive,
+                    shape = restingShape,
+                    isDarkTheme = isDarkTheme,
+                    strength = bevelStrength,
+                    softGlowEnabled = bevelSoftGlowEnabled,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            DynamicIconLayerContent(
+                appLabel = appLabel,
+                dynamicType = activeDynamicType,
+                iconSize = iconSize,
+                themedIconsEnabled = themedIconsEnabled,
+                isDarkTheme = isDarkTheme,
+                showSeconds = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        return
+    }
+
     val contentDescriptionText = stringResource(R.string.cd_app_icon, appLabel)
 
     if (entry == null) {

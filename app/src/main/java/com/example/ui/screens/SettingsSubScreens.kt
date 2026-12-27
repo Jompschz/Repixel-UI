@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shuffle
@@ -67,8 +69,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -105,6 +105,7 @@ import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
+import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
 import com.example.ui.components.rei.BaseShapePicker
@@ -178,6 +179,7 @@ internal fun IconsAppearanceSettingsContent(
     showDrawerAppLabels: Boolean = true,
     enhancedIconsEnabled: Boolean,
     themedIconsEnabled: Boolean = false,
+    dynamicIconsEnabled: Boolean = true,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode,
@@ -192,6 +194,7 @@ internal fun IconsAppearanceSettingsContent(
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit,
     onToggleThemedIcons: (Boolean) -> Unit = {},
+    onToggleDynamicIcons: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -224,6 +227,8 @@ internal fun IconsAppearanceSettingsContent(
     onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
+    contextMenuHighLuminosity: Boolean = false,
+    onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -277,6 +282,16 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleThemedIcons,
         cardTestTag = "themed_icons_card",
         switchTestTag = "themed_icons_switch",
+    )
+
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_dynamic_icons_title),
+        description = stringResource(R.string.settings_dynamic_icons_desc),
+        icon = Icons.Rounded.Schedule,
+        checked = dynamicIconsEnabled,
+        onCheckedChange = onToggleDynamicIcons,
+        cardTestTag = "dynamic_icons_card",
+        switchTestTag = "dynamic_icons_switch",
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -345,6 +360,21 @@ internal fun IconsAppearanceSettingsContent(
         onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
         onBlurPermissionDenied = onBlurPermissionDenied,
         onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
+    )
+
+    Spacer(modifier = Modifier.height(4.dp))
+    SettingsSectionLabel(stringResource(R.string.settings_section_experimental))
+
+    SettingsToggleCard(
+        title = stringResource(R.string.settings_context_menu_high_luminosity_title),
+        description = stringResource(R.string.settings_context_menu_high_luminosity_desc),
+        icon = Icons.Rounded.BrightnessHigh,
+        checked = contextMenuHighLuminosity,
+        onCheckedChange = onToggleContextMenuHighLuminosity,
+        cardTestTag = "context_menu_high_luminosity_card",
+        switchTestTag = "context_menu_high_luminosity_switch",
+        badgeText = stringResource(R.string.experimental_badge),
+        badgeTestTag = "context_menu_high_luminosity_experimental_badge",
     )
 }
 
@@ -583,19 +613,12 @@ private fun WallpaperBlurFallbackCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                ExpressiveSwitch(
                     checked = realBlurEnabled,
                     onCheckedChange = handleRealBlurToggle,
                     modifier = Modifier
                         .semantics { contentDescription = realBlurTitle }
                         .testTag("real_blur_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
             }
 
@@ -652,20 +675,13 @@ private fun WallpaperBlurFallbackCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        ExpressiveSwitch(
                             checked = blurGlobalWallpaperInDrawerMode,
                             onCheckedChange = onToggleBlurGlobalWallpaperInDrawerMode,
                             enabled = realBlurEnabled,
                             modifier = Modifier
                                 .semantics { contentDescription = globalDrawerBlurTitle }
                                 .testTag("blur_global_drawer_mode_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            ),
                         )
                     }
                 }
@@ -794,19 +810,12 @@ private fun EnhancedIconsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                ExpressiveSwitch(
                     checked = enabled,
                     onCheckedChange = onToggleEnabled,
                     modifier = Modifier
                         .semantics { contentDescription = toggleTitle }
                         .testTag("enhanced_icons_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
             }
 
@@ -900,19 +909,12 @@ private fun EnhancedIconsCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(
+                        ExpressiveSwitch(
                             checked = bevelSoftGlowEnabled,
                             onCheckedChange = onToggleBevelSoftGlow,
                             modifier = Modifier
                                 .semantics { contentDescription = softGlowTitle }
                                 .testTag("bevel_soft_glow_switch"),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                            ),
                         )
                     }
                 }
@@ -1038,19 +1040,12 @@ private fun ReiSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                ExpressiveSwitch(
                     checked = isReiEnabled,
                     onCheckedChange = onToggleRei,
                     modifier = Modifier
                         .semantics { contentDescription = reiTitle }
                         .testTag("rei_enabled_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
             }
 
@@ -1228,19 +1223,12 @@ private fun ReiFeatureSwitchRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Switch(
+        ExpressiveSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             modifier = Modifier
                 .semantics { contentDescription = title }
                 .testTag(switchTestTag),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-            ),
         )
     }
 }
@@ -1689,21 +1677,11 @@ internal fun SettingsToggleCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(
+            ExpressiveSwitch(
                 checked = checked,
                 onCheckedChange = { if (enabled) onCheckedChange(it) },
                 enabled = enabled,
                 modifier = Modifier.testTag(switchTestTag),
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
-                    disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                ),
             )
         }
     }
@@ -2114,19 +2092,12 @@ private fun InvocationHaloExperimentalCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                ExpressiveSwitch(
                     checked = enabled,
                     onCheckedChange = onToggleEnabled,
                     modifier = Modifier
                         .semantics { contentDescription = toggleTitle }
                         .testTag("invocation_halo_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    ),
                 )
             }
 

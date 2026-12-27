@@ -104,6 +104,45 @@ enum class AppShapeCategory {
     MESSAGING,
 }
 
+enum class DynamicIconType {
+    NONE,
+    CLOCK,
+    CALENDAR,
+    ;
+
+    companion object {
+        val CLOCK_PACKAGES: Set<String> = setOf(
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock",
+            "com.coloros.alarmclock",
+            "com.huawei.deskclock",
+        )
+
+        val CALENDAR_PACKAGES: Set<String> = setOf(
+            "com.google.android.calendar",
+            "com.android.calendar",
+            "com.samsung.android.calendar",
+            "com.xiaomi.calendar",
+            "com.oneplus.calendar",
+            "com.coloros.calendar",
+            "com.huawei.calendar",
+            "ws.xsoh.etar",
+            "org.fossify.calendar",
+            "com.simplemobiletools.calendar",
+            "com.simplemobiletools.calendar.pro",
+            "com.appgenix.bizcal",
+        )
+
+        fun fromPackageName(packageName: String): DynamicIconType = when (packageName) {
+            in CLOCK_PACKAGES -> CLOCK
+            in CALENDAR_PACKAGES -> CALENDAR
+            else -> NONE
+        }
+    }
+}
+
 @Immutable
 data class ReiCategoryRule(
     val id: String,
@@ -216,6 +255,7 @@ data class AppInfo(
     val packageName: String,
     val activityName: String,
     val shapeCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
+    val dynamicIconType: DynamicIconType = DynamicIconType.fromPackageName(packageName),
 ) {
     val componentKey: String
         get() = "$packageName/$activityName"
@@ -317,6 +357,7 @@ data class LauncherUiState(
     val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
+    val dynamicIconsEnabled: Boolean = true,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,
@@ -346,6 +387,7 @@ data class LauncherUiState(
     val auraTotalTrackedLaunches: Int = 0,
     val auraUsageAccessGranted: Boolean = false,
     val contextMenuShortcutsExpanded: Boolean = false,
+    val contextMenuHighLuminosity: Boolean = false,
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled

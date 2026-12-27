@@ -974,6 +974,7 @@ private fun NativeScaledPagePreviewGrid(
                                         loadIcon = loadIcon,
                                         getCachedIcon = getCachedIcon,
                                         size = iconSize,
+                                        showDynamicClockSeconds = false,
                                     )
                                     if (showHomeAppLabels) {
                                         Spacer(modifier = Modifier.height(adaptedLabelSpacing))

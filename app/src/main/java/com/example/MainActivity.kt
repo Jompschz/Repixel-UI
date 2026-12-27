@@ -188,6 +188,7 @@ import com.example.ui.components.LocalReiEnabledAccentShapes
 import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.LocalReiShapePhysicsEnabled
 import com.example.ui.components.LocalRootLayoutSize
+import com.example.ui.components.LocalDynamicIconsEnabled
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.LocalUseBlurredSurfaces
 import com.example.ui.components.PageOverviewCarousel
@@ -305,6 +306,7 @@ class MainActivity : ComponentActivity() {
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
                     onToggleThemedIcons = viewModel::setThemedIconsEnabled,
+                    onToggleDynamicIcons = viewModel::setDynamicIconsEnabled,
                     onSelectBevelStrength = viewModel::setIconBevelStrength,
                     onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
                     blurredWallpaper = wallpaperBlurState.bitmap,
@@ -355,6 +357,7 @@ class MainActivity : ComponentActivity() {
                     onToggleAuraEnhancedAccuracy = viewModel::setAuraEnhancedAccuracyEnabled,
                     onResetAuraUsageHistory = viewModel::resetAuraUsageHistory,
                     onSetContextMenuShortcutsExpanded = viewModel::setContextMenuShortcutsExpanded,
+                    onToggleContextMenuHighLuminosity = viewModel::setContextMenuHighLuminosity,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
                     onCompleteInitialSetup = viewModel::completeInitialSetup,
@@ -481,6 +484,7 @@ fun RepixelLauncherRoot(
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     onToggleThemedIcons: (Boolean) -> Unit = {},
+    onToggleDynamicIcons: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     blurredWallpaper: ImageBitmap? = null,
@@ -531,6 +535,7 @@ fun RepixelLauncherRoot(
     onToggleAuraEnhancedAccuracy: (Boolean) -> Unit = {},
     onResetAuraUsageHistory: () -> Unit = {},
     onSetContextMenuShortcutsExpanded: (Boolean) -> Unit = {},
+    onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     initialSetupState: InitialSetupState = InitialSetupState.Completed,
@@ -1222,6 +1227,7 @@ fun RepixelLauncherRoot(
     CompositionLocalProvider(
         LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled,
         LocalThemedIconsEnabled provides uiState.themedIconsEnabled,
+        LocalDynamicIconsEnabled provides uiState.dynamicIconsEnabled,
         LocalIconBevelDarkTheme provides isDarkTheme,
         LocalIconBevelStrength provides uiState.iconBevelStrength,
         LocalIconBevelSoftGlowEnabled provides uiState.iconBevelSoftGlowEnabled,
@@ -1402,6 +1408,8 @@ fun RepixelLauncherRoot(
                         onToggleEnhancedIcons = onToggleEnhancedIcons,
                         themedIconsEnabled = uiState.themedIconsEnabled,
                         onToggleThemedIcons = onToggleThemedIcons,
+                        dynamicIconsEnabled = uiState.dynamicIconsEnabled,
+                        onToggleDynamicIcons = onToggleDynamicIcons,
                         iconBevelStrength = uiState.iconBevelStrength,
                         onSelectBevelStrength = onSelectBevelStrength,
                         iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,
@@ -1455,6 +1463,8 @@ fun RepixelLauncherRoot(
                         onToggleAuraSmartTimeSuggestions = onToggleAuraSmartTimeSuggestions,
                         onToggleAuraEnhancedAccuracy = onToggleAuraEnhancedAccuracy,
                         onResetAuraUsageHistory = onResetAuraUsageHistory,
+                        contextMenuHighLuminosity = uiState.contextMenuHighLuminosity,
+                        onToggleContextMenuHighLuminosity = onToggleContextMenuHighLuminosity,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -2045,7 +2055,7 @@ fun RepixelLauncherRoot(
                             Text(
                                 text = androidx.compose.ui.res.stringResource(R.string.empty_search_title),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
                             )
                         }
                     } else {
@@ -2072,6 +2082,7 @@ fun RepixelLauncherRoot(
                                     onLongClick = { onAppLongClick(app) },
                                     iconSize = 52.dp,
                                     showLabel = true,
+                                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     verticalPadding = 4.dp,
                                 )
                             }
@@ -2299,6 +2310,7 @@ fun RepixelLauncherRoot(
                 bottomSafeClearancePx = menuBottomSafeClearancePx,
                 shortcutsExpanded = uiState.contextMenuShortcutsExpanded,
                 onShortcutsExpandedChanged = onSetContextMenuShortcutsExpanded,
+                highLuminosity = uiState.contextMenuHighLuminosity,
             )
         }
 

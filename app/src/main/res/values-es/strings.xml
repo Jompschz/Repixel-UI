@@ -99,6 +99,8 @@
     <string name="bevel_strength_medium_label">Duro</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
+    <string name="settings_dynamic_icons_title">Íconos dinámicos</string>
+    <string name="settings_dynamic_icons_desc">Hora en vivo en el reloj y fecha actual en el calendario</string>
     <string name="settings_section_icon_shapes">Formas de íconos</string>
     <string name="settings_rei_title">Random Expressive Icons (REI)</string>
     <string name="settings_rei_desc">Asigna de forma determinista una forma Material 3 Expressive fija a cada app.</string>
@@ -271,6 +273,8 @@
     <string name="settings_invocation_halo_style_title">Paleta del halo</string>
     <string name="halo_style_monet">Tonos Monet</string>
     <string name="halo_style_vibrant">Degradado vibrante</string>
+    <string name="settings_context_menu_high_luminosity_title">Menú contextual luminoso</string>
+    <string name="settings_context_menu_high_luminosity_desc">Aumenta la luminosidad de las tarjetas del menú contextual para destacar mejor sobre el fondo y el cajón.</string>
 
     <!-- Debug: Calibración REI -->
     <string name="settings_section_debug">Debug</string>

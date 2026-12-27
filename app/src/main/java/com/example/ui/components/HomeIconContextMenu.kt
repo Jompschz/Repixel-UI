@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -73,6 +74,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -235,6 +238,7 @@ fun HomeIconContextMenu(
     onLaunchShortcut: ((AppShortcutItem) -> Unit)? = null,
     shortcutsExpanded: Boolean = false,
     onShortcutsExpandedChanged: (Boolean) -> Unit = {},
+    highLuminosity: Boolean = false,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -398,7 +402,13 @@ fun HomeIconContextMenu(
             ).coerceIn(0.12f, 0.88f)
         val pivotY = if (placeAbove) 1f else 0f
 
-        val blockContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        val isDarkTheme = LocalIconBevelDarkTheme.current ||
+            MaterialTheme.colorScheme.surface.luminance() < 0.5f
+        val blockContainerColor = resolveContextMenuContainerColor(
+            colorScheme = MaterialTheme.colorScheme,
+            isDarkTheme = isDarkTheme,
+            highLuminosity = highLuminosity,
+        )
         val placement = menuState.placement
 
         @Composable
@@ -534,6 +544,7 @@ fun HomeIconContextMenu(
                         expanded = isShortcutsExpanded,
                         collapsible = true,
                         containerColor = blockContainerColor,
+                        highLuminosity = highLuminosity,
                         onToggleExpand = {
                             RepixelHaptics.performSubtleTick(view, haptic)
                             val nextExpanded = !isShortcutsExpanded
@@ -564,6 +575,7 @@ fun HomeIconContextMenu(
                         expanded = isShortcutsExpanded,
                         collapsible = true,
                         containerColor = blockContainerColor,
+                        highLuminosity = highLuminosity,
                         onToggleExpand = {
                             RepixelHaptics.performSubtleTick(view, haptic)
                             val nextExpanded = !isShortcutsExpanded
@@ -712,6 +724,7 @@ private fun ShortcutsExpandableBlock(
     expanded: Boolean,
     collapsible: Boolean,
     containerColor: Color,
+    highLuminosity: Boolean,
     onToggleExpand: () -> Unit,
     onShortcutClick: (AppShortcutItem) -> Unit,
 ) {
@@ -820,7 +833,11 @@ private fun ShortcutsExpandableBlock(
                     text = stringResource(R.string.context_menu_shortcuts),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (highLuminosity) {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -952,5 +969,20 @@ private fun MenuCaretPointer(
             }
         }
         drawPath(path = fillPath, color = color)
+    }
+}
+
+internal fun resolveContextMenuContainerColor(
+    colorScheme: ColorScheme,
+    isDarkTheme: Boolean,
+    highLuminosity: Boolean = false,
+): Color {
+    if (!highLuminosity) {
+        return colorScheme.surfaceContainerHigh
+    }
+    return if (isDarkTheme) {
+        lerp(colorScheme.surfaceContainerHighest, colorScheme.onSurface, 0.15f)
+    } else {
+        lerp(colorScheme.surfaceContainerLow, colorScheme.surfaceContainerLowest, 0.80f)
     }
 }

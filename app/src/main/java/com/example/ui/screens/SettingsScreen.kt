@@ -62,8 +62,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -114,6 +112,7 @@ import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
+import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
 import com.example.ui.util.AppDebugLog
@@ -168,6 +167,8 @@ fun SettingsScreen(
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     themedIconsEnabled: Boolean = false,
     onToggleThemedIcons: (Boolean) -> Unit = {},
+    dynamicIconsEnabled: Boolean = true,
+    onToggleDynamicIcons: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
@@ -221,6 +222,8 @@ fun SettingsScreen(
     onToggleAuraSmartTimeSuggestions: (Boolean) -> Unit = {},
     onToggleAuraEnhancedAccuracy: (Boolean) -> Unit = {},
     onResetAuraUsageHistory: () -> Unit = {},
+    contextMenuHighLuminosity: Boolean = false,
+    onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -413,6 +416,7 @@ fun SettingsScreen(
                                 showDrawerAppLabels = showDrawerAppLabels,
                                 enhancedIconsEnabled = enhancedIconsEnabled,
                                 themedIconsEnabled = themedIconsEnabled,
+                                dynamicIconsEnabled = dynamicIconsEnabled,
                                 currentBevelStrength = iconBevelStrength,
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
                                 currentThemeMode = currentThemeMode,
@@ -450,6 +454,12 @@ fun SettingsScreen(
                                     if (themedIconsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleThemedIcons(enabled)
+                                    }
+                                },
+                                onToggleDynamicIcons = { enabled ->
+                                    if (dynamicIconsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleDynamicIcons(enabled)
                                     }
                                 },
                                 onSelectBevelStrength = { strength ->
@@ -547,6 +557,13 @@ fun SettingsScreen(
                                     if (reiShapePhysicsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleReiShapePhysics(enabled)
+                                    }
+                                },
+                                contextMenuHighLuminosity = contextMenuHighLuminosity,
+                                onToggleContextMenuHighLuminosity = { enabled ->
+                                    if (contextMenuHighLuminosity != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleContextMenuHighLuminosity(enabled)
                                     }
                                 },
                             )
@@ -769,18 +786,13 @@ private fun SettingsMainMenu(
         badgeText = stringResource(R.string.pixel_edge_preview_badge),
         badgeTestTag = "pixel_edge_coming_soon_badge",
         trailingContent = {
-            Switch(
+            ExpressiveSwitch(
                 checked = false,
                 onCheckedChange = {},
                 enabled = false,
                 modifier = Modifier
                     .semantics { contentDescription = pixelEdgeTitle }
                     .testTag("pixel_edge_quick_switch"),
-                colors = SwitchDefaults.colors(
-                    disabledUncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    disabledUncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
-                    disabledUncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                ),
             )
         },
     )
@@ -1225,7 +1237,7 @@ private fun ReiDebugSettingsCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
+                ExpressiveSwitch(
                     checked = useOptimizedDrawer,
                     onCheckedChange = onToggleUseOptimizedDrawer,
                     modifier = Modifier

@@ -1882,14 +1882,12 @@ class RepixelLauncherTest {
     fun drawerBackgroundColor_isCompletelyOpaqueInLightAndDarkThemes() {
         var useDarkTheme by mutableStateOf(false)
         var capturedDrawerColor by mutableStateOf(Color.Unspecified)
-        var capturedSurfaceContainer by mutableStateOf(Color.Unspecified)
-        var capturedPrimaryContainer by mutableStateOf(Color.Unspecified)
+        var capturedSecondaryContainer by mutableStateOf(Color.Unspecified)
 
         composeRule.setContent {
             RepixelTheme(darkTheme = useDarkTheme, dynamicColor = false) {
                 capturedDrawerColor = resolveDrawerContainerColor(isDarkTheme = useDarkTheme)
-                capturedSurfaceContainer = MaterialTheme.colorScheme.surfaceContainer
-                capturedPrimaryContainer = MaterialTheme.colorScheme.primaryContainer
+                capturedSecondaryContainer = MaterialTheme.colorScheme.secondaryContainer
                 RepixelLauncherRoot(
                     uiState = LauncherUiState(
                         isLoading = false,
@@ -1922,24 +1920,15 @@ class RepixelLauncherTest {
             }
         }
 
-        val expectedLightDrawer = FrostedGlassTokens.resolveDrawerTintedBaseColor(
-            surfaceContainer = capturedSurfaceContainer,
-            primaryContainer = capturedPrimaryContainer,
-            isDarkTheme = false,
-        ).copy(alpha = 1f)
-        assertEquals(expectedLightDrawer, capturedDrawerColor)
+        assertEquals(capturedSecondaryContainer.copy(alpha = 1f), capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
+        assertEquals(0.90f, FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
 
         useDarkTheme = true
         composeRule.waitForIdle()
 
-        val expectedDarkDrawer = FrostedGlassTokens.resolveDrawerTintedBaseColor(
-            surfaceContainer = capturedSurfaceContainer,
-            primaryContainer = capturedPrimaryContainer,
-            isDarkTheme = true,
-        ).copy(alpha = 1f)
-        assertEquals(expectedDarkDrawer, capturedDrawerColor)
+        assertEquals(capturedSecondaryContainer.copy(alpha = 1f), capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
     }

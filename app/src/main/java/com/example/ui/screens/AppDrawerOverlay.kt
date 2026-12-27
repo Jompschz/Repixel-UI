@@ -580,11 +580,11 @@ fun AppDrawerOverlay(
                             modifier = Modifier
                                 .size(width = 40.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.28f)),
+                                .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.28f)),
                         )
                     }
 
-                    val drawerContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    val drawerContentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     val drawerSecondaryContentColor = drawerContentColor.copy(alpha = 0.78f)
                     val isDarkTheme = LocalIconBevelDarkTheme.current
 
@@ -609,7 +609,7 @@ fun AppDrawerOverlay(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CircularProgressIndicator(
-                                color = MaterialTheme.colorScheme.primary,
+                                color = drawerContentColor,
                                 strokeWidth = 3.dp,
                             )
                             Text(
@@ -800,16 +800,8 @@ fun AppDrawerOverlay(
                                         contentType = "aura_card",
                                     ) {
                                         val blockLabel = stringResource(auraTimeBlock.labelRes())
-                                        val auraCardBaseColor = if (isDarkTheme) {
-                                            MaterialTheme.colorScheme.surfaceContainerHighest
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLowest
-                                        }
-                                        val auraCardAlpha = if (useBlurredSurfaces) {
-                                            if (isDarkTheme) 0.32f else 0.42f
-                                        } else {
-                                            if (isDarkTheme) 0.44f else 0.56f
-                                        }
+                                        val auraCardBaseColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        val auraCardAlpha = if (useBlurredSurfaces) 0.09f else 0.14f
                                         val auraCardColor = remember(auraCardBaseColor, auraCardAlpha) {
                                             auraCardBaseColor.copy(alpha = auraCardAlpha)
                                         }
@@ -922,6 +914,7 @@ fun AppDrawerOverlay(
                                                             onDismissContextMenu = stableDismissContextMenu,
                                                             morphFromCircleProgress = activeMorphProgressProvider,
                                                             scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                                            showDynamicClockSeconds = false,
                                                             iconTestTag = if (isDrawerInteractive) {
                                                                 "aura_suggestion_icon_${app.packageName}"
                                                             } else {
@@ -998,6 +991,7 @@ fun AppDrawerOverlay(
                                         onDismissContextMenu = stableDismissContextMenu,
                                         morphFromCircleProgress = activeMorphProgressProvider,
                                         scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                        showDynamicClockSeconds = false,
                                         iconTestTag = if (isDrawerInteractive) {
                                             "grid_icon_${app.packageName}"
                                         } else {

@@ -159,6 +159,7 @@ import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DynamicIconType
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
@@ -204,11 +205,7 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 fun resolveDrawerContainerColor(
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
 ): Color {
-    return FrostedGlassTokens.resolveDrawerTintedBaseColor(
-        surfaceContainer = MaterialTheme.colorScheme.surfaceContainer,
-        primaryContainer = MaterialTheme.colorScheme.primaryContainer,
-        isDarkTheme = isDarkTheme,
-    ).copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
+    return MaterialTheme.colorScheme.secondaryContainer.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
 }
 
 @Composable
@@ -341,6 +338,7 @@ internal object FrostedGlassTokens {
     const val HOME_SURFACE_TINT_ALPHA_DARK = 0.78f
     const val HOME_SURFACE_FALLBACK_ALPHA_LIGHT = 0.84f
     const val HOME_SURFACE_FALLBACK_ALPHA_DARK = 0.78f
+    const val HOME_SEARCH_BAR_BLUR_TINT_ALPHA = 0.90f
 
     const val DRAWER_SEARCH_TINT_ALPHA_LIGHT = 0.90f
     const val DRAWER_SEARCH_TINT_ALPHA_DARK = 0.92f
@@ -1082,29 +1080,12 @@ fun AppIconGraphic(
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
     bevelStrength: IconBevelStrength = LocalIconBevelStrength.current,
     bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
+    dynamicIconsEnabled: Boolean = LocalDynamicIconsEnabled.current,
+    showDynamicClockSeconds: Boolean = true,
     shapeOverride: Shape? = null,
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
 ) {
-    // Fast synchronous cache read: when the icon is already in LRU cache, we skip
-    // launching any coroutine or animation so scrolling/re-entering composition is instant.
-    val initialCached = remember(app.componentKey) {
-        getCachedIcon(app).also { cached ->
-            if (cached == null) {
-                val msg = "MISS cache=processed componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
-                Log.d("IconCacheDiag", msg)
-                AppDebugLog.log("IconCacheDiag", msg)
-            }
-        }
-    }
-    var loadedIcon by remember(app.componentKey) { mutableStateOf(initialCached) }
-    if (loadedIcon == null) {
-        LaunchedEffect(app.componentKey) {
-            loadedIcon = getCachedIcon(app) ?: loadIcon(app)
-        }
-    }
-
-    val loaded = loadedIcon
     val customShapes = LocalCustomIconShapes.current
     val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
@@ -1118,6 +1099,11 @@ fun AppIconGraphic(
     val manualOverride = customShapes[app.componentKey] ?: customShapes[app.packageName]
     val reiOverride = reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
     val activeOverride = if (isReiEnabled) reiOverride else manualOverride
+    val activeDynamicType = resolveActiveDynamicIconType(
+        app = app,
+        dynamicIconsEnabled = dynamicIconsEnabled,
+        hasManualOverride = activeOverride != null,
+    )
     val effectiveIconShape = remember(
         app.componentKey,
         app.packageName,
@@ -1160,7 +1146,31 @@ fun AppIconGraphic(
         }
     }
     val resolvedShape: Shape = shapeOverride ?: endShape.toComposeShape()
-    val useUnclippedOrThemedLayer = themedIconsEnabled ||
+
+    // Fast synchronous cache read for static icons (skipped when live dynamic overlay is active)
+    val initialCached = remember(app.componentKey, activeDynamicType) {
+        if (activeDynamicType != DynamicIconType.NONE) {
+            null
+        } else {
+            getCachedIcon(app).also { cached ->
+                if (cached == null) {
+                    val msg = "MISS cache=processed componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
+                    Log.d("IconCacheDiag", msg)
+                    AppDebugLog.log("IconCacheDiag", msg)
+                }
+            }
+        }
+    }
+    var loadedIcon by remember(app.componentKey, activeDynamicType) { mutableStateOf(initialCached) }
+    if (activeDynamicType == DynamicIconType.NONE && loadedIcon == null) {
+        LaunchedEffect(app.componentKey) {
+            loadedIcon = getCachedIcon(app) ?: loadIcon(app)
+        }
+    }
+    val loaded = loadedIcon
+
+    val useUnclippedOrThemedLayer = activeDynamicType != DynamicIconType.NONE ||
+        themedIconsEnabled ||
         shapeOverride != null ||
         activeOverride != null ||
         endShape != IconShape.CIRCLE ||
@@ -1168,22 +1178,26 @@ fun AppIconGraphic(
 
     if (useUnclippedOrThemedLayer) {
         val context = LocalContext.current
-        var unclippedLayers by remember(app.componentKey, themedIconsEnabled, isDarkTheme) {
+        var unclippedLayers by remember(app.componentKey, themedIconsEnabled, isDarkTheme, activeDynamicType) {
             mutableStateOf(
-                UnclippedAppIconLoader.getCached(
-                    componentKey = app.componentKey,
-                    isThemed = themedIconsEnabled,
-                    isDarkTheme = isDarkTheme,
-                ).also { cached ->
-                    if (cached == null) {
-                        val msg = "MISS cache=unclipped componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
-                        Log.d("IconCacheDiag", msg)
-                        AppDebugLog.log("IconCacheDiag", msg)
+                if (activeDynamicType != DynamicIconType.NONE) {
+                    null
+                } else {
+                    UnclippedAppIconLoader.getCached(
+                        componentKey = app.componentKey,
+                        isThemed = themedIconsEnabled,
+                        isDarkTheme = isDarkTheme,
+                    ).also { cached ->
+                        if (cached == null) {
+                            val msg = "MISS cache=unclipped componentKey=${app.componentKey} isThemed=$themedIconsEnabled isDarkTheme=$isDarkTheme"
+                            Log.d("IconCacheDiag", msg)
+                            AppDebugLog.log("IconCacheDiag", msg)
+                        }
                     }
                 }
             )
         }
-        if (unclippedLayers == null) {
+        if (activeDynamicType == DynamicIconType.NONE && unclippedLayers == null) {
             LaunchedEffect(app.componentKey, themedIconsEnabled, isDarkTheme) {
                 unclippedLayers = UnclippedAppIconLoader.load(
                     context = context,
@@ -1195,7 +1209,8 @@ fun AppIconGraphic(
         }
 
         val scrimColor = MaterialTheme.colorScheme.scrim
-        val bevelEnabled = enhancedIcons && (unclippedLayers != null || loaded != null)
+        val bevelEnabled = enhancedIcons &&
+            (activeDynamicType != DynamicIconType.NONE || unclippedLayers != null || loaded != null)
         if (liveMorph != null && morphFromCircleProgress != null) {
             val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
             val morphClipPath = remember(startShape, endShape) { android.graphics.Path() }
@@ -1260,14 +1275,26 @@ fun AppIconGraphic(
                 modifier = morphContainerModifier,
                 contentAlignment = Alignment.Center,
             ) {
-                UnclippedIconLayerStack(
-                    app = app,
-                    layers = unclippedLayers,
-                    fallbackIcon = loaded,
-                    themedIconsEnabled = themedIconsEnabled,
-                    isDarkTheme = isDarkTheme,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                if (activeDynamicType != DynamicIconType.NONE) {
+                    DynamicIconLayerContent(
+                        appLabel = app.label,
+                        dynamicType = activeDynamicType,
+                        iconSize = size,
+                        themedIconsEnabled = themedIconsEnabled,
+                        isDarkTheme = isDarkTheme,
+                        showSeconds = showDynamicClockSeconds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    UnclippedIconLayerStack(
+                        app = app,
+                        layers = unclippedLayers,
+                        fallbackIcon = loaded,
+                        themedIconsEnabled = themedIconsEnabled,
+                        isDarkTheme = isDarkTheme,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
             return
         }
@@ -1311,14 +1338,26 @@ fun AppIconGraphic(
             modifier = containerModifier,
             contentAlignment = Alignment.Center,
         ) {
-            UnclippedIconLayerStack(
-                app = app,
-                layers = unclippedLayers,
-                fallbackIcon = loaded,
-                themedIconsEnabled = themedIconsEnabled,
-                isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (activeDynamicType != DynamicIconType.NONE) {
+                DynamicIconLayerContent(
+                    appLabel = app.label,
+                    dynamicType = activeDynamicType,
+                    iconSize = size,
+                    themedIconsEnabled = themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                    showSeconds = showDynamicClockSeconds,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                UnclippedIconLayerStack(
+                    app = app,
+                    layers = unclippedLayers,
+                    fallbackIcon = loaded,
+                    themedIconsEnabled = themedIconsEnabled,
+                    isDarkTheme = isDarkTheme,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
         return
     }
@@ -1476,6 +1515,7 @@ fun AppGridItem(
     onDismissContextMenu: (() -> Unit)? = null,
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
+    showDynamicClockSeconds: Boolean = true,
     iconTestTag: String = "grid_icon_${app.packageName}",
 ) {
     val view = LocalView.current
@@ -1819,6 +1859,7 @@ fun AppGridItem(
             loadIcon = loadIcon,
             getCachedIcon = getCachedIcon,
             size = iconSize,
+            showDynamicClockSeconds = showDynamicClockSeconds,
             morphFromCircleProgress = morphFromCircleProgress,
             scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
             modifier = Modifier
@@ -2178,39 +2219,22 @@ fun UnifiedSearchBar(
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current ||
         MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val pressedContainerColor = MaterialTheme.colorScheme.secondaryContainer
+    val pressedContainerColor = MaterialTheme.colorScheme.primary
 
-    val homeBarTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val expandedBarTintColor = FrostedGlassTokens.resolveDrawerSearchBarColor(
-        surfaceContainerLowest = MaterialTheme.colorScheme.surfaceContainerLowest,
-        surfaceContainerLow = MaterialTheme.colorScheme.surfaceContainerLow,
-        isDarkTheme = isDarkTheme,
-    )
-    val activeBarSurfaceColor = if (isDrawerOpen) expandedBarTintColor else homeBarTintColor
-    val drawerSearchContentColor = resolveContrastingSearchContentColor(
-        backgroundColor = activeBarSurfaceColor,
-        preferredColor = MaterialTheme.colorScheme.onSurface,
-    )
-    val pressedContentColor = resolveContrastingSearchContentColor(
-        backgroundColor = pressedContainerColor,
-        preferredColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    )
-    val searchCursorColor = resolveContrastingSearchContentColor(
-        backgroundColor = expandedBarTintColor,
-        preferredColor = MaterialTheme.colorScheme.primary,
-        minContrastRatio = 3.0f,
-        lightFallback = drawerSearchContentColor,
-        darkFallback = drawerSearchContentColor,
-    )
-    val homeBlurTintAlpha = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme)
+    val homeBarTintColor = MaterialTheme.colorScheme.primaryContainer
+    val expandedBarTintColor = MaterialTheme.colorScheme.primaryContainer
+    val drawerSearchContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val pressedContentColor = MaterialTheme.colorScheme.onPrimary
+    val searchCursorColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val homeBlurTintAlpha = FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
     val homeFallbackTintAlpha = if (useBlurredSurfaces) {
-        FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
+        FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
     } else {
         FrostedGlassTokens.SOLID_SURFACE_ALPHA
     }
-    val expandedBlurTintAlpha = FrostedGlassTokens.drawerSearchTintAlpha(isDarkTheme)
+    val expandedBlurTintAlpha = FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
     val expandedFallbackTintAlpha = if (useBlurredSurfaces) {
-        FrostedGlassTokens.DRAWER_SEARCH_FALLBACK_ALPHA
+        FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
     } else {
         FrostedGlassTokens.SOLID_SURFACE_ALPHA
     }
@@ -2808,6 +2832,17 @@ fun ActiveDragIconOverlay(
     val reiCategoryShapesConfig = LocalReiCategoryShapesConfig.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
+    val dynamicIconsEnabled = LocalDynamicIconsEnabled.current
+    val activeDragOverride = if (isReiEnabled) {
+        reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
+    } else {
+        customShapes[app.componentKey] ?: customShapes[app.packageName]
+    }
+    val activeDynamicType = resolveActiveDynamicIconType(
+        app = app,
+        dynamicIconsEnabled = dynamicIconsEnabled,
+        hasManualOverride = activeDragOverride != null,
+    )
 
     val restingIconShape = remember(
         app.componentKey,
@@ -3123,14 +3158,26 @@ fun ActiveDragIconOverlay(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    UnclippedIconLayerStack(
-                        app = app,
-                        layers = unclippedLayers,
-                        fallbackIcon = fallbackIcon,
-                        themedIconsEnabled = themedIconsEnabled,
-                        isDarkTheme = isDarkTheme,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (activeDynamicType != DynamicIconType.NONE) {
+                        DynamicIconLayerContent(
+                            appLabel = app.label,
+                            dynamicType = activeDynamicType,
+                            iconSize = iconSize,
+                            themedIconsEnabled = themedIconsEnabled,
+                            isDarkTheme = isDarkTheme,
+                            showSeconds = false,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        UnclippedIconLayerStack(
+                            app = app,
+                            layers = unclippedLayers,
+                            fallbackIcon = fallbackIcon,
+                            themedIconsEnabled = themedIconsEnabled,
+                            isDarkTheme = isDarkTheme,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             } else {
                 AppIconGraphic(
@@ -3138,6 +3185,7 @@ fun ActiveDragIconOverlay(
                     loadIcon = loadIcon,
                     getCachedIcon = getCachedIcon,
                     size = iconSize,
+                    showDynamicClockSeconds = false,
                 )
             }
         }
