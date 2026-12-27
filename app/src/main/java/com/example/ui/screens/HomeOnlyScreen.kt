@@ -693,7 +693,7 @@ fun HomeOnlyScreen(
                                                                     onEndWidgetDrag = onEndWidgetDrag,
                                                                     onCancelWidgetDrag = onCancelWidgetDrag,
                                                                     modifier = Modifier
-                                                                        .zIndex(1f)
+                                                                        .zIndex(3f)
                                                                         .offset(
                                                                             x = cellStepX * safeCol,
                                                                             y = cellStepY * safeRow,

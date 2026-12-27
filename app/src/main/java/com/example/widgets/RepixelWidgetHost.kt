@@ -221,14 +221,13 @@ class RepixelAppWidgetHostView(context: Context) : AppWidgetHostView(context) {
             }
 
             MotionEvent.ACTION_CANCEL -> {
-                val wasDragging = isDraggingWidget
+                // Once onWidgetDragStart fires, Compose's root PointerEventPass.Initial consumes
+                // subsequent pointer events and intentionally dispatches ACTION_CANCEL to the
+                // underlying AndroidView; clear local touch flags without aborting the live drag.
                 isDraggingWidget = false
                 longPressTriggered = false
                 cancelLongPressCheck()
                 parent?.requestDisallowInterceptTouchEvent(false)
-                if (wasDragging) {
-                    onWidgetDragCancel?.invoke()
-                }
                 return true
             }
         }

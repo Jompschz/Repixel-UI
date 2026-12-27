@@ -65,6 +65,12 @@ class ExperimentalWidgetsTest {
         label = "App $index",
     )
 
+    private fun testApp(packageName: String, label: String): AppInfo = AppInfo(
+        packageName = packageName,
+        activityName = "$packageName.MainActivity",
+        label = label,
+    )
+
     @Test
     fun debugFlagsDefaultDisablesExperimentalWidgetsAndSettingsToggleWorks() {
         assertFalse(DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED)
@@ -1086,5 +1092,314 @@ class ExperimentalWidgetsTest {
         }
         composeRule.waitForIdle()
         assertTrue(dismissed)
+    }
+
+    @Test
+    fun autoSortAndCompactionFlowAroundWidgetsWithoutOverlap() {
+        val grid = HomeGridSize.GRID_4X6
+        val widget = WidgetPlacement(
+            id = "w_center",
+            appWidgetId = 501,
+            providerComponentKey = "com.example.clock/.ClockProvider",
+            sourcePackageName = "com.example.clock",
+            sourceComponentKey = "com.example.clock/.MainActivity",
+            page = 0,
+            column = 1,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val blocked = LauncherLayoutEngine.widgetOccupiedCells(listOf(widget), grid)
+        assertEquals(
+            setOf(
+                Triple(0, 1, 0),
+                Triple(0, 2, 0),
+                Triple(0, 1, 1),
+                Triple(0, 2, 1),
+            ),
+            blocked,
+        )
+
+        val labels = listOf("Delta", "Alpha", "Hotel", "Charlie", "Golf", "Bravo", "Foxtrot", "Echo")
+        val apps = labels.mapIndexed { idx, label ->
+            testApp("com.example.app$idx", label)
+        }
+        // Intentionally start with placements colliding directly with the widget footprint
+        val initialPlacements = apps.mapIndexed { idx, app ->
+            HomeItemPlacement(
+                packageName = app.packageName,
+                componentKey = app.componentKey,
+                page = 0,
+                column = idx % 4,
+                row = idx / 4,
+                id = "p_$idx",
+            )
+        }
+
+        val expectedSlots = listOf(
+            Triple(0, 0, 0),
+            Triple(0, 3, 0),
+            Triple(0, 0, 1),
+            Triple(0, 3, 1),
+            Triple(0, 0, 2),
+            Triple(0, 1, 2),
+            Triple(0, 2, 2),
+            Triple(0, 3, 2),
+        )
+
+        val compacted = LauncherLayoutEngine.compactPreservingOrder(
+            currentPlacements = initialPlacements,
+            allApps = apps,
+            gridSize = grid,
+            blockedCells = blocked,
+        )
+        assertEquals(expectedSlots, compacted.map { Triple(it.page, it.column, it.row) })
+        assertTrue(compacted.none { Triple(it.page, it.column, it.row) in blocked })
+
+        val sorted = LauncherLayoutEngine.sortHomeOnlyAlphabetically(
+            currentPlacements = initialPlacements,
+            allApps = apps,
+            gridSize = grid,
+            blockedCells = blocked,
+        )
+        assertEquals(expectedSlots, sorted.map { Triple(it.page, it.column, it.row) })
+        assertTrue(sorted.none { Triple(it.page, it.column, it.row) in blocked })
+        // First slot (0,0,0) must be Alpha, second slot (0,3,0) must be Bravo
+        val appByKey = apps.associateBy { it.componentKey }
+        assertEquals("Alpha", appByKey[sorted[0].componentKey]?.label)
+        assertEquals("Bravo", appByKey[sorted[1].componentKey]?.label)
+
+        // resolveHomeItems also honors blockedCells when experimental widgets are enabled
+        val resolvedDrawerHome = LauncherLayoutEngine.resolveHomeItems(
+            placements = initialPlacements,
+            allApps = apps,
+            gridSize = grid,
+            blockedCells = blocked,
+        )
+        assertEquals(apps.size, resolvedDrawerHome.size)
+        assertTrue(
+            resolvedDrawerHome.none {
+                Triple(it.placement.page, it.placement.column, it.placement.row) in blocked
+            }
+        )
+    }
+
+    @Test
+    fun widgetPlaceMoveResizeAndRevertAutoCompactAroundWidgetsWhenAutoArrangeOn() {
+        val grid = HomeGridSize.GRID_4X6
+        val apps = (0 until 7).map { idx -> testApp("com.example.auto$idx", "App $idx") }
+        val initialPlacements = apps.mapIndexed { idx, app ->
+            HomeItemPlacement(
+                packageName = app.packageName,
+                componentKey = app.componentKey,
+                page = 0,
+                column = idx % 4,
+                row = idx / 4,
+                id = "a_$idx",
+            )
+        }
+
+        // 1. Place widget (2x2) from App 0 at (0,0) with autoArrange = true
+        val newWidget = WidgetPlacement(
+            id = "w_auto",
+            appWidgetId = 601,
+            providerComponentKey = "com.example.auto0/.WidgetProvider",
+            sourcePackageName = apps[0].packageName,
+            sourceComponentKey = apps[0].componentKey,
+            page = 0,
+            column = 0,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val placed = LauncherLayoutEngine.placeWidgetWithHorizontalCascade(
+            currentPlacements = initialPlacements,
+            currentWidgets = emptyList(),
+            sourcePlacement = initialPlacements[0],
+            newWidget = newWidget,
+            gridSize = grid,
+            autoArrange = true,
+        )
+        val placedBlocked = LauncherLayoutEngine.widgetOccupiedCells(placed.updatedWidgets, grid)
+        assertEquals(6, placed.updatedPlacements.size)
+        assertTrue(placed.updatedPlacements.none { Triple(it.page, it.column, it.row) in placedBlocked })
+        assertEquals(
+            listOf(
+                Triple(0, 2, 0),
+                Triple(0, 3, 0),
+                Triple(0, 2, 1),
+                Triple(0, 3, 1),
+                Triple(0, 0, 2),
+                Triple(0, 1, 2),
+            ),
+            placed.updatedPlacements.map { Triple(it.page, it.column, it.row) },
+        )
+
+        // 2. Move widget to (col=2, row=1) with autoArrange = true -> icons backfill (0,0..3) and flow around widget
+        val moved = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = placed.updatedPlacements,
+            currentWidgets = placed.updatedWidgets,
+            targetWidgetId = "w_auto",
+            targetPage = 0,
+            targetCol = 2,
+            targetRow = 1,
+            gridSize = grid,
+            autoArrange = true,
+        )!!
+        val movedBlocked = LauncherLayoutEngine.widgetOccupiedCells(moved.updatedWidgets, grid)
+        assertEquals(6, moved.updatedPlacements.size)
+        assertTrue(moved.updatedPlacements.none { Triple(it.page, it.column, it.row) in movedBlocked })
+        assertEquals(
+            listOf(
+                Triple(0, 0, 0),
+                Triple(0, 1, 0),
+                Triple(0, 2, 0),
+                Triple(0, 3, 0),
+                Triple(0, 0, 1),
+                Triple(0, 1, 1),
+            ),
+            moved.updatedPlacements.map { Triple(it.page, it.column, it.row) },
+        )
+
+        // 3. Resize widget to (col=1, row=0, spanX=3, spanY=2) with autoArrange = true
+        val resized = LauncherLayoutEngine.resizeWidgetWithHorizontalCascade(
+            currentPlacements = moved.updatedPlacements,
+            currentWidgets = moved.updatedWidgets,
+            targetWidgetId = "w_auto",
+            newCol = 1,
+            newRow = 0,
+            newSpanX = 3,
+            newSpanY = 2,
+            gridSize = grid,
+            autoArrange = true,
+        )!!
+        val resizedBlocked = LauncherLayoutEngine.widgetOccupiedCells(resized.updatedWidgets, grid)
+        assertEquals(6, resized.updatedPlacements.size)
+        assertTrue(resized.updatedPlacements.none { Triple(it.page, it.column, it.row) in resizedBlocked })
+        assertEquals(
+            listOf(
+                Triple(0, 0, 0),
+                Triple(0, 0, 1),
+                Triple(0, 0, 2),
+                Triple(0, 1, 2),
+                Triple(0, 2, 2),
+                Triple(0, 3, 2),
+            ),
+            resized.updatedPlacements.map { Triple(it.page, it.column, it.row) },
+        )
+
+        // 4. Revert widget back to icon with autoArrange = true -> all 7 icons compact cleanly from (0,0)
+        val (revertedPlacements, remainingWidgets) = LauncherLayoutEngine.revertWidgetToApp(
+            currentPlacements = resized.updatedPlacements,
+            currentWidgets = resized.updatedWidgets,
+            targetWidget = resized.placedWidget,
+            restoredApp = apps[0],
+            gridSize = grid,
+            autoArrange = true,
+        )
+        assertTrue(remainingWidgets.isEmpty())
+        assertEquals(7, revertedPlacements.size)
+        assertEquals(
+            listOf(
+                Triple(0, 0, 0),
+                Triple(0, 1, 0),
+                Triple(0, 2, 0),
+                Triple(0, 3, 0),
+                Triple(0, 0, 1),
+                Triple(0, 1, 1),
+                Triple(0, 2, 1),
+            ),
+            revertedPlacements.map { Triple(it.page, it.column, it.row) },
+        )
+    }
+
+    @Test
+    fun appDragInAutoArrangeAndFreeGridNeverOverlapsOrDisplacesWidgets() {
+        val grid = HomeGridSize.GRID_4X6
+        val widget = WidgetPlacement(
+            id = "w_block",
+            appWidgetId = 701,
+            providerComponentKey = "com.example.weather/.Provider",
+            sourcePackageName = "com.example.weather",
+            sourceComponentKey = "com.example.weather/.MainActivity",
+            page = 0,
+            column = 1,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val blocked = LauncherLayoutEngine.widgetOccupiedCells(listOf(widget), grid)
+
+        val apps = (0 until 4).map { idx -> testApp("com.example.drag$idx", "Drag $idx") }
+        val slots = listOf(
+            Triple(0, 0, 0),
+            Triple(0, 3, 0),
+            Triple(0, 0, 1),
+            Triple(0, 3, 1),
+        )
+        val workingItems = apps.mapIndexed { idx, app ->
+            val (p, c, r) = slots[idx]
+            ResolvedHomeItem(
+                app = app,
+                placement = HomeItemPlacement(
+                    packageName = app.packageName,
+                    componentKey = app.componentKey,
+                    page = p,
+                    column = c,
+                    row = r,
+                    id = "d_$idx",
+                ),
+            )
+        }
+
+        // Auto-arrange ON: drag app 0 directly over widget cell (0, 2, 0) -> snaps around widget to (0, 3, 0)
+        val autoAfterHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = workingItems,
+            activeDraggingItemId = "d_0",
+            draggedApp = apps[0],
+            targetPage = 0,
+            targetColumn = 2,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = true,
+            autoArrange = true,
+            blockedCells = blocked,
+        )
+        assertEquals(4, autoAfterHover.size)
+        assertTrue(
+            autoAfterHover.none {
+                Triple(it.placement.page, it.placement.column, it.placement.row) in blocked
+            }
+        )
+        assertEquals(
+            slots.toSet(),
+            autoAfterHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet(),
+        )
+        val movedDrag0 = autoAfterHover.first { it.id == "d_0" }
+        assertEquals(Triple(0, 3, 0), Triple(movedDrag0.placement.page, movedDrag0.placement.column, movedDrag0.placement.row))
+
+        // Free-grid mode (autoArrange = false): drag app 0 onto widget cell (0, 1, 0) -> never overlaps widget
+        val freeAfterHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = workingItems,
+            activeDraggingItemId = "d_0",
+            draggedApp = apps[0],
+            targetPage = 0,
+            targetColumn = 1,
+            targetRow = 0,
+            gridSize = grid,
+            isHomeOnly = false,
+            autoArrange = false,
+            blockedCells = blocked,
+        )
+        assertEquals(4, freeAfterHover.size)
+        assertTrue(
+            freeAfterHover.none {
+                Triple(it.placement.page, it.placement.column, it.placement.row) in blocked
+            }
+        )
+        assertEquals(
+            4,
+            freeAfterHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
+        )
     }
 }

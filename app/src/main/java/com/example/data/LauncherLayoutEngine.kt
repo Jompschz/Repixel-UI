@@ -100,9 +100,10 @@ object LauncherLayoutEngine {
         placements: List<HomeItemPlacement>,
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
         if (allApps.isEmpty() || placements.isEmpty()) return emptyList()
-        val occupied = mutableSetOf<Triple<Int, Int, Int>>()
+        val occupied = blockedCells.toMutableSet()
         val seenIds = mutableSetOf<String>()
         val resolved = mutableListOf<ResolvedHomeItem>()
 
@@ -197,6 +198,7 @@ object LauncherLayoutEngine {
         isHomeOnly: Boolean,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): PageManagementResult {
         val safeTotal = totalPageCount.coerceAtLeast(1)
         val safeFrom = fromPage.coerceIn(0, safeTotal - 1)
@@ -225,6 +227,7 @@ object LauncherLayoutEngine {
                     compareBy({ it.page }, { it.row }, { it.column })
                 ),
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
         } else {
             remappedPlacements
@@ -370,40 +373,120 @@ object LauncherLayoutEngine {
         )
     }
 
+    /**
+     * Compacts [orderedPlacements] sequentially from `(page = 0, col = 0, row = 0)` in reading
+     * order while treating every coordinate in [blockedCells] (e.g. placed widget footprints) as
+     * a fixed obstacle that icons flow around cleanly.
+     */
     fun compactHomeOnlyPlacements(
         orderedPlacements: List<HomeItemPlacement>,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
-        val perPage = gridSize.itemsPerPage
         val seenIds = mutableSetOf<String>()
-        return orderedPlacements.mapIndexed { index, item ->
-            val page = index / perPage
-            val inPageIndex = index % perPage
-            val row = inPageIndex / gridSize.columns
-            val column = inPageIndex % gridSize.columns
+        if (blockedCells.isEmpty()) {
+            val perPage = gridSize.itemsPerPage
+            return orderedPlacements.mapIndexed { index, item ->
+                val page = index / perPage
+                val inPageIndex = index % perPage
+                val row = inPageIndex / gridSize.columns
+                val column = inPageIndex % gridSize.columns
+                val uniqueId = if (item.id.isNotBlank() && seenIds.add(item.id)) {
+                    item.id
+                } else {
+                    nextUniqueId(seenIds)
+                }
+                item.copy(
+                    page = page,
+                    column = column,
+                    row = row,
+                    id = uniqueId,
+                )
+            }
+        }
+
+        var cursor = Triple(0, 0, 0)
+        return orderedPlacements.map { item ->
+            while (cursor in blockedCells) {
+                cursor = nextReadingOrderCell(
+                    page = cursor.first,
+                    column = cursor.second,
+                    row = cursor.third,
+                    gridSize = gridSize,
+                )
+            }
+            val assigned = cursor
+            cursor = nextReadingOrderCell(
+                page = assigned.first,
+                column = assigned.second,
+                row = assigned.third,
+                gridSize = gridSize,
+            )
             val uniqueId = if (item.id.isNotBlank() && seenIds.add(item.id)) {
                 item.id
             } else {
                 nextUniqueId(seenIds)
             }
             item.copy(
-                page = page,
-                column = column,
-                row = row,
+                page = assigned.first,
+                column = assigned.second,
+                row = assigned.third,
                 id = uniqueId,
             )
         }
     }
 
     /**
+     * Returns the 0-based count of unblocked reading-order cells strictly before
+     * `(targetPage, targetColumn, targetRow)`. If the target cell itself is in [blockedCells],
+     * it first snaps to the nearest unblocked cell so dragged icons flow smoothly around widgets.
+     */
+    fun unblockedReadingOrderIndex(
+        targetPage: Int,
+        targetColumn: Int,
+        targetRow: Int,
+        gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
+    ): Int {
+        val rawPage = targetPage.coerceAtLeast(0)
+        val rawCol = targetColumn.coerceIn(0, gridSize.columns - 1)
+        val rawRow = targetRow.coerceIn(0, gridSize.rows - 1)
+        val rawTarget = Triple(rawPage, rawCol, rawRow)
+        val resolvedTarget = if (rawTarget !in blockedCells) {
+            rawTarget
+        } else {
+            findNearestFreeCell(
+                occupied = blockedCells,
+                preferredPage = rawPage,
+                preferredCol = rawCol,
+                preferredRow = rawRow,
+                gridSize = gridSize,
+            )
+        }
+        val linear = resolvedTarget.first * gridSize.itemsPerPage +
+            resolvedTarget.third * gridSize.columns +
+            resolvedTarget.second
+        if (blockedCells.isEmpty()) return linear
+        val blockedBefore = blockedCells.count { (p, c, r) ->
+            p >= 0 &&
+                c in 0 until gridSize.columns &&
+                r in 0 until gridSize.rows &&
+                (p * gridSize.itemsPerPage + r * gridSize.columns + c) < linear
+        }
+        return (linear - blockedBefore).coerceAtLeast(0)
+    }
+
+    /**
      * Alphabetically sorts all Home-Only apps (case-insensitive, locale-aware) and compacts
-     * them seamlessly from (page = 0, col = 0, row = 0), removing all empty gaps across pages.
+     * them seamlessly from (page = 0, col = 0, row = 0), skipping every cell in [blockedCells]
+     * so icons cleanly flow around widgets while eliminating empty gaps across pages.
      */
     fun sortHomeOnlyAlphabetically(
         currentPlacements: List<HomeItemPlacement>,
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,
         dockComponentKeys: Set<String> = emptySet(),
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         if (allApps.isEmpty()) return emptyList()
         val resolved = resolveHomeOnlyItems(
@@ -411,6 +494,7 @@ object LauncherLayoutEngine {
             allApps = allApps,
             gridSize = gridSize,
             dockComponentKeys = dockComponentKeys,
+            blockedCells = blockedCells,
         )
         val collator = java.text.Collator.getInstance().apply {
             strength = java.text.Collator.PRIMARY
@@ -426,19 +510,21 @@ object LauncherLayoutEngine {
         return compactHomeOnlyPlacements(
             orderedPlacements = sortedPlacements,
             gridSize = gridSize,
+            blockedCells = blockedCells,
         )
     }
 
     /**
      * Compacts all Home-Only apps sequentially from (page = 0, col = 0, row = 0) while preserving
-     * their current reading order (page, row, column) — never sorting alphabetically — so every
-     * empty space between icons is eliminated.
+     * their current reading order (page, row, column) — never sorting alphabetically — skipping
+     * every coordinate in [blockedCells] so icons flow cleanly around widgets with zero gaps.
      */
     fun compactPreservingOrder(
         currentPlacements: List<HomeItemPlacement>,
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,
         dockComponentKeys: Set<String> = emptySet(),
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         if (allApps.isEmpty()) return emptyList()
         return resolveHomeOnlyItems(
@@ -447,18 +533,19 @@ object LauncherLayoutEngine {
             gridSize = gridSize,
             dockComponentKeys = dockComponentKeys,
             autoArrange = true,
+            blockedCells = blockedCells,
         ).map { it.placement }
     }
 
     /**
      * Resolves Home-Only apps:
      * - When [autoArrange] is false (default): preserves each saved app's exact free (page, col, row)
-     *   coordinates with zero-loss migration. Out-of-bounds items after a grid reduction relocate to
-     *   the nearest free cell, and newly installed/unpinned apps fill the first free slot from the
-     *   last occupied page.
+     *   coordinates with zero-loss migration while keeping every cell in [blockedCells] clear.
+     *   Out-of-bounds or widget-blocked items relocate to the nearest free cell, and newly
+     *   installed/unpinned apps fill the first free slot from the last occupied page.
      * - When [autoArrange] is true: preserves the apps' current reading order (page, row, column)
      *   without alphabetical sorting, appending any newly installed/unpinned apps at the end, and
-     *   compacts them seamlessly across pages leaving zero empty gaps.
+     *   compacts them seamlessly across pages around [blockedCells] leaving zero empty gaps.
      */
     fun resolveHomeOnlyItems(
         savedPlacements: List<HomeItemPlacement>?,
@@ -466,6 +553,7 @@ object LauncherLayoutEngine {
         gridSize: HomeGridSize,
         dockComponentKeys: Set<String> = emptySet(),
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
         if (allApps.isEmpty()) return emptyList()
         val nonDockApps = if (dockComponentKeys.isEmpty()) {
@@ -476,7 +564,13 @@ object LauncherLayoutEngine {
         val nonDockByKey = nonDockApps.associateBy { it.componentKey }
 
         if (savedPlacements == null) {
-            return buildDefaultHomeOnlyPlacements(nonDockApps, gridSize).mapIndexed { index, placement ->
+            val defaults = buildDefaultHomeOnlyPlacements(nonDockApps, gridSize)
+            val placements = if (blockedCells.isEmpty()) {
+                defaults
+            } else {
+                compactHomeOnlyPlacements(defaults, gridSize, blockedCells)
+            }
+            return placements.mapIndexed { index, placement ->
                 ResolvedHomeItem(app = nonDockApps[index], placement = placement)
             }
         }
@@ -521,6 +615,7 @@ object LauncherLayoutEngine {
             val compacted = compactHomeOnlyPlacements(
                 orderedPlacements = orderedPairs.map { it.second },
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
             return orderedPairs.mapIndexed { index, (app, _) ->
                 ResolvedHomeItem(app = app, placement = compacted[index])
@@ -528,7 +623,7 @@ object LauncherLayoutEngine {
         }
 
         val resolved = mutableListOf<ResolvedHomeItem>()
-        val occupied = mutableSetOf<Triple<Int, Int, Int>>()
+        val occupied = blockedCells.toMutableSet()
         val presentKeys = mutableSetOf<String>()
         val seenIds = mutableSetOf<String>()
 
@@ -742,6 +837,7 @@ object LauncherLayoutEngine {
         targetRow: Int,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
@@ -751,18 +847,24 @@ object LauncherLayoutEngine {
             val ordered = currentPlacements
                 .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
                 .toMutableList()
-            val targetLinearIndex = safePage * gridSize.itemsPerPage + safeRow * gridSize.columns + safeCol
+            val targetLinearIndex = unblockedReadingOrderIndex(
+                targetPage = safePage,
+                targetColumn = safeCol,
+                targetRow = safeRow,
+                gridSize = gridSize,
+                blockedCells = blockedCells,
+            )
 
             if (source == DragSource.HOME && sourceHomeItem != null) {
                 val existingIdx = ordered.indexOfFirst { it.id == sourceHomeItem.id }.takeIf { it >= 0 }
                     ?: ordered.indexOfFirst {
                         it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName
                     }
-                if (existingIdx < 0) return compactHomeOnlyPlacements(ordered, gridSize)
+                if (existingIdx < 0) return compactHomeOnlyPlacements(ordered, gridSize, blockedCells)
                 val moving = ordered.removeAt(existingIdx)
                 val insertAt = targetLinearIndex.coerceIn(0, ordered.size)
                 ordered.add(insertAt, moving)
-                return compactHomeOnlyPlacements(ordered, gridSize)
+                return compactHomeOnlyPlacements(ordered, gridSize, blockedCells)
             }
 
             // Source is DOCK or external insert
@@ -781,7 +883,7 @@ object LauncherLayoutEngine {
             )
             val insertAt = targetLinearIndex.coerceIn(0, deduped.size)
             deduped.add(insertAt, inserted)
-            return compactHomeOnlyPlacements(deduped, gridSize)
+            return compactHomeOnlyPlacements(deduped, gridSize, blockedCells)
         }
 
         if (source == DragSource.HOME && sourceHomeItem != null) {
@@ -793,7 +895,8 @@ object LauncherLayoutEngine {
 
             if (draggedItem.page == safePage &&
                 draggedItem.column == safeCol &&
-                draggedItem.row == safeRow
+                draggedItem.row == safeRow &&
+                Triple(safePage, safeCol, safeRow) !in blockedCells
             ) {
                 return currentPlacements
             }
@@ -804,6 +907,7 @@ object LauncherLayoutEngine {
                 targetColumn = safeCol,
                 targetRow = safeRow,
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
         }
 
@@ -828,12 +932,14 @@ object LauncherLayoutEngine {
             targetColumn = safeCol,
             targetRow = safeRow,
             gridSize = gridSize,
+            blockedCells = blockedCells,
         )
     }
 
     /**
      * Replaces a Home-only item in-place (used when swapping a Home app with a docked app).
-     * When [autoArrange] is true, compacts all remaining items gap-free while preserving order.
+     * When [autoArrange] is true, compacts all remaining items gap-free around [blockedCells]
+     * while preserving order.
      */
     fun replaceInHomeOnly(
         currentPlacements: List<HomeItemPlacement>,
@@ -841,6 +947,7 @@ object LauncherLayoutEngine {
         replacementApp: AppInfo,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         val mutable = currentPlacements.toMutableList()
         val idx = mutable.indexOfFirst { it.id == sourceHomeItem.id }.takeIf { it >= 0 }
@@ -848,15 +955,30 @@ object LauncherLayoutEngine {
                 it.componentKey == sourceHomeItem.componentKey || it.packageName == sourceHomeItem.packageName
             }
         val existingIds = mutable.map { it.id }.toMutableSet()
-        val safePage = sourceHomeItem.page.coerceAtLeast(0)
-        val safeCol = sourceHomeItem.column.coerceIn(0, gridSize.columns - 1)
-        val safeRow = sourceHomeItem.row.coerceIn(0, gridSize.rows - 1)
+        val rawPage = sourceHomeItem.page.coerceAtLeast(0)
+        val rawCol = sourceHomeItem.column.coerceIn(0, gridSize.columns - 1)
+        val rawRow = sourceHomeItem.row.coerceIn(0, gridSize.rows - 1)
+        val rawCoord = Triple(rawPage, rawCol, rawRow)
+        val finalCoord = if (rawCoord !in blockedCells) {
+            rawCoord
+        } else {
+            val occupied = blockedCells + mutable.mapIndexedNotNull { i, item ->
+                if (i == idx) null else Triple(item.page, item.column, item.row)
+            }
+            findNearestFreeCell(
+                occupied = occupied,
+                preferredPage = rawPage,
+                preferredCol = rawCol,
+                preferredRow = rawRow,
+                gridSize = gridSize,
+            )
+        }
         val replacement = HomeItemPlacement(
             packageName = replacementApp.packageName,
             componentKey = replacementApp.componentKey,
-            page = safePage,
-            column = safeCol,
-            row = safeRow,
+            page = finalCoord.first,
+            column = finalCoord.second,
+            row = finalCoord.third,
             id = nextUniqueId(existingIds),
         )
         if (idx >= 0) {
@@ -870,6 +992,7 @@ object LauncherLayoutEngine {
                     compareBy({ it.page }, { it.row }, { it.column })
                 ),
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
         } else {
             mutable
@@ -885,6 +1008,7 @@ object LauncherLayoutEngine {
         targetColumn: Int,
         targetRow: Int,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
@@ -902,7 +1026,8 @@ object LauncherLayoutEngine {
 
             if (draggedItem.page == safePage &&
                 draggedItem.column == safeCol &&
-                draggedItem.row == safeRow
+                draggedItem.row == safeRow &&
+                Triple(safePage, safeCol, safeRow) !in blockedCells
             ) {
                 return currentPlacements
             }
@@ -914,6 +1039,7 @@ object LauncherLayoutEngine {
                 targetColumn = safeCol,
                 targetRow = safeRow,
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
         }
 
@@ -934,6 +1060,7 @@ object LauncherLayoutEngine {
             targetColumn = safeCol,
             targetRow = safeRow,
             gridSize = gridSize,
+            blockedCells = blockedCells,
         )
     }
 
@@ -942,9 +1069,10 @@ object LauncherLayoutEngine {
         app: AppInfo,
         preferredPage: Int,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
         val safePage = preferredPage.coerceAtLeast(0)
-        val occupied = currentPlacements.map { Triple(it.page, it.column, it.row) }.toSet()
+        val occupied = currentPlacements.map { Triple(it.page, it.column, it.row) }.toSet() + blockedCells
         val existingIds = currentPlacements.map { it.id }.toMutableSet()
         val targetCell = findFirstFreeCellFromPage(occupied, safePage, gridSize)
         val newItem = HomeItemPlacement(
@@ -1209,6 +1337,7 @@ object LauncherLayoutEngine {
         sourcePlacement: HomeItemPlacement,
         newWidget: WidgetPlacement,
         gridSize: HomeGridSize,
+        autoArrange: Boolean = false,
     ): BecomeWidgetResult {
         val remainingApps = currentPlacements.filterNot { it.id == sourcePlacement.id }
         val existingWidgets = currentWidgets
@@ -1240,12 +1369,23 @@ object LauncherLayoutEngine {
             row = finalAnchor.third,
         )
         val updatedWidgets = existingWidgets + placedWidget
-        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+        val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
             remainingApps = remainingApps,
             updatedWidgets = updatedWidgets,
             targetWidget = placedWidget,
             gridSize = gridSize,
         )
+        val updatedPlacements = if (autoArrange) {
+            compactHomeOnlyPlacements(
+                orderedPlacements = cascadedPlacements.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = gridSize,
+                blockedCells = widgetOccupiedCells(updatedWidgets, gridSize),
+            )
+        } else {
+            cascadedPlacements
+        }
 
         return BecomeWidgetResult(
             updatedPlacements = updatedPlacements,
@@ -1258,6 +1398,7 @@ object LauncherLayoutEngine {
      * Resizes an existing widget to `(newCol, newRow, newSpanX, newSpanY)` on its current page.
      * Enforces [resizeBounds] (if provided) and grid bounds, rejects overlapping any other widget
      * (returning `null`), and cascades overlapping app icons rightward (`col + 1`) cleanly.
+     * When [autoArrange] is true, re-runs widget-aware compaction so icons flow around all widgets.
      */
     fun resizeWidgetWithHorizontalCascade(
         currentPlacements: List<HomeItemPlacement>,
@@ -1269,6 +1410,7 @@ object LauncherLayoutEngine {
         newSpanY: Int,
         gridSize: HomeGridSize,
         resizeBounds: WidgetResizeBounds? = null,
+        autoArrange: Boolean = false,
     ): BecomeWidgetResult? {
         val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
         val otherWidgets = currentWidgets
@@ -1309,12 +1451,23 @@ object LauncherLayoutEngine {
         val updatedWidgets = currentWidgets.map { widget ->
             if (widget.id == targetWidgetId) resizedWidget else clampWidgetToGrid(widget, gridSize)
         }
-        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+        val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
             remainingApps = currentPlacements,
             updatedWidgets = updatedWidgets,
             targetWidget = resizedWidget,
             gridSize = gridSize,
         )
+        val updatedPlacements = if (autoArrange) {
+            compactHomeOnlyPlacements(
+                orderedPlacements = cascadedPlacements.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = gridSize,
+                blockedCells = widgetOccupiedCells(updatedWidgets, gridSize),
+            )
+        } else {
+            cascadedPlacements
+        }
 
         return BecomeWidgetResult(
             updatedPlacements = updatedPlacements,
@@ -1327,7 +1480,8 @@ object LauncherLayoutEngine {
      * Moves an existing widget to `(targetPage, targetCol, targetRow)` while keeping its
      * `(spanX × spanY)` footprint, clamping the drop anchor so `col + spanX <= gridCols` and
      * `row + spanY <= gridRows`. Returns `null` if the footprint overlaps another widget;
-     * otherwise cascades overlapping app icons rightward (`col + 1`) cleanly.
+     * otherwise cascades overlapping app icons rightward (`col + 1`) cleanly. When [autoArrange]
+     * is true, re-runs widget-aware compaction so icons flow around all widgets.
      */
     fun moveWidgetWithHorizontalCascade(
         currentPlacements: List<HomeItemPlacement>,
@@ -1337,6 +1491,7 @@ object LauncherLayoutEngine {
         targetCol: Int,
         targetRow: Int,
         gridSize: HomeGridSize,
+        autoArrange: Boolean = false,
     ): BecomeWidgetResult? {
         val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
         val otherWidgets = currentWidgets
@@ -1372,12 +1527,23 @@ object LauncherLayoutEngine {
         val updatedWidgets = currentWidgets.map { widget ->
             if (widget.id == targetWidgetId) movedWidget else clampWidgetToGrid(widget, gridSize)
         }
-        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+        val cascadedPlacements = cascadeAppsOutOfWidgetFootprint(
             remainingApps = currentPlacements,
             updatedWidgets = updatedWidgets,
             targetWidget = movedWidget,
             gridSize = gridSize,
         )
+        val updatedPlacements = if (autoArrange) {
+            compactHomeOnlyPlacements(
+                orderedPlacements = cascadedPlacements.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = gridSize,
+                blockedCells = widgetOccupiedCells(updatedWidgets, gridSize),
+            )
+        } else {
+            cascadedPlacements
+        }
 
         return BecomeWidgetResult(
             updatedPlacements = updatedPlacements,
@@ -1474,6 +1640,7 @@ object LauncherLayoutEngine {
 
     /**
      * Reverts [targetWidget] back into a 1x1 app icon at its anchor cell `(page, col, row)`.
+     * When [autoArrange] is true, re-runs widget-aware compaction around remaining widgets.
      */
     fun revertWidgetToApp(
         currentPlacements: List<HomeItemPlacement>,
@@ -1481,12 +1648,25 @@ object LauncherLayoutEngine {
         targetWidget: WidgetPlacement,
         restoredApp: AppInfo?,
         gridSize: HomeGridSize,
+        autoArrange: Boolean = false,
     ): Pair<List<HomeItemPlacement>, List<WidgetPlacement>> {
         val remainingWidgets = currentWidgets.filterNot {
             it.id == targetWidget.id || it.appWidgetId == targetWidget.appWidgetId
         }
+        val blocked = widgetOccupiedCells(remainingWidgets, gridSize)
         if (restoredApp == null) {
-            return currentPlacements to remainingWidgets
+            val finalized = if (autoArrange) {
+                compactHomeOnlyPlacements(
+                    orderedPlacements = currentPlacements.sortedWith(
+                        compareBy({ it.page }, { it.row }, { it.column })
+                    ),
+                    gridSize = gridSize,
+                    blockedCells = blocked,
+                )
+            } else {
+                currentPlacements
+            }
+            return finalized to remainingWidgets
         }
         val existingIds = currentPlacements.map { it.id }.toMutableSet()
         val restoredPlacement = HomeItemPlacement(
@@ -1497,8 +1677,7 @@ object LauncherLayoutEngine {
             row = targetWidget.row.coerceIn(0, gridSize.rows - 1),
             id = nextUniqueId(existingIds),
         )
-        val blocked = widgetOccupiedCells(remainingWidgets, gridSize)
-        val updatedPlacements = placeWithHorizontalRightCascade(
+        val cascadedPlacements = placeWithHorizontalRightCascade(
             currentPlacements = currentPlacements,
             draggedPlacement = restoredPlacement,
             targetPage = restoredPlacement.page,
@@ -1507,6 +1686,17 @@ object LauncherLayoutEngine {
             gridSize = gridSize,
             blockedCells = blocked,
         )
+        val updatedPlacements = if (autoArrange) {
+            compactHomeOnlyPlacements(
+                orderedPlacements = cascadedPlacements.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = gridSize,
+                blockedCells = blocked,
+            )
+        } else {
+            cascadedPlacements
+        }
         return updatedPlacements to remainingWidgets
     }
 

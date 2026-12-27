@@ -993,19 +993,6 @@ class LauncherViewModel(
         } else {
             prefs.homeOnlyItems
         }
-        val resolvedHomeItems = LauncherLayoutEngine.resolveHomeItems(
-            placements = effectiveRawHomeItems,
-            allApps = allApps,
-            gridSize = prefs.gridSize,
-        )
-        val resolvedHomeOnlyItems = LauncherLayoutEngine.resolveHomeOnlyItems(
-            savedPlacements = effectiveRawHomeOnlyItems,
-            allApps = allApps,
-            gridSize = prefs.gridSize,
-            dockComponentKeys = dockComponentKeys,
-            autoArrange = prefs.autoArrangeHomeOnly,
-        )
-
         val experimentalWidgetsEnabled = widgetPrefs.experimentalWidgetsEnabled
         val resolvedHomeWidgets = if (experimentalWidgetsEnabled && widgetPrefs.homeWidgets.isNotEmpty()) {
             resolveWidgetCells(
@@ -1027,6 +1014,30 @@ class LauncherViewModel(
         } else {
             emptyList()
         }
+        val homeWidgetBlockedCells = if (experimentalWidgetsEnabled && resolvedHomeWidgets.isNotEmpty()) {
+            LauncherLayoutEngine.cellItemWidgetsOccupiedCells(resolvedHomeWidgets, prefs.gridSize)
+        } else {
+            emptySet()
+        }
+        val homeOnlyWidgetBlockedCells = if (experimentalWidgetsEnabled && resolvedHomeOnlyWidgets.isNotEmpty()) {
+            LauncherLayoutEngine.cellItemWidgetsOccupiedCells(resolvedHomeOnlyWidgets, prefs.gridSize)
+        } else {
+            emptySet()
+        }
+        val resolvedHomeItems = LauncherLayoutEngine.resolveHomeItems(
+            placements = effectiveRawHomeItems,
+            allApps = allApps,
+            gridSize = prefs.gridSize,
+            blockedCells = homeWidgetBlockedCells,
+        )
+        val resolvedHomeOnlyItems = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = effectiveRawHomeOnlyItems,
+            allApps = allApps,
+            gridSize = prefs.gridSize,
+            dockComponentKeys = dockComponentKeys,
+            autoArrange = prefs.autoArrangeHomeOnly,
+            blockedCells = homeOnlyWidgetBlockedCells,
+        )
 
         val activePlacements = if (prefs.mode == LauncherMode.HOME_ONLY) {
             resolvedHomeOnlyItems.map { it.placement }
@@ -1753,6 +1764,17 @@ class LauncherViewModel(
             widgets = activeWidgets,
             explicitEmptyPages = state.explicitEmptyPages,
         )
+        val remappedWidgets = LauncherLayoutEngine.remapWidgetsForPageReorder(
+            widgets = activeWidgets,
+            fromPage = fromPage,
+            toPage = toPage,
+            totalPageCount = totalPages,
+        )
+        val remappedBlockedCells = if (debugFlags.value.experimentalWidgetsEnabled && remappedWidgets.isNotEmpty()) {
+            LauncherLayoutEngine.widgetOccupiedCells(remappedWidgets, state.homeGridSize)
+        } else {
+            emptySet()
+        }
         val result = LauncherLayoutEngine.reorderHomePages(
             placements = activePlacements,
             fromPage = fromPage,
@@ -1763,12 +1785,7 @@ class LauncherViewModel(
             isHomeOnly = state.launcherMode == LauncherMode.HOME_ONLY,
             gridSize = state.homeGridSize,
             autoArrange = state.autoArrangeHomeOnly,
-        )
-        val remappedWidgets = LauncherLayoutEngine.remapWidgetsForPageReorder(
-            widgets = activeWidgets,
-            fromPage = fromPage,
-            toPage = toPage,
-            totalPageCount = totalPages,
+            blockedCells = remappedBlockedCells,
         )
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
         viewModelScope.launch {
@@ -1840,9 +1857,8 @@ class LauncherViewModel(
     /**
      * Commits a bound widget onto the active Home grid in place of [sourcePlacement], shifting
      * overflowing edges inward and cascading displaced app icons rightward (`col + 1`).
-     *
-     * Returns `true` if `autoArrangeHomeOnly` was automatically paused so the caller can show
-     * a subtle snackbar notification.
+     * When Home-Only auto-arrange is enabled, icons automatically re-compact around widgets
+     * without disabling auto-arrange.
      */
     fun commitBecomeWidget(
         sourceApp: AppInfo,
@@ -1855,6 +1871,7 @@ class LauncherViewModel(
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val activeWidgets = activeWidgetPlacements(state)
+        val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         knownUnboundWidgetIds.remove(appWidgetId)
         boundProviderCache.remove(appWidgetId)
         val newWidget = WidgetPlacement(
@@ -1874,15 +1891,16 @@ class LauncherViewModel(
             sourcePlacement = sourcePlacement,
             newWidget = newWidget,
             gridSize = state.homeGridSize,
+            autoArrange = shouldAutoArrange,
         )
-        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
-        val nextEmptyPages = explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        val nextEmptyPages = if (shouldAutoArrange) {
+            emptySet()
+        } else {
+            explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        }
         explicitEmptyPagesFlow.value = nextEmptyPages
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
         viewModelScope.launch {
-            if (pausedAutoArrange) {
-                preferencesRepository.setAutoArrangeHomeOnly(false)
-            }
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
             preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
@@ -1890,17 +1908,19 @@ class LauncherViewModel(
                 if (current?.second === outcome.updatedPlacements) null else current
             }
         }
-        return pausedAutoArrange
+        return false
     }
 
     /**
      * Reverts a placed widget back to its source 1x1 app icon at `(page, col, row)`.
+     * When Home-Only auto-arrange is enabled, re-runs widget-aware compaction around remaining widgets.
      * The caller is responsible for calling `RepixelWidgetHost.deleteAppWidgetId(widget.appWidgetId)`.
      */
     fun revertWidgetToIcon(widget: CellItem.Widget) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val activeWidgets = activeWidgetPlacements(state)
+        val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         val restoredApp = widget.sourceApp
             ?: LauncherLayoutEngine.findAppByKeyOrPackage(
                 allApps = state.allApps,
@@ -1913,6 +1933,7 @@ class LauncherViewModel(
             targetWidget = widget.toPlacement(),
             restoredApp = restoredApp,
             gridSize = state.homeGridSize,
+            autoArrange = shouldAutoArrange,
         )
         pendingHomePlacementsFlow.value = state.launcherMode to updatedPlacements
         viewModelScope.launch {
@@ -1961,7 +1982,8 @@ class LauncherViewModel(
 
     /**
      * Persists a widget resize `(newCol, newRow, newSpanX, newSpanY)` along with any
-     * horizontally cascaded app placements in `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
+     * horizontally cascaded (or widget-aware auto-compacted) app placements in
+     * `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
      */
     fun commitWidgetResize(
         widgetId: String,
@@ -1974,6 +1996,7 @@ class LauncherViewModel(
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val activeWidgets = activeWidgetPlacements(state)
+        val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         val outcome = LauncherLayoutEngine.resizeWidgetWithHorizontalCascade(
             currentPlacements = activePlacements,
             currentWidgets = activeWidgets,
@@ -1984,14 +2007,11 @@ class LauncherViewModel(
             newSpanY = newSpanY,
             gridSize = state.homeGridSize,
             resizeBounds = resizeBounds,
+            autoArrange = shouldAutoArrange,
         ) ?: return false
 
-        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
         viewModelScope.launch {
-            if (pausedAutoArrange) {
-                preferencesRepository.setAutoArrangeHomeOnly(false)
-            }
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
             pendingHomePlacementsFlow.update { current ->
@@ -2003,7 +2023,8 @@ class LauncherViewModel(
 
     /**
      * Persists a widget drag-and-drop move to `(targetPage, targetCol, targetRow)` along with
-     * any horizontally cascaded app placements in `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
+     * any horizontally cascaded (or widget-aware auto-compacted) app placements in
+     * `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
      */
     fun commitWidgetMove(
         widgetId: String,
@@ -2014,6 +2035,7 @@ class LauncherViewModel(
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val activeWidgets = activeWidgetPlacements(state)
+        val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
             currentPlacements = activePlacements,
             currentWidgets = activeWidgets,
@@ -2022,16 +2044,17 @@ class LauncherViewModel(
             targetCol = targetCol,
             targetRow = targetRow,
             gridSize = state.homeGridSize,
+            autoArrange = shouldAutoArrange,
         ) ?: return false
 
-        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
-        val nextEmptyPages = explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        val nextEmptyPages = if (shouldAutoArrange) {
+            emptySet()
+        } else {
+            explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        }
         explicitEmptyPagesFlow.value = nextEmptyPages
         pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
         viewModelScope.launch {
-            if (pausedAutoArrange) {
-                preferencesRepository.setAutoArrangeHomeOnly(false)
-            }
             saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
             saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
             preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
@@ -2044,18 +2067,41 @@ class LauncherViewModel(
 
     /**
      * Removes a placed widget from the Home grid without restoring an app icon.
+     * When Home-Only auto-arrange is enabled, re-compacts icons around remaining widgets.
      * The caller is responsible for calling `RepixelWidgetHost.deleteAppWidgetId(widget.appWidgetId)`.
      */
     fun removeWidget(widget: CellItem.Widget) {
         val state = uiState.value
         val activeWidgets = activeWidgetPlacements(state)
+        val shouldAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
         knownUnboundWidgetIds.remove(widget.appWidgetId)
         boundProviderCache.remove(widget.appWidgetId)
         val remaining = activeWidgets.filterNot {
             it.id == widget.id || it.appWidgetId == widget.appWidgetId
         }
+        val compactedPlacements = if (shouldAutoArrange) {
+            val remainingBlocked = LauncherLayoutEngine.widgetOccupiedCells(remaining, state.homeGridSize)
+            LauncherLayoutEngine.compactHomeOnlyPlacements(
+                orderedPlacements = activeHomePlacements(state).sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = state.homeGridSize,
+                blockedCells = remainingBlocked,
+            )
+        } else {
+            null
+        }
+        if (compactedPlacements != null) {
+            pendingHomePlacementsFlow.value = state.launcherMode to compactedPlacements
+        }
         viewModelScope.launch {
             saveActiveWidgetPlacements(state.launcherMode, remaining)
+            if (compactedPlacements != null) {
+                saveActiveHomePlacements(state.launcherMode, compactedPlacements)
+                pendingHomePlacementsFlow.update { current ->
+                    if (current?.second === compactedPlacements) null else current
+                }
+            }
         }
     }
 
@@ -2069,14 +2115,26 @@ class LauncherViewModel(
         }
 
         val dockComponentKeys = state.dockApps.mapTo(mutableSetOf()) { it.componentKey }
+        val homeOnlyWidgets = if (debugFlags.value.experimentalWidgetsEnabled) {
+            state.homeOnlyWidgets.map { it.toPlacement() }
+        } else {
+            emptyList()
+        }
+        val homeOnlyBlockedCells = if (homeOnlyWidgets.isNotEmpty()) {
+            LauncherLayoutEngine.widgetOccupiedCells(homeOnlyWidgets, state.homeGridSize)
+        } else {
+            emptySet()
+        }
         val compactedPlacements = LauncherLayoutEngine.compactPreservingOrder(
             currentPlacements = state.homeOnlyItems.map { it.placement },
             allApps = state.allApps,
             gridSize = state.homeGridSize,
             dockComponentKeys = dockComponentKeys,
+            blockedCells = homeOnlyBlockedCells,
         )
-        val newPageCount = LauncherLayoutEngine.resolveTotalPageCount(
+        val newPageCount = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
             placements = compactedPlacements,
+            widgets = homeOnlyWidgets,
             explicitEmptyPages = emptySet(),
         )
         val clampedDefault = state.defaultHomePage.coerceIn(0, (newPageCount - 1).coerceAtLeast(0))
@@ -2346,12 +2404,14 @@ class LauncherViewModel(
     ) {
         val state = uiState.value
         val mode = state.launcherMode
+        val blockedCells = activeWidgetBlockedCells(state)
         val finalizedPlacements = if (mode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
             LauncherLayoutEngine.compactHomeOnlyPlacements(
                 orderedPlacements = committedPlacements.sortedWith(
                     compareBy({ it.page }, { it.row }, { it.column })
                 ),
                 gridSize = state.homeGridSize,
+                blockedCells = blockedCells,
             )
         } else {
             committedPlacements
@@ -2395,6 +2455,7 @@ class LauncherViewModel(
     ) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
+        val blockedCells = activeWidgetBlockedCells(state)
         val updatedPlacements = if (state.launcherMode == LauncherMode.HOME_ONLY) {
             LauncherLayoutEngine.reorderHomeOnly(
                 currentPlacements = activePlacements,
@@ -2406,6 +2467,7 @@ class LauncherViewModel(
                 targetRow = targetRow,
                 gridSize = state.homeGridSize,
                 autoArrange = state.autoArrangeHomeOnly,
+                blockedCells = blockedCells,
             )
         } else {
             LauncherLayoutEngine.moveOrPlaceOnHome(
@@ -2417,6 +2479,7 @@ class LauncherViewModel(
                 targetColumn = targetColumn,
                 targetRow = targetRow,
                 gridSize = state.homeGridSize,
+                blockedCells = blockedCells,
             )
         }
 
@@ -2450,6 +2513,7 @@ class LauncherViewModel(
     ) {
         val state = uiState.value
         val currentSlots = currentDockSlotKeys()
+        val blockedCells = activeWidgetBlockedCells(state)
         val outcome = LauncherLayoutEngine.placeOnDockSlot(
             currentSlotKeys = currentSlots,
             allApps = state.allApps,
@@ -2477,6 +2541,7 @@ class LauncherViewModel(
                                 replacementApp = swappedApp,
                                 gridSize = state.homeGridSize,
                                 autoArrange = state.autoArrangeHomeOnly,
+                                blockedCells = blockedCells,
                             )
                         } else {
                             val removed = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem)
@@ -2486,6 +2551,7 @@ class LauncherViewModel(
                                         compareBy({ it.page }, { it.row }, { it.column })
                                     ),
                                     gridSize = state.homeGridSize,
+                                    blockedCells = blockedCells,
                                 )
                             } else {
                                 removed
@@ -2499,6 +2565,7 @@ class LauncherViewModel(
                                     compareBy({ it.page }, { it.row }, { it.column })
                                 ),
                                 gridSize = state.homeGridSize,
+                                blockedCells = blockedCells,
                             )
                         } else {
                             removed
@@ -2521,6 +2588,7 @@ class LauncherViewModel(
                             targetColumn = sourceHomeItem.column,
                             targetRow = sourceHomeItem.row,
                             gridSize = state.homeGridSize,
+                            blockedCells = blockedCells,
                         )
                     } else {
                         withoutSource
@@ -2536,6 +2604,7 @@ class LauncherViewModel(
     fun removeFromHome(homeItem: HomeItemPlacement) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
+        val blockedCells = activeWidgetBlockedCells(state)
         val removed = LauncherLayoutEngine.removeFromHome(activePlacements, homeItem)
         val updated = if (state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
             LauncherLayoutEngine.compactHomeOnlyPlacements(
@@ -2543,6 +2612,7 @@ class LauncherViewModel(
                     compareBy({ it.page }, { it.row }, { it.column })
                 ),
                 gridSize = state.homeGridSize,
+                blockedCells = blockedCells,
             )
         } else {
             removed
@@ -2559,11 +2629,13 @@ class LauncherViewModel(
         val state = uiState.value
         if (state.launcherMode == LauncherMode.HOME_ONLY) return
         val activePlacements = activeHomePlacements(state)
+        val blockedCells = activeWidgetBlockedCells(state)
         val updated = LauncherLayoutEngine.addAppToHome(
             currentPlacements = activePlacements,
             app = app,
             preferredPage = preferredPage,
             gridSize = state.homeGridSize,
+            blockedCells = blockedCells,
         )
         val nextEmptyPages = explicitEmptyPagesFlow.value
             .filter { pageIdx -> updated.none { it.page == pageIdx } }
@@ -2603,6 +2675,13 @@ class LauncherViewModel(
             LauncherMode.APP_DRAWER -> state.homeWidgets.map { it.toPlacement() }
             LauncherMode.HOME_ONLY -> state.homeOnlyWidgets.map { it.toPlacement() }
         }
+    }
+
+    private fun activeWidgetBlockedCells(state: LauncherUiState): Set<Triple<Int, Int, Int>> {
+        if (!debugFlags.value.experimentalWidgetsEnabled) return emptySet()
+        val widgets = activeWidgetPlacements(state)
+        if (widgets.isEmpty()) return emptySet()
+        return LauncherLayoutEngine.widgetOccupiedCells(widgets, state.homeGridSize)
     }
 
     private suspend fun saveActiveHomePlacements(

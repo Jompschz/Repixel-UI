@@ -237,7 +237,8 @@ object HomeGridDragPhysics {
     /**
      * Auto-arrange live hover placement used in Home-Only mode when Auto-arrange ("A") is ON.
      * Preserves the user's current reading order (never alphabetical), inserts the dragged item
-     * at the hovered reading-order slot, and compacts all icons seamlessly with zero empty gaps.
+     * at the hovered unblocked reading-order slot, and compacts all icons seamlessly around
+     * [blockedCells] with zero empty gaps and zero widget overlap.
      */
     fun applyAutoArrangeHover(
         workingItems: List<ResolvedHomeItem>,
@@ -247,11 +248,18 @@ object HomeGridDragPhysics {
         targetColumn: Int,
         targetRow: Int,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
         val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
-        val targetLinearIndex = safePage * gridSize.itemsPerPage + safeRow * gridSize.columns + safeCol
+        val targetLinearIndex = LauncherLayoutEngine.unblockedReadingOrderIndex(
+            targetPage = safePage,
+            targetColumn = safeCol,
+            targetRow = safeRow,
+            gridSize = gridSize,
+            blockedCells = blockedCells,
+        )
 
         val ordered = workingItems.sortedWith(
             compareBy({ it.placement.page }, { it.placement.row }, { it.placement.column })
@@ -280,6 +288,7 @@ object HomeGridDragPhysics {
         val compactedPlacements = LauncherLayoutEngine.compactHomeOnlyPlacements(
             orderedPlacements = remaining.map { it.placement },
             gridSize = gridSize,
+            blockedCells = blockedCells,
         )
         return remaining.mapIndexed { idx, item ->
             item.copy(placement = compactedPlacements[idx])
@@ -288,8 +297,9 @@ object HomeGridDragPhysics {
 
     /**
      * Single Source of Truth update applied immediately whenever the dragged icon hovers over
-     * a Home grid cell. Uses gap-free [applyAutoArrangeHover] when [isHomeOnly] && [autoArrange],
-     * or free-grid rightward cascade [applyHorizontalRightShiftHover] otherwise.
+     * a Home grid cell. Uses widget-aware gap-free [applyAutoArrangeHover] when
+     * [isHomeOnly] && [autoArrange], or free-grid rightward cascade [applyHorizontalRightShiftHover]
+     * otherwise. Every coordinate in [blockedCells] is treated as an immovable widget obstacle.
      */
     fun applyDragHoverToWorkingItems(
         workingItems: List<ResolvedHomeItem>,
@@ -303,7 +313,7 @@ object HomeGridDragPhysics {
         autoArrange: Boolean = false,
         blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
-        if (isHomeOnly && autoArrange && blockedCells.isEmpty()) {
+        if (isHomeOnly && autoArrange) {
             return applyAutoArrangeHover(
                 workingItems = workingItems,
                 activeDraggingItemId = activeDraggingItemId,
@@ -312,6 +322,7 @@ object HomeGridDragPhysics {
                 targetColumn = targetColumn,
                 targetRow = targetRow,
                 gridSize = gridSize,
+                blockedCells = blockedCells,
             )
         }
         return applyHorizontalRightShiftHover(
@@ -337,6 +348,7 @@ object HomeGridDragPhysics {
         dragState: DragState,
         activeDropTarget: DropTarget,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): Map<String, Pair<Int, Int>> {
         if (!dragState.isDragging) return emptyMap()
         val hoverCell = activeDropTarget as? DropTarget.HomeCell ?: return emptyMap()
@@ -357,6 +369,7 @@ object HomeGridDragPhysics {
             gridSize = gridSize,
             isHomeOnly = false,
             autoArrange = false,
+            blockedCells = blockedCells,
         )
         val nextById = next.associateBy { it.id }
         val deltas = HashMap<String, Pair<Int, Int>>()
@@ -383,6 +396,7 @@ object HomeGridDragPhysics {
         activeDropTarget: DropTarget,
         gridSize: HomeGridSize,
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): Map<String, Pair<Int, Int>> {
         if (!dragState.isDragging) return emptyMap()
         val hoverCell = activeDropTarget as? DropTarget.HomeCell ?: return emptyMap()
@@ -402,6 +416,7 @@ object HomeGridDragPhysics {
             gridSize = gridSize,
             isHomeOnly = true,
             autoArrange = autoArrange,
+            blockedCells = blockedCells,
         )
         val nextById = next.associateBy { it.id }
         val deltas = HashMap<String, Pair<Int, Int>>()

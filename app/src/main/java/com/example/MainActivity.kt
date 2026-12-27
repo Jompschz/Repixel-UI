@@ -1019,7 +1019,14 @@ fun RepixelLauncherRoot(
             List(4) { idx -> uiState.dockApps.getOrNull(idx) }
         }
     }
-    val effectiveHomeOnlyItems = remember(uiState.homeOnlyItems, uiState.allApps, uiState.homeGridSize, effectiveDockSlots) {
+    val effectiveHomeOnlyItems = remember(
+        uiState.homeOnlyItems,
+        uiState.homeOnlyWidgets,
+        uiState.allApps,
+        uiState.homeGridSize,
+        effectiveDockSlots,
+        debugFlags.experimentalWidgetsEnabled,
+    ) {
         val dockKeys = effectiveDockSlots.mapNotNull { it?.componentKey }.toSet()
         if (uiState.homeOnlyItems.isNotEmpty() || uiState.allApps.isEmpty()) {
             if (dockKeys.isEmpty()) {
@@ -1028,11 +1035,17 @@ fun RepixelLauncherRoot(
                 uiState.homeOnlyItems.filterNot { it.app.componentKey in dockKeys }
             }
         } else {
+            val blocked = if (debugFlags.experimentalWidgetsEnabled && uiState.homeOnlyWidgets.isNotEmpty()) {
+                LauncherLayoutEngine.cellItemWidgetsOccupiedCells(uiState.homeOnlyWidgets, uiState.homeGridSize)
+            } else {
+                emptySet()
+            }
             LauncherLayoutEngine.resolveHomeOnlyItems(
                 savedPlacements = null,
                 allApps = uiState.allApps,
                 gridSize = uiState.homeGridSize,
                 dockComponentKeys = dockKeys,
+                blockedCells = blocked,
             )
         }
     }
@@ -1826,6 +1839,7 @@ fun RepixelLauncherRoot(
                 targetCol = col,
                 targetRow = row,
                 gridSize = uiState.homeGridSize,
+                autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
             )
             if (outcome != null) {
                 isValid = true
@@ -3035,6 +3049,17 @@ fun RepixelLauncherRoot(
                     onSetDefaultHomePage(localDefaultHomePage)
                 },
                 onReorderPages = { fromPage, toPage ->
+                    val remappedWidgets = LauncherLayoutEngine.remapWidgetsForPageReorder(
+                        widgets = activeModeWidgets.map { it.toPlacement() },
+                        fromPage = fromPage,
+                        toPage = toPage,
+                        totalPageCount = overviewPageCount,
+                    )
+                    val remappedBlockedCells = if (debugFlags.experimentalWidgetsEnabled && remappedWidgets.isNotEmpty()) {
+                        LauncherLayoutEngine.widgetOccupiedCells(remappedWidgets, uiState.homeGridSize)
+                    } else {
+                        emptySet()
+                    }
                     val preview = LauncherLayoutEngine.reorderHomePages(
                         placements = activeOverviewItems.map { it.placement },
                         fromPage = fromPage,
@@ -3045,6 +3070,7 @@ fun RepixelLauncherRoot(
                         isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY,
                         gridSize = uiState.homeGridSize,
                         autoArrange = uiState.autoArrangeHomeOnly,
+                        blockedCells = remappedBlockedCells,
                     )
                     localDefaultHomePage = preview.updatedDefaultHomePage
                     localExplicitEmptyPages = preview.updatedExplicitEmptyPages
@@ -3232,6 +3258,7 @@ fun RepixelLauncherRoot(
                         newSpanY = newSpanY,
                         gridSize = uiState.homeGridSize,
                         resizeBounds = resizeBounds,
+                        autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
                     )
                     if (outcome != null) {
                         previewWidgetOverride = activeResizeWidget.copy(
