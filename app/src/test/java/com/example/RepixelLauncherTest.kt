@@ -834,7 +834,7 @@ class RepixelLauncherTest {
         assertEquals(1, step1[0].row)
         assertTrue(step1[0].id.isNotBlank())
 
-        // Place appB from drawer onto occupied (0, 1, 1) -> lands at nearest free cell
+        // Place appB from drawer onto occupied (0, 1, 1) -> claims (0, 1, 1) and cascades appA right to (0, 2, 1)
         val step2 = LauncherLayoutEngine.moveOrPlaceOnHome(
             currentPlacements = step1,
             app = appB,
@@ -846,26 +846,26 @@ class RepixelLauncherTest {
             gridSize = HomeGridSize.GRID_4X6,
         )
         assertEquals(2, step2.size)
+        val appAPosAfterInsert = step2.first { it.packageName == appA.packageName }
         val appBPos = step2.first { it.packageName == appB.packageName }
-        assertFalse(appBPos.column == 1 && appBPos.row == 1)
+        assertEquals(Triple(0, 1, 1), Triple(appBPos.page, appBPos.column, appBPos.row))
+        assertEquals(Triple(0, 2, 1), Triple(appAPosAfterInsert.page, appAPosAfterInsert.column, appAPosAfterInsert.row))
 
-        // Move appA from HOME onto appB's cell -> swaps their positions
+        // Move appA from HOME onto appB's cell (0, 1, 1) -> appA claims (0, 1, 1) and cascades appB right to (0, 2, 1)
         val step3 = LauncherLayoutEngine.moveOrPlaceOnHome(
             currentPlacements = step2,
             app = appA,
             source = DragSource.HOME,
-            sourceHomeItem = step1[0],
+            sourceHomeItem = appAPosAfterInsert,
             targetPage = appBPos.page,
             targetColumn = appBPos.column,
             targetRow = appBPos.row,
             gridSize = HomeGridSize.GRID_4X6,
         )
-        val swappedA = step3.first { it.packageName == appA.packageName }
-        val swappedB = step3.first { it.packageName == appB.packageName }
-        assertEquals(appBPos.column, swappedA.column)
-        assertEquals(appBPos.row, swappedA.row)
-        assertEquals(1, swappedB.column)
-        assertEquals(1, swappedB.row)
+        val shiftedA = step3.first { it.packageName == appA.packageName }
+        val shiftedB = step3.first { it.packageName == appB.packageName }
+        assertEquals(Triple(0, 1, 1), Triple(shiftedA.page, shiftedA.column, shiftedA.row))
+        assertEquals(Triple(0, 2, 1), Triple(shiftedB.page, shiftedB.column, shiftedB.row))
 
         // Dock reorder and swap from Home
         val dock0 = listOf(appA.componentKey, null, appC.componentKey, null)
@@ -2125,7 +2125,7 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Must have exactly 2 distinct items, zero duplicates, swapped coordinates, and preserved immutable IDs
+        // Must have exactly 2 distinct items, zero duplicates, rightward cascade coordinates, and preserved immutable IDs
         assertEquals(2, placements.size)
         assertEquals(2, placements.map { it.id }.distinct().size)
         assertEquals(2, placements.map { Triple(it.page, it.column, it.row) }.distinct().size)
@@ -2134,15 +2134,15 @@ class RepixelLauncherTest {
         val movedB = placements.first { it.id == initialB.id }
         assertEquals(1, movedA.column)
         assertEquals(0, movedA.row)
-        assertEquals(0, movedB.column)
+        assertEquals(2, movedB.column)
         assertEquals(0, movedB.row)
 
-        // Verify UI tags rendered each app at its new swapped cell without duplicating
+        // Verify UI tags rendered each app at its new cascaded cell without duplicating
         composeRule.onNodeWithTag("grid_icon_${appA.packageName}", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("grid_icon_${appB.packageName}", useUnmergedTree = true).assertIsDisplayed()
         val iconABounds = composeRule.onNodeWithTag("grid_icon_${appA.packageName}", useUnmergedTree = true).getBoundsInRoot()
         val iconBBounds = composeRule.onNodeWithTag("grid_icon_${appB.packageName}", useUnmergedTree = true).getBoundsInRoot()
-        assertTrue("Expected appA icon to move right of appB icon after swap", iconABounds.left > iconBBounds.right)
+        assertTrue("Expected appB icon to shift right of appA icon after cascade", iconBBounds.left > iconABounds.right)
     }
 
     @Test
@@ -2385,11 +2385,11 @@ class RepixelLauncherTest {
         assertEquals(2, resolved.size)
         assertEquals(setOf(copy1.id, copy2.id), resolved.map { it.id }.toSet())
 
-        // Removing copy1 empties page 0 so empty-page cleanup shifts copy2 to page 0 preserving (col, row)
+        // Removing copy1 deletes only copy1 while preserving copy2's exact free-grid page & coordinates
         val afterRemove = LauncherLayoutEngine.removeFromHome(withDuplicate, copy1)
         assertEquals(1, afterRemove.size)
         assertEquals(copy2.id, afterRemove[0].id)
-        assertEquals(0, afterRemove[0].page)
+        assertEquals(1, afterRemove[0].page)
         assertEquals(2, afterRemove[0].column)
         assertEquals(3, afterRemove[0].row)
     }
@@ -2505,7 +2505,7 @@ class RepixelLauncherTest {
     @Test
     fun homeOnlyMode_autoCompactsGapsFromSparseLayoutUninstallAndDockPin() {
         val grid = HomeGridSize.GRID_4X6
-        // Saved placements intentionally contain wide holes and out-of-order coordinates
+        // Saved placements intentionally contain wide holes across pages (free-grid positioning)
         val sparseSaved = listOf(
             HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 3, row = 4, id = "id-0"),
             HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 0, column = 0, row = 1, id = "id-1"),
@@ -2515,39 +2515,44 @@ class RepixelLauncherTest {
             HomeItemPlacement(sampleApps[5].packageName, sampleApps[5].componentKey, page = 2, column = 2, row = 3, id = "id-5"),
         )
 
-        // Expected reading order sorted by (page, row, column): 1, 0, 2, 3, 4, 5
-        val compacted = LauncherLayoutEngine.resolveHomeOnlyItems(
+        // Unified free-grid positioning preserves exact saved coordinates without auto-compacting
+        val preserved = LauncherLayoutEngine.resolveHomeOnlyItems(
             savedPlacements = sparseSaved,
             allApps = sampleApps,
             gridSize = grid,
         )
-        assertEquals(
-            listOf(sampleApps[1], sampleApps[0], sampleApps[2], sampleApps[3], sampleApps[4], sampleApps[5])
-                .map { it.componentKey },
-            compacted.map { it.app.componentKey },
-        )
-        compacted.forEachIndexed { index, item ->
-            assertEquals(0, item.placement.page)
-            assertEquals(index / grid.columns, item.placement.row)
-            assertEquals(index % grid.columns, item.placement.column)
+        assertEquals(sparseSaved.size, preserved.size)
+        sparseSaved.forEach { expected ->
+            val actual = preserved.first { it.id == expected.id }.placement
+            assertEquals(Triple(expected.page, expected.column, expected.row), Triple(actual.page, actual.column, actual.row))
         }
 
-        // Simulate uninstalling sampleApps[0] (index 1) and pinning sampleApps[3] (index 3) to the dock
+        // Uninstalling sampleApps[0] and pinning sampleApps[3] removes only those items; remaining coordinates stay put
         val installedAfterUninstall = sampleApps.filterNot { it.componentKey == sampleApps[0].componentKey }
         val afterUninstallAndPin = LauncherLayoutEngine.resolveHomeOnlyItems(
-            savedPlacements = compacted.map { it.placement },
+            savedPlacements = preserved.map { it.placement },
             allApps = installedAfterUninstall,
             gridSize = grid,
             dockComponentKeys = setOf(sampleApps[3].componentKey),
         )
         assertEquals(
-            listOf(sampleApps[1], sampleApps[2], sampleApps[4], sampleApps[5]).map { it.componentKey },
-            afterUninstallAndPin.map { it.app.componentKey },
+            setOf("id-1", "id-2", "id-4", "id-5"),
+            afterUninstallAndPin.map { it.id }.toSet(),
         )
-        afterUninstallAndPin.forEachIndexed { index, item ->
-            assertEquals(0, item.placement.page)
-            assertEquals(0, item.placement.row)
-            assertEquals(index, item.placement.column)
+        assertEquals(Triple(0, 0, 1), afterUninstallAndPin.first { it.id == "id-1" }.placement.let { Triple(it.page, it.column, it.row) })
+        assertEquals(Triple(2, 2, 3), afterUninstallAndPin.first { it.id == "id-5" }.placement.let { Triple(it.page, it.column, it.row) })
+
+        // Explicit A-Z sort compacts gaps cleanly in alphabetical order
+        val sortedCompacted = LauncherLayoutEngine.sortHomeOnlyAlphabetically(
+            currentPlacements = afterUninstallAndPin.map { it.placement },
+            allApps = installedAfterUninstall,
+            gridSize = grid,
+            dockComponentKeys = setOf(sampleApps[3].componentKey),
+        )
+        sortedCompacted.forEachIndexed { index, item ->
+            assertEquals(0, item.page)
+            assertEquals(0, item.row)
+            assertEquals(index, item.column)
         }
     }
 
@@ -2559,7 +2564,8 @@ class RepixelLauncherTest {
         }
         val initial = LauncherLayoutEngine.buildDefaultHomeOnlyPlacements(apps, grid)
 
-        // Move App 0 (page 0, col 0, row 0) forward to page 0, col 2, row 0 -> App 1 and App 2 shift left
+        // Move App 0 (page 0, col 0, row 0) onto occupied (0, 2, 0) -> App 0 claims (0, 2, 0),
+        // App 2..App 25 cascade right +1 across rows and onto page 1, while App 1 stays at (0, 1, 0)
         val afterForward = LauncherLayoutEngine.reorderHomeOnly(
             currentPlacements = initial,
             app = apps[0],
@@ -2570,40 +2576,35 @@ class RepixelLauncherTest {
             targetRow = 0,
             gridSize = grid,
         )
-        assertEquals(
-            listOf("com.example.app1", "com.example.app2", "com.example.app0", "com.example.app3"),
-            afterForward.take(4).map { it.packageName },
-        )
-        afterForward.forEachIndexed { index, item ->
-            assertEquals(index / grid.itemsPerPage, item.page)
-            assertEquals((index % grid.itemsPerPage) / grid.columns, item.row)
-            assertEquals((index % grid.itemsPerPage) % grid.columns, item.column)
-        }
+        assertEquals(26, afterForward.size)
+        assertEquals(26, afterForward.map { Triple(it.page, it.column, it.row) }.toSet().size)
+        val app0Pos = afterForward.first { it.packageName == "com.example.app0" }
+        val app1Pos = afterForward.first { it.packageName == "com.example.app1" }
+        val app2Pos = afterForward.first { it.packageName == "com.example.app2" }
+        val app3Pos = afterForward.first { it.packageName == "com.example.app3" }
+        val app25Pos = afterForward.first { it.packageName == "com.example.app25" }
+        assertEquals(Triple(0, 2, 0), Triple(app0Pos.page, app0Pos.column, app0Pos.row))
+        assertEquals(Triple(0, 1, 0), Triple(app1Pos.page, app1Pos.column, app1Pos.row))
+        assertEquals(Triple(0, 3, 0), Triple(app2Pos.page, app2Pos.column, app2Pos.row))
+        assertEquals(Triple(0, 0, 1), Triple(app3Pos.page, app3Pos.column, app3Pos.row))
+        assertEquals(Triple(1, 2, 0), Triple(app25Pos.page, app25Pos.column, app25Pos.row))
 
-        // Move App 25 (page 1, col 1, row 0) backward onto page 0, col 0, row 0 -> shifts everything right across page break
-        val app25Placement = afterForward.first { it.packageName == "com.example.app25" }
+        // Move App 25 from page 1 into vacated empty cell (0, 0, 0) -> lands cleanly without disturbing neighbors
         val afterCrossPage = LauncherLayoutEngine.reorderHomeOnly(
             currentPlacements = afterForward,
             app = apps[25],
             source = DragSource.HOME,
-            sourceHomeItem = app25Placement,
+            sourceHomeItem = app25Pos,
             targetPage = 0,
             targetColumn = 0,
             targetRow = 0,
             gridSize = grid,
         )
-        assertEquals("com.example.app25", afterCrossPage[0].packageName)
-        assertEquals(0, afterCrossPage[0].page)
-        assertEquals(0, afterCrossPage[0].column)
-        assertEquals(0, afterCrossPage[0].row)
-        assertEquals(1, afterCrossPage[24].page)
-        assertEquals(0, afterCrossPage[24].column)
-        assertEquals(0, afterCrossPage[24].row)
-        assertEquals(1, afterCrossPage[25].page)
-        assertEquals(1, afterCrossPage[25].column)
-        assertEquals(0, afterCrossPage[25].row)
+        val movedApp25 = afterCrossPage.first { it.packageName == "com.example.app25" }
+        assertEquals(Triple(0, 0, 0), Triple(movedApp25.page, movedApp25.column, movedApp25.row))
+        assertEquals(26, afterCrossPage.map { Triple(it.page, it.column, it.row) }.toSet().size)
 
-        // Dragging a docked app into index 1 inserts cleanly without creating gaps or duplicates
+        // Dragging a docked app onto occupied (0, 1, 0) inserts cleanly and cascades neighbors right without duplicates
         val dockApp = AppInfo("Dock App", "com.example.dockapp", "MainActivity")
         val afterDockInsert = LauncherLayoutEngine.reorderHomeOnly(
             currentPlacements = afterCrossPage,
@@ -2616,12 +2617,10 @@ class RepixelLauncherTest {
             gridSize = grid,
         )
         assertEquals(27, afterDockInsert.size)
-        assertEquals("com.example.dockapp", afterDockInsert[1].packageName)
-        afterDockInsert.forEachIndexed { index, item ->
-            assertEquals(index / grid.itemsPerPage, item.page)
-            assertEquals((index % grid.itemsPerPage) / grid.columns, item.row)
-            assertEquals((index % grid.itemsPerPage) % grid.columns, item.column)
-        }
+        val insertedDock = afterDockInsert.first { it.packageName == "com.example.dockapp" }
+        assertEquals(Triple(0, 1, 0), Triple(insertedDock.page, insertedDock.column, insertedDock.row))
+        assertEquals(27, afterDockInsert.map { Triple(it.page, it.column, it.row) }.toSet().size)
+        assertTrue(afterDockInsert.all { it.column in 0 until grid.columns && it.row in 0 until grid.rows })
     }
 
     @Test
@@ -2643,11 +2642,9 @@ class RepixelLauncherTest {
             listOf(sampleApps[0], sampleApps[5], sampleApps[2]).map { it.componentKey },
             replaced.map { it.componentKey },
         )
-        replaced.forEachIndexed { index, item ->
-            assertEquals(0, item.page)
-            assertEquals(0, item.row)
-            assertEquals(index, item.column)
-        }
+        assertEquals(Triple(0, 0, 0), Triple(replaced[0].page, replaced[0].column, replaced[0].row))
+        assertEquals(Triple(0, 3, 2), Triple(replaced[1].page, replaced[1].column, replaced[1].row))
+        assertEquals(Triple(1, 1, 1), Triple(replaced[2].page, replaced[2].column, replaced[2].row))
     }
 
     @Test
@@ -2747,36 +2744,26 @@ class RepixelLauncherTest {
 
     @Test
     fun layoutEngine_removeEmptyPages_cleansIntermediateTrailingAndLeadingEmptyPages() {
-        val grid = HomeGridSize.GRID_4X6
         val sparsePages = listOf(
             HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 1, row = 2, id = "p0"),
             HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 1, column = 0, row = 0, id = "p1"),
             HomeItemPlacement(sampleApps[2].packageName, sampleApps[2].componentKey, page = 2, column = 3, row = 4, id = "p2"),
         )
 
-        // Removing the sole item on intermediate page 1 collapses page 2 -> page 1 while preserving (col, row)
+        // Removing the sole item on intermediate page 1 preserves explicit page layout until removeEmptyPages is called
         val afterDeleteMiddle = LauncherLayoutEngine.removeFromHome(sparsePages, sparsePages[1])
         assertEquals(2, afterDeleteMiddle.size)
         assertEquals(Triple(0, 1, 2), Triple(afterDeleteMiddle[0].page, afterDeleteMiddle[0].column, afterDeleteMiddle[0].row))
-        assertEquals(Triple(1, 3, 4), Triple(afterDeleteMiddle[1].page, afterDeleteMiddle[1].column, afterDeleteMiddle[1].row))
+        assertEquals(Triple(2, 3, 4), Triple(afterDeleteMiddle[1].page, afterDeleteMiddle[1].column, afterDeleteMiddle[1].row))
 
-        // Moving the sole item on page 1 onto page 0 eliminates trailing empty page 1
-        val afterMoveToPage0 = LauncherLayoutEngine.moveOrPlaceOnHome(
-            currentPlacements = afterDeleteMiddle,
-            app = sampleApps[2],
-            source = DragSource.HOME,
-            sourceHomeItem = afterDeleteMiddle[1],
-            targetPage = 0,
-            targetColumn = 2,
-            targetRow = 2,
-            gridSize = grid,
-        )
-        assertTrue(afterMoveToPage0.all { it.page == 0 })
+        // Invoking removeEmptyPages without preservedEmptyPages collapses page 2 -> page 1 while keeping (col, row)
+        val cleaned = LauncherLayoutEngine.removeEmptyPages(afterDeleteMiddle)
+        assertEquals(Triple(0, 1, 2), Triple(cleaned[0].page, cleaned[0].column, cleaned[0].row))
+        assertEquals(Triple(1, 3, 4), Triple(cleaned[1].page, cleaned[1].column, cleaned[1].row))
 
-        // Uninstalling the sole app on page 1 inside resolveHomeItems also removes the empty page
-        val installedWithoutApp1 = sampleApps.filterNot { it.componentKey == sampleApps[1].componentKey }
-        val resolvedAfterUninstall = LauncherLayoutEngine.resolveHomeItems(sparsePages, installedWithoutApp1, grid)
-        assertEquals(listOf(0, 1), resolvedAfterUninstall.map { it.placement.page })
+        // Invoking removeEmptyPages with preservedEmptyPages = setOf(1) keeps intermediate page 1 intact
+        val preserved = LauncherLayoutEngine.removeEmptyPages(afterDeleteMiddle, preservedEmptyPages = setOf(1))
+        assertEquals(listOf(0, 2), preserved.map { it.page })
     }
 
     @Test
@@ -3059,12 +3046,12 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Carousel opens directly, displays RepixelUI pill, and exposes NO page creation UI
+        // Carousel opens directly, displays RepixelUI pill and 4 Expressive bottom action tiles
         assertEquals(com.example.model.HomeNavigationState.PageOverviewCarousel, lastNavState)
         composeRule.onNodeWithTag("page_overview_carousel").assertIsDisplayed()
         composeRule.onNodeWithTag("overview_page_card_0").assertIsDisplayed()
         composeRule.onNodeWithTag("overview_add_page_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("overview_add_page_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("overview_bottom_actions_row").assertIsDisplayed()
         val pillNode = composeRule.onNodeWithTag("repixel_edit_pill").assertIsDisplayed()
         val pillBounds = pillNode.getBoundsInRoot()
         assertTrue(pillBounds.left.value < (rootBounds.left.value + rootBounds.right.value) / 2f)
@@ -3083,8 +3070,8 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("overview_delete_confirm_dialog").assertDoesNotExist()
         assertTrue(deletedPages.isEmpty())
 
-        // Confirming deletion via thumb-reachable bottom delete button removes page 0 and leaves 1 page
-        composeRule.onNodeWithTag("overview_delete_active_page_button").assertIsDisplayed().performClick()
+        // Confirming deletion via page card delete button removes page 0 and leaves 1 page
+        composeRule.onNodeWithTag("overview_delete_page_0").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("overview_delete_confirm_button").performClick()
         composeRule.waitForIdle()
@@ -3093,7 +3080,6 @@ class RepixelLauncherTest {
 
         // With only 1 page remaining, delete controls are hidden so the last screen cannot be deleted
         composeRule.onNodeWithTag("overview_delete_page_0").assertDoesNotExist()
-        composeRule.onNodeWithTag("overview_delete_active_page_button").assertDoesNotExist()
 
         // Tapping RepixelUI pill inside carousel opens main Settings
         pillNode.performClick()
@@ -3845,10 +3831,10 @@ class RepixelLauncherTest {
             activeDropTarget = DropTarget.HomeCell(page = 0, column = 1, row = 0),
             gridSize = HomeGridSize.GRID_4X6,
         )
-        assertEquals(-1 to 0, freeDeltas["item-b"])
+        assertEquals(1 to 0, freeDeltas["item-b"])
         assertNull(freeDeltas["item-a"])
 
-        // Home-Only auto-compacted mode preview also shifts itemB cleanly by (-1,0)
+        // Home-Only unified free-grid preview also shifts itemB cleanly right by (+1,0)
         val homeOnlyDeltas = HomeGridDragPhysics.computeHomeOnlyPreviewDeltas(
             pageIndex = 0,
             homeOnlyItems = listOf(itemA, itemB),
@@ -3861,7 +3847,7 @@ class RepixelLauncherTest {
             activeDropTarget = DropTarget.HomeCell(page = 0, column = 1, row = 0),
             gridSize = HomeGridSize.GRID_4X6,
         )
-        assertEquals(-1 to 0, homeOnlyDeltas["item-b"])
+        assertEquals(1 to 0, homeOnlyDeltas["item-b"])
     }
 
     @Test
@@ -3975,8 +3961,8 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
         composeRule.onNodeWithTag("floating_drag_ghost_label").assertIsDisplayed()
 
-        // Release on occupied cell (1,0) -> swaps cleanly & triggers landing/neighbor bounce ripple
-        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+        // Release on occupied cell (1,0) -> cascades right cleanly & triggers landing/neighbor bounce ripple
+        composeRule.onNodeWithTag("home_drawer_mode_screen").performTouchInput {
             up()
         }
         composeRule.mainClock.advanceTimeBy(450L)
@@ -3984,9 +3970,9 @@ class RepixelLauncherTest {
 
         assertEquals(Triple(0, 1, 0), droppedTarget)
         composeRule.onNodeWithTag("floating_drag_ghost").assertDoesNotExist()
-        composeRule.onNodeWithTag("home_cell_0_0_0").assertIsDisplayed()
         composeRule.onNodeWithTag("home_cell_0_1_0").assertIsDisplayed()
         composeRule.onNodeWithTag("home_cell_0_2_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cell_0_3_0").assertIsDisplayed()
     }
 
     @Test
@@ -4026,7 +4012,7 @@ class RepixelLauncherTest {
             ),
         )
 
-        // 1. Same-page hover in APP_DRAWER mode: dragged item-a claims (1, 0); item-b shifts to vacated (0, 0).
+        // 1. Same-page hover in APP_DRAWER mode: dragged item-a claims (1, 0); item-b cascades to (2, 0) and item-c to (3, 0).
         val afterFirstHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
             workingItems = listOf(itemA, itemB, itemC),
             activeDraggingItemId = "item-a",
@@ -4039,10 +4025,12 @@ class RepixelLauncherTest {
         )
         val aPos1 = afterFirstHover.first { it.id == "item-a" }.placement
         val bPos1 = afterFirstHover.first { it.id == "item-b" }.placement
+        val cPos1 = afterFirstHover.first { it.id == "item-c" }.placement
         assertEquals(Triple(0, 1, 0), Triple(aPos1.page, aPos1.column, aPos1.row))
-        assertEquals(Triple(0, 0, 0), Triple(bPos1.page, bPos1.column, bPos1.row))
+        assertEquals(Triple(0, 2, 0), Triple(bPos1.page, bPos1.column, bPos1.row))
+        assertEquals(Triple(0, 3, 0), Triple(cPos1.page, cPos1.column, cPos1.row))
 
-        // 2. Multi-step hover chain (1, 0) -> (2, 0): item-a claims (2, 0), item-c shifts to (1, 0), item-b stays (0, 0).
+        // 2. Multi-step hover chain (1, 0) -> (2, 0): item-a claims (2, 0), item-b shifts to (3, 0), item-c wraps to (0, 1).
         val afterSecondHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
             workingItems = afterFirstHover,
             activeDraggingItemId = "item-a",
@@ -4057,15 +4045,15 @@ class RepixelLauncherTest {
         val bPos2 = afterSecondHover.first { it.id == "item-b" }.placement
         val cPos2 = afterSecondHover.first { it.id == "item-c" }.placement
         assertEquals(Triple(0, 2, 0), Triple(aPos2.page, aPos2.column, aPos2.row))
-        assertEquals(Triple(0, 0, 0), Triple(bPos2.page, bPos2.column, bPos2.row))
-        assertEquals(Triple(0, 1, 0), Triple(cPos2.page, cPos2.column, cPos2.row))
+        assertEquals(Triple(0, 3, 0), Triple(bPos2.page, bPos2.column, bPos2.row))
+        assertEquals(Triple(0, 0, 1), Triple(cPos2.page, cPos2.column, cPos2.row))
         // Zero duplicate coordinates
         assertEquals(
             3,
             afterSecondHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
         )
 
-        // 3. Incoming Drawer/Dock icon hovering over occupied (1, 0): incoming icon claims (1, 0), item-b pushes to free cell (not inverted!)
+        // 3. Incoming Drawer/Dock icon hovering over occupied (1, 0): incoming icon claims (1, 0), item-b & item-c cascade right
         val afterDrawerHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
             workingItems = listOf(itemA, itemB, itemC),
             activeDraggingItemId = "pending-drawer-item",
@@ -4078,14 +4066,16 @@ class RepixelLauncherTest {
         )
         val incomingPos = afterDrawerHover.first { it.id == "pending-drawer-item" }.placement
         val pushedBPos = afterDrawerHover.first { it.id == "item-b" }.placement
+        val pushedCPos = afterDrawerHover.first { it.id == "item-c" }.placement
         assertEquals(Triple(0, 1, 0), Triple(incomingPos.page, incomingPos.column, incomingPos.row))
-        assertTrue(Triple(0, 1, 0) != Triple(pushedBPos.page, pushedBPos.column, pushedBPos.row))
+        assertEquals(Triple(0, 2, 0), Triple(pushedBPos.page, pushedBPos.column, pushedBPos.row))
+        assertEquals(Triple(0, 3, 0), Triple(pushedCPos.page, pushedCPos.column, pushedCPos.row))
         assertEquals(
             4,
             afterDrawerHover.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size,
         )
 
-        // 4. HOME_ONLY reorder: item-a claims (1, 0), item-b compacts to (0, 0).
+        // 4. HOME_ONLY unified free-grid hover: item-a claims (1, 0), item-b cascades to (2, 0), item-c to (3, 0).
         val afterHomeOnlyHover = HomeGridDragPhysics.applyDragHoverToWorkingItems(
             workingItems = listOf(itemA, itemB, itemC),
             activeDraggingItemId = "item-a",
@@ -4098,8 +4088,10 @@ class RepixelLauncherTest {
         )
         val aHomeOnly = afterHomeOnlyHover.first { it.id == "item-a" }.placement
         val bHomeOnly = afterHomeOnlyHover.first { it.id == "item-b" }.placement
+        val cHomeOnly = afterHomeOnlyHover.first { it.id == "item-c" }.placement
         assertEquals(Triple(0, 1, 0), Triple(aHomeOnly.page, aHomeOnly.column, aHomeOnly.row))
-        assertEquals(Triple(0, 0, 0), Triple(bHomeOnly.page, bHomeOnly.column, bHomeOnly.row))
+        assertEquals(Triple(0, 2, 0), Triple(bHomeOnly.page, bHomeOnly.column, bHomeOnly.row))
+        assertEquals(Triple(0, 3, 0), Triple(cHomeOnly.page, cHomeOnly.column, cHomeOnly.row))
     }
 
     @Test
@@ -4206,7 +4198,7 @@ class RepixelLauncherTest {
         // Pause autoAdvance to inspect the mid-landing handoff state immediately after release
         composeRule.mainClock.autoAdvance = false
         try {
-            composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+            composeRule.onNodeWithTag("home_drawer_mode_screen").performTouchInput {
                 up()
             }
             composeRule.mainClock.advanceTimeByFrame()
@@ -4225,15 +4217,15 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Handoff completed atomically: overlay dismissed, exact non-inverted workingItems committed once
+        // Handoff completed atomically: overlay dismissed, exact rightward-cascaded workingItems committed once
         composeRule.onNodeWithTag("landing_drag_overlay").assertDoesNotExist()
         assertEquals(1, commitCount)
         val item0Final = lastCommittedPlacements.first { it.id == "drag-item-0" }
         val item1Final = lastCommittedPlacements.first { it.id == "drag-item-1" }
         val item2Final = lastCommittedPlacements.first { it.id == "drag-item-2" }
         assertEquals(Triple(0, 1, 0), Triple(item0Final.page, item0Final.column, item0Final.row))
-        assertEquals(Triple(0, 0, 0), Triple(item1Final.page, item1Final.column, item1Final.row))
-        assertEquals(Triple(0, 2, 0), Triple(item2Final.page, item2Final.column, item2Final.row))
+        assertEquals(Triple(0, 2, 0), Triple(item1Final.page, item1Final.column, item1Final.row))
+        assertEquals(Triple(0, 3, 0), Triple(item2Final.page, item2Final.column, item2Final.row))
     }
 
     @Test
@@ -4370,16 +4362,16 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // While hovering (1,0): revert-item-1 temporarily moves aside to (0,0), nothing saved yet
+        // While hovering (1,0): revert-item-1 temporarily shifts right to (2,0), nothing saved yet
         composeRule.onNodeWithTag("floating_drag_ghost").assertIsDisplayed()
         composeRule.onNode(
-            hasText(sampleApps[1].label) and hasAnyAncestor(hasTestTag("home_cell_0_0_0")),
+            hasText(sampleApps[1].label) and hasAnyAncestor(hasTestTag("home_cell_0_2_0")),
             useUnmergedTree = true,
         ).assertIsDisplayed()
         assertEquals(0, commitCount)
 
         // 2. Continue dragging WITHOUT releasing onto empty cell (2,0)
-        composeRule.onNodeWithTag("home_cell_0_0_0").performTouchInput {
+        composeRule.onNodeWithTag("home_drawer_mode_screen").performTouchInput {
             moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
             moveBy(Offset(stepXPx * 0.5f, 0f), delayMillis = 32L)
         }
@@ -4394,7 +4386,7 @@ class RepixelLauncherTest {
         assertEquals(0, commitCount)
 
         // 3. Release on (2,0) -> final drop commits once with revert-item-0 at (2,0) and revert-item-1 at original (1,0)
-        composeRule.onNodeWithTag("home_cell_0_1_0").performTouchInput {
+        composeRule.onNodeWithTag("home_drawer_mode_screen").performTouchInput {
             up()
         }
         composeRule.mainClock.advanceTimeBy(900L)
@@ -4493,22 +4485,16 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Carousel is constrained strictly above Dock & Split Search Bar, which stay visible
-        val carouselBounds = composeRule.onNodeWithTag("page_overview_carousel")
-            .assertIsDisplayed()
-            .getBoundsInRoot()
-        val dockBounds = composeRule.onNodeWithTag("dock_container")
-            .assertIsDisplayed()
-            .getBoundsInRoot()
-        composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
-        assertTrue(
-            "Expected carousel bottom (${carouselBounds.bottom}) <= dock top (${dockBounds.top})",
-            carouselBounds.bottom.value <= dockBounds.top.value + 1f,
-        )
-
-        // Muted bottom chrome ignores taps while overview is active
-        composeRule.onNodeWithTag("web_search_circle_button").performClick()
-        composeRule.waitForIdle()
+        // Dock & Split Search Bar smoothly slide out and hide while carousel & 4 Expressive bottom action tiles appear
+        composeRule.onNodeWithTag("page_overview_carousel").assertIsDisplayed()
+        composeRule.onNodeWithTag("dock_container").assertDoesNotExist()
+        composeRule.onNodeWithTag("unified_search_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("repixel_edit_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_bottom_actions_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_action_wallpaper").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_action_home_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_action_widgets").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_action_grid").assertIsDisplayed()
         assertFalse(webSearchOpened)
         assertFalse(drawerOpened)
 
@@ -7232,5 +7218,412 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
         composeRule.onNodeWithTag("debug_bevel_strength_medium_option").assertIsSelected()
+    }
+
+    @Test
+    fun horizontalRightCascade_wrapsRowAndPageSafelyAcrossAllGridSizes() {
+        val gridSizes = listOf(HomeGridSize.GRID_4X6, HomeGridSize.GRID_4X7, HomeGridSize.GRID_5X6)
+        gridSizes.forEach { grid ->
+            // 1. Empty cell placement leaves all existing items untouched
+            val sparse = listOf(
+                HomeItemPlacement("com.example.a", "com.example.a/Main", page = 0, column = 0, row = 0, id = "a"),
+                HomeItemPlacement("com.example.b", "com.example.b/Main", page = 0, column = grid.columns - 1, row = 0, id = "b"),
+            )
+            val placedEmpty = LauncherLayoutEngine.placeWithHorizontalRightCascade(
+                currentPlacements = sparse,
+                draggedPlacement = HomeItemPlacement("com.example.c", "com.example.c/Main", page = 0, column = 1, row = 0, id = "c"),
+                targetPage = 0,
+                targetColumn = 1,
+                targetRow = 0,
+                gridSize = grid,
+            )
+            assertEquals(3, placedEmpty.size)
+            assertEquals(Triple(0, 0, 0), placedEmpty.first { it.id == "a" }.let { Triple(it.page, it.column, it.row) })
+            assertEquals(Triple(0, grid.columns - 1, 0), placedEmpty.first { it.id == "b" }.let { Triple(it.page, it.column, it.row) })
+            assertEquals(Triple(0, 1, 0), placedEmpty.first { it.id == "c" }.let { Triple(it.page, it.column, it.row) })
+
+            // 2. Right-edge cascade wraps safely to (col = 0, row + 1)
+            val edgeRow = listOf(
+                HomeItemPlacement("com.example.a", "com.example.a/Main", page = 0, column = grid.columns - 2, row = 0, id = "a"),
+                HomeItemPlacement("com.example.b", "com.example.b/Main", page = 0, column = grid.columns - 1, row = 0, id = "b"),
+            )
+            val afterRowWrap = LauncherLayoutEngine.placeWithHorizontalRightCascade(
+                currentPlacements = edgeRow,
+                draggedPlacement = HomeItemPlacement("com.example.c", "com.example.c/Main", page = 0, column = grid.columns - 2, row = 0, id = "c"),
+                targetPage = 0,
+                targetColumn = grid.columns - 2,
+                targetRow = 0,
+                gridSize = grid,
+            )
+            assertEquals(3, afterRowWrap.size)
+            assertEquals(Triple(0, grid.columns - 2, 0), afterRowWrap.first { it.id == "c" }.let { Triple(it.page, it.column, it.row) })
+            assertEquals(Triple(0, grid.columns - 1, 0), afterRowWrap.first { it.id == "a" }.let { Triple(it.page, it.column, it.row) })
+            assertEquals(Triple(0, 0, 1), afterRowWrap.first { it.id == "b" }.let { Triple(it.page, it.column, it.row) })
+
+            // 3. Full-page cascade overflows safely onto (page = 1, col = 0, row = 0) with zero lost items
+            val fullPage = (0 until grid.itemsPerPage).map { idx ->
+                HomeItemPlacement(
+                    packageName = "com.example.p$idx",
+                    componentKey = "com.example.p$idx/Main",
+                    page = 0,
+                    column = idx % grid.columns,
+                    row = idx / grid.columns,
+                    id = "p-$idx",
+                )
+            }
+            val afterFullPageOverflow = LauncherLayoutEngine.placeWithHorizontalRightCascade(
+                currentPlacements = fullPage,
+                draggedPlacement = HomeItemPlacement("com.example.new", "com.example.new/Main", page = 0, column = 0, row = 0, id = "new-item"),
+                targetPage = 0,
+                targetColumn = 0,
+                targetRow = 0,
+                gridSize = grid,
+            )
+            assertEquals(grid.itemsPerPage + 1, afterFullPageOverflow.size)
+            assertEquals(
+                grid.itemsPerPage + 1,
+                afterFullPageOverflow.map { Triple(it.page, it.column, it.row) }.toSet().size,
+            )
+            assertTrue(afterFullPageOverflow.all { it.column in 0 until grid.columns && it.row in 0 until grid.rows })
+            val lastItem = afterFullPageOverflow.first { it.id == "p-${grid.itemsPerPage - 1}" }
+            assertEquals(Triple(1, 0, 0), Triple(lastItem.page, lastItem.column, lastItem.row))
+        }
+    }
+
+    @Test
+    fun homeOnlyFreeGrid_zeroLossMigrationGridDownscaleAndAlphabeticalSort() {
+        val apps = listOf(
+            AppInfo("Zebra", "com.example.zebra", "Main"),
+            AppInfo("alpha", "com.example.alpha", "Main"),
+            AppInfo("Mango", "com.example.mango", "Main"),
+            AppInfo("Beta", "com.example.beta", "Main"),
+        )
+        // Saved placements from 5x6 grid including column = 4 (out of bounds in 4x6)
+        val saved5x6 = listOf(
+            HomeItemPlacement("com.example.zebra", "com.example.zebra/Main", page = 0, column = 4, row = 2, id = "z"),
+            HomeItemPlacement("com.example.alpha", "com.example.alpha/Main", page = 1, column = 3, row = 4, id = "a"),
+            HomeItemPlacement("com.example.mango", "com.example.mango/Main", page = 0, column = 1, row = 5, id = "m"),
+            HomeItemPlacement("com.example.beta", "com.example.beta/Main", page = 2, column = 0, row = 0, id = "b"),
+        )
+
+        // Downscaling 5x6 -> 4x6 preserves in-bounds items exactly and safely relocates col = 4 with zero loss
+        val migrated4x6 = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = saved5x6,
+            allApps = apps,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(4, migrated4x6.size)
+        assertEquals(4, migrated4x6.map { Triple(it.placement.page, it.placement.column, it.placement.row) }.toSet().size)
+        assertTrue(migrated4x6.all { it.placement.column in 0..3 && it.placement.row in 0..5 })
+        assertEquals(Triple(1, 3, 4), migrated4x6.first { it.id == "a" }.placement.let { Triple(it.page, it.column, it.row) })
+        assertEquals(Triple(0, 1, 5), migrated4x6.first { it.id == "m" }.placement.let { Triple(it.page, it.column, it.row) })
+        assertEquals(Triple(2, 0, 0), migrated4x6.first { it.id == "b" }.placement.let { Triple(it.page, it.column, it.row) })
+
+        // Alphabetical A-Z sort compacts across pages in case-insensitive alphabetical order
+        val sorted = LauncherLayoutEngine.sortHomeOnlyAlphabetically(
+            currentPlacements = migrated4x6.map { it.placement },
+            allApps = apps,
+            gridSize = HomeGridSize.GRID_4X6,
+        )
+        assertEquals(
+            listOf("com.example.alpha", "com.example.beta", "com.example.mango", "com.example.zebra"),
+            sorted.map { it.packageName },
+        )
+        sorted.forEachIndexed { idx, item ->
+            assertEquals(Triple(0, idx, 0), Triple(item.page, item.column, item.row))
+        }
+    }
+
+    @Test
+    fun deleteHomePage_updatesDefaultHomePageIndexWhenDeletingEarlierPage() {
+        val placements = listOf(
+            HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 0, row = 0, id = "p0"),
+            HomeItemPlacement(sampleApps[1].packageName, sampleApps[1].componentKey, page = 2, column = 1, row = 1, id = "p2"),
+        )
+        // Page 1 is an explicit empty page; defaultHomePage is page 2
+        val afterDeletePage0 = LauncherLayoutEngine.deleteHomePage(
+            placements = placements,
+            targetPage = 0,
+            defaultHomePage = 2,
+            explicitEmptyPages = setOf(1),
+        )
+        assertEquals(1, afterDeletePage0.updatedDefaultHomePage)
+        assertEquals(setOf(0), afterDeletePage0.updatedExplicitEmptyPages)
+        assertEquals(1, afterDeletePage0.updatedPlacements.size)
+        assertEquals(1, afterDeletePage0.updatedPlacements[0].page)
+
+        // Deleting an explicit empty page at index 0 also decrements defaultHomePage from 1 -> 0
+        val afterDeleteEmptyPage0 = LauncherLayoutEngine.deleteEmptyHomePage(
+            placements = afterDeletePage0.updatedPlacements,
+            targetPage = 0,
+            defaultHomePage = afterDeletePage0.updatedDefaultHomePage,
+            explicitEmptyPages = afterDeletePage0.updatedExplicitEmptyPages,
+        )
+        assertEquals(0, afterDeleteEmptyPage0.updatedDefaultHomePage)
+        assertTrue(afterDeleteEmptyPage0.updatedExplicitEmptyPages.isEmpty())
+        assertEquals(0, afterDeleteEmptyPage0.updatedPlacements[0].page)
+    }
+
+    @Test
+    fun pageOverviewCarousel_homeOnlyAutoArrangeToggleGhostAddPageAndBottomExpressiveActions() {
+        val toggleHistory = mutableListOf<Boolean>()
+        var addPageCount = 0
+        var wallpaperOpened = false
+        var settingsOpened = false
+        var navState by mutableStateOf(com.example.model.HomeNavigationState.PageOverviewCarousel)
+        var explicitEmptyPages by mutableStateOf(emptySet<Int>())
+        var autoArrangeEnabled by mutableStateOf(false)
+        val homeOnlyItems = listOf(
+            ResolvedHomeItem(
+                app = sampleApps[2],
+                placement = HomeItemPlacement(sampleApps[2].packageName, sampleApps[2].componentKey, page = 0, column = 0, row = 0, id = "h0"),
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeOnlyItems = homeOnlyItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.HOME_ONLY,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        homeNavigationState = navState,
+                        explicitEmptyPages = explicitEmptyPages,
+                        autoArrangeHomeOnly = autoArrangeEnabled,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { settingsOpened = true },
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onHomeNavigationStateChanged = { navState = it },
+                    onAddHomePage = {
+                        val nextPage = ((explicitEmptyPages + 0).maxOrNull() ?: 0) + 1
+                        addPageCount += 1
+                        explicitEmptyPages = explicitEmptyPages + nextPage
+                        nextPage
+                    },
+                    onToggleAutoArrangeHomeOnly = { enabled ->
+                        toggleHistory += enabled
+                        autoArrangeEnabled = enabled
+                        if (enabled) {
+                            explicitEmptyPages = emptySet()
+                        }
+                    },
+                    onOpenWallpaperPicker = {
+                        wallpaperOpened = true
+                        true
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. HOME_ONLY displays the "A" Auto-arrange state toggle left of Done, initially OFF
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle")
+            .assertIsDisplayed()
+            .assertIsOff()
+            .assertTextEquals("A")
+
+        // 2. While OFF (free positioning), swipe to trailing ghost "+" card and tap to add an empty page
+        composeRule.onNodeWithTag("overview_carousel_pager").performTouchInput {
+            down(Offset(right * 0.85f, centerY))
+            moveTo(Offset(left + 20f, centerY), delayMillis = 120L)
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("overview_add_page_card").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, addPageCount)
+
+        // 3. Toggle Auto-arrange ON -> immediate state toggle, status pill shown, trailing "+" card hidden
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(true), toggleHistory)
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle").assertIsOn()
+        composeRule.onNodeWithTag("overview_auto_arrange_notice_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_add_page_card").assertDoesNotExist()
+
+        // 4. Toggle Auto-arrange OFF -> returns to free positioning
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(true, false), toggleHistory)
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle").assertIsOff()
+        composeRule.onNodeWithTag("overview_auto_arrange_notice_banner").assertIsDisplayed()
+
+        // 5. Bottom Expressive actions: Widgets & Grid show "Coming soon", Wallpaper & Home settings invoke callbacks
+        composeRule.onNodeWithTag("overview_action_widgets").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("overview_coming_soon_banner").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("overview_action_grid").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("overview_coming_soon_banner").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("overview_action_wallpaper").assertIsDisplayed().performClick()
+        assertTrue(wallpaperOpened)
+        composeRule.onNodeWithTag("overview_action_home_settings").assertIsDisplayed().performClick()
+        assertTrue(settingsOpened)
+    }
+
+    @Test
+    fun pageOverviewCarousel_appDrawerMode_hidesAutoArrangeToggle() {
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = listOf(
+                            ResolvedHomeItem(
+                                app = sampleApps[0],
+                                placement = HomeItemPlacement(sampleApps[0].packageName, sampleApps[0].componentKey, page = 0, column = 0, row = 0, id = "d0"),
+                            ),
+                        ),
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        homeNavigationState = com.example.model.HomeNavigationState.PageOverviewCarousel,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("overview_done_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_bottom_actions_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("overview_auto_arrange_toggle").assertDoesNotExist()
+    }
+
+    @Test
+    fun homeOnlyAutoArrangeToggle_compactsPreservingOrderWhenOn_andAllowsFreePlacementWhenOff() {
+        val zebra = AppInfo(packageName = "com.test.zebra", activityName = ".Main", label = "Zebra")
+        val mango = AppInfo(packageName = "com.test.mango", activityName = ".Main", label = "Mango")
+        val alpha = AppInfo(packageName = "com.test.alpha", activityName = ".Main", label = "Alpha")
+        val apps = listOf(zebra, mango, alpha)
+        val grid = HomeGridSize.GRID_4X6
+
+        // Deliberately non-alphabetical reading order scattered with empty gaps across pages 0 & 1
+        val scattered = listOf(
+            HomeItemPlacement(zebra.packageName, zebra.componentKey, page = 0, column = 2, row = 0, id = "z"),
+            HomeItemPlacement(mango.packageName, mango.componentKey, page = 0, column = 3, row = 3, id = "m"),
+            HomeItemPlacement(alpha.packageName, alpha.componentKey, page = 1, column = 1, row = 2, id = "a"),
+        )
+
+        // OFF -> free positioning preserves exact coordinates and empty cells
+        val freeResolved = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = scattered,
+            allApps = apps,
+            gridSize = grid,
+            dockComponentKeys = emptySet(),
+            autoArrange = false,
+        )
+        assertEquals(3, freeResolved.size)
+        val freeById = freeResolved.associateBy { it.placement.id }
+        assertEquals(Triple(0, 2, 0), freeById["z"]!!.placement.let { Triple(it.page, it.column, it.row) })
+        assertEquals(Triple(0, 3, 3), freeById["m"]!!.placement.let { Triple(it.page, it.column, it.row) })
+        assertEquals(Triple(1, 1, 2), freeById["a"]!!.placement.let { Triple(it.page, it.column, it.row) })
+
+        // OFF -> hover drag onto distant empty cell (0, 3, 4) keeps icon at that exact free cell
+        val freeHovered = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = freeResolved,
+            activeDraggingItemId = "z",
+            draggedApp = zebra,
+            targetPage = 0,
+            targetColumn = 3,
+            targetRow = 4,
+            gridSize = grid,
+            isHomeOnly = true,
+            autoArrange = false,
+        )
+        val movedFreeZ = freeHovered.first { it.placement.id == "z" }.placement
+        assertEquals(Triple(0, 3, 4), Triple(movedFreeZ.page, movedFreeZ.column, movedFreeZ.row))
+
+        // ON -> compacts with ZERO empty spaces while preserving non-alphabetical order (Zebra, Mango, Alpha)
+        val autoResolved = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = scattered,
+            allApps = apps,
+            gridSize = grid,
+            dockComponentKeys = emptySet(),
+            autoArrange = true,
+        )
+        assertEquals(listOf("Zebra", "Mango", "Alpha"), autoResolved.map { it.app.label })
+        assertEquals(
+            listOf(Triple(0, 0, 0), Triple(0, 1, 0), Triple(0, 2, 0)),
+            autoResolved.map { Triple(it.placement.page, it.placement.column, it.placement.row) },
+        )
+
+        // ON -> dragging Zebra far down to an empty cell (0, 3, 4) snaps it directly after Alpha with zero gaps
+        val autoHoveredPastEnd = HomeGridDragPhysics.applyDragHoverToWorkingItems(
+            workingItems = autoResolved,
+            activeDraggingItemId = autoResolved[0].id,
+            draggedApp = autoResolved[0].app,
+            targetPage = 0,
+            targetColumn = 3,
+            targetRow = 4,
+            gridSize = grid,
+            isHomeOnly = true,
+            autoArrange = true,
+        )
+        assertEquals(listOf("Mango", "Alpha", "Zebra"), autoHoveredPastEnd.map { it.app.label })
+        assertEquals(
+            listOf(Triple(0, 0, 0), Triple(0, 1, 0), Triple(0, 2, 0)),
+            autoHoveredPastEnd.map { Triple(it.placement.page, it.placement.column, it.placement.row) },
+        )
+
+        // ON -> reorderHomeOnly moving Alpha onto slot (0, 0, 0) keeps all 3 icons contiguous with no gaps
+        val alphaPlacement = autoResolved.first { it.placement.id == "a" }.placement
+        val reorderedAuto = LauncherLayoutEngine.reorderHomeOnly(
+            currentPlacements = autoResolved.map { it.placement },
+            app = alpha,
+            source = DragSource.HOME,
+            sourceHomeItem = alphaPlacement,
+            targetPage = 0,
+            targetColumn = 0,
+            targetRow = 0,
+            gridSize = grid,
+            autoArrange = true,
+        )
+        assertEquals(listOf("a", "z", "m"), reorderedAuto.map { it.id })
+        assertEquals(
+            listOf(Triple(0, 0, 0), Triple(0, 1, 0), Triple(0, 2, 0)),
+            reorderedAuto.map { Triple(it.page, it.column, it.row) },
+        )
     }
 }

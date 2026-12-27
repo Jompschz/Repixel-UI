@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -623,34 +631,68 @@ fun HomeOnlyScreen(
                         }
                     }
 
-                    DockBar(
-                        dockSlots = dockSlots,
-                        loadIcon = loadIcon,
-                        getCachedIcon = getCachedIcon,
-                        onAppClick = onAppClick,
-                        onAppLongClick = onAppLongClick,
-                        iconSize = adaptedIconSize,
-                        horizontalIconSpacing = dockIconSpacing,
-                        dockPadding = dockPadding,
-                        showDockBackground = showDockBackground,
-                        isDragging = dragState.isDragging,
-                        isInteractionEnabled = !isOverviewActive,
-                        overviewProgress = clampedOverview,
-                        draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
-                        highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
-                        rootCoordinates = rootCoordinates,
-                        onRegisterDockBounds = { bounds ->
-                            localDockBounds = bounds
-                            onRegisterDockBounds(bounds)
-                        },
-                        onRegisterSlotBounds = onRegisterDockSlotBounds,
-                        onStartSlotDrag = onStartDockSlotDrag,
+                    val stableDockMinHeight = (adaptedIconSize + 16.dp).coerceAtLeast(68.dp)
+                    Box(
                         modifier = Modifier
                             .padding(horizontal = screenOuterHorizontalPadding)
                             .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
                             .fillMaxWidth()
-                            .overviewMutedChrome(overviewProgress = clampedOverview),
-                    )
+                            .defaultMinSize(minHeight = stableDockMinHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !isOverviewActive,
+                            enter = slideInVertically(
+                                initialOffsetY = { it },
+                                animationSpec = spring(
+                                    dampingRatio = 0.84f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ) + fadeIn(
+                                animationSpec = spring(
+                                    dampingRatio = 0.90f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ),
+                            exit = slideOutVertically(
+                                targetOffsetY = { it },
+                                animationSpec = spring(
+                                    dampingRatio = 0.84f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ) + fadeOut(
+                                animationSpec = spring(
+                                    dampingRatio = 0.90f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            ),
+                        ) {
+                            DockBar(
+                                dockSlots = dockSlots,
+                                loadIcon = loadIcon,
+                                getCachedIcon = getCachedIcon,
+                                onAppClick = onAppClick,
+                                onAppLongClick = onAppLongClick,
+                                iconSize = adaptedIconSize,
+                                horizontalIconSpacing = dockIconSpacing,
+                                dockPadding = dockPadding,
+                                showDockBackground = showDockBackground,
+                                isDragging = dragState.isDragging,
+                                isInteractionEnabled = !isOverviewActive,
+                                overviewProgress = clampedOverview,
+                                draggedSlotIndex = if (dragState.source == DragSource.DOCK) dragState.sourceDockIndex else null,
+                                highlightedSlotIndex = (activeDropTarget as? DropTarget.DockSlot)?.index,
+                                rootCoordinates = rootCoordinates,
+                                onRegisterDockBounds = { bounds ->
+                                    localDockBounds = bounds
+                                    onRegisterDockBounds(bounds)
+                                },
+                                onRegisterSlotBounds = onRegisterDockSlotBounds,
+                                onStartSlotDrag = onStartDockSlotDrag,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
 
                     // 20.dp vertical gap above the shared fixed UnifiedSearchBar (60.dp) pinned at bottom of root
                     Spacer(modifier = Modifier.height(SEARCH_BAR_DOCK_VERTICAL_GAP))

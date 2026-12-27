@@ -65,6 +65,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val CONTEXT_MENU_SHORTCUTS_EXPANDED = booleanPreferencesKey("context_menu_shortcuts_expanded")
         val CONTEXT_MENU_HIGH_LUMINOSITY = booleanPreferencesKey("context_menu_high_luminosity")
         val DYNAMIC_ICONS_ENABLED = booleanPreferencesKey("dynamic_icons_enabled")
+        val EXPLICIT_EMPTY_PAGES_JSON = stringPreferencesKey("explicit_empty_pages_json")
+        val HOME_ONLY_AUTO_ARRANGE = booleanPreferencesKey("home_only_auto_arrange")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -172,6 +174,15 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val defaultHomePage: Flow<Int> = context.repixelDataStore.data.map { prefs ->
         (prefs[Keys.DEFAULT_HOME_PAGE] ?: 0).coerceAtLeast(0)
+    }
+
+    val explicitEmptyPages: Flow<Set<Int>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.EXPLICIT_EMPTY_PAGES_JSON]
+        if (raw.isNullOrBlank()) emptySet() else decodeIntSetJson(raw)
+    }
+
+    val autoArrangeHomeOnly: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.HOME_ONLY_AUTO_ARRANGE] ?: false
     }
 
     val invocationHaloEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -487,6 +498,18 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setExplicitEmptyPages(pages: Set<Int>) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.EXPLICIT_EMPTY_PAGES_JSON] = encodeIntSetJson(pages)
+        }
+    }
+
+    suspend fun setAutoArrangeHomeOnly(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_ONLY_AUTO_ARRANGE] = enabled
+        }
+    }
+
     companion object {
         const val MAX_DOCK_APPS = 4
         private const val DELIMITER = "|"
@@ -565,6 +588,24 @@ class LauncherPreferencesRepository(private val context: Context) {
                     }
                 }
             }.getOrDefault(List(MAX_DOCK_APPS) { null })
+        }
+
+        fun encodeIntSetJson(values: Set<Int>): String {
+            val array = JSONArray()
+            values.map { it.coerceAtLeast(0) }.distinct().sorted().forEach { array.put(it) }
+            return array.toString()
+        }
+
+        fun decodeIntSetJson(raw: String): Set<Int> {
+            return runCatching {
+                val array = JSONArray(raw)
+                buildSet {
+                    for (i in 0 until array.length()) {
+                        val value = array.optInt(i, -1)
+                        if (value >= 0) add(value)
+                    }
+                }
+            }.getOrDefault(emptySet())
         }
     }
 }

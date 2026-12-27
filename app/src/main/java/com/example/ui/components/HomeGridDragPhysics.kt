@@ -163,14 +163,16 @@ object HomeGridDragPhysics {
     }
 
     /**
-     * Single Source of Truth update applied immediately whenever the dragged icon hovers over
-     * a Home grid cell. The dragged item ([activeDraggingItemId]) ALWAYS claims
-     * ([targetPage], [targetColumn], [targetRow]) while displaced icon(s) move into the vacated
-     * slot (or nearest free cell for cross-page / Drawer / Dock drops).
+     * Unified free-grid live hover placement used in both APP_DRAWER and HOME_ONLY modes.
      *
-     * On drop, the resulting list is committed AS-IS with zero second swap.
+     * - Hovering an empty cell places the dragged item directly at ([targetPage], [targetColumn], [targetRow])
+     *   without moving any other icon.
+     * - Hovering an occupied cell cascades icons to the right by +1 column in the same row; if an
+     *   icon overflows the right edge of the grid, it safely wraps to column 0 of the next row
+     *   (or page + 1 if the page is full), ensuring zero apps are ever lost or out of bounds across
+     *   4x6, 4x7, and 5x6 grids.
      */
-    fun applyDragHoverToWorkingItems(
+    fun applyHorizontalRightShiftHover(
         workingItems: List<ResolvedHomeItem>,
         activeDraggingItemId: String,
         draggedApp: AppInfo,
@@ -178,47 +180,11 @@ object HomeGridDragPhysics {
         targetColumn: Int,
         targetRow: Int,
         gridSize: HomeGridSize,
-        isHomeOnly: Boolean,
+        isHomeOnly: Boolean = false,
     ): List<ResolvedHomeItem> {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
         val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
-
-        if (isHomeOnly) {
-            val ordered = workingItems
-                .sortedWith(compareBy({ it.placement.page }, { it.placement.row }, { it.placement.column }))
-                .toMutableList()
-            val existingIdx = ordered.indexOfFirst { it.id == activeDraggingItemId }
-            val draggedEntry = if (existingIdx >= 0) {
-                ordered.removeAt(existingIdx)
-            } else {
-                ordered.removeAll { it.app.componentKey == draggedApp.componentKey }
-                ResolvedHomeItem(
-                    app = draggedApp,
-                    placement = HomeItemPlacement(
-                        packageName = draggedApp.packageName,
-                        componentKey = draggedApp.componentKey,
-                        page = safePage,
-                        column = safeCol,
-                        row = safeRow,
-                        id = activeDraggingItemId,
-                    ),
-                )
-            }
-            val targetLinearIndex = safePage * gridSize.itemsPerPage +
-                safeRow * gridSize.columns +
-                safeCol
-            val insertIndex = targetLinearIndex.coerceIn(0, ordered.size)
-            ordered.add(insertIndex, draggedEntry)
-
-            val compacted = LauncherLayoutEngine.compactHomeOnlyPlacements(
-                orderedPlacements = ordered.map { it.placement },
-                gridSize = gridSize,
-            )
-            return compacted.mapIndexed { index, placement ->
-                ordered[index].copy(placement = placement)
-            }
-        }
 
         val existingDragged = workingItems.firstOrNull { it.id == activeDraggingItemId }
         if (existingDragged != null &&
@@ -229,73 +195,72 @@ object HomeGridDragPhysics {
             return workingItems
         }
 
-        val occupant = workingItems.firstOrNull { item ->
-            item.placement.page == safePage &&
-                item.placement.column == safeCol &&
-                item.placement.row == safeRow &&
-                item.id != activeDraggingItemId
+        val filteredItems = if (existingDragged == null && isHomeOnly) {
+            workingItems.filterNot { it.app.componentKey == draggedApp.componentKey }
+        } else {
+            workingItems
         }
 
-        if (existingDragged != null) {
-            val occupantTarget: Triple<Int, Int, Int>? = if (occupant != null) {
-                val isAdjacentSamePage = existingDragged.placement.page == safePage &&
-                    (abs(existingDragged.placement.column - safeCol) +
-                        abs(existingDragged.placement.row - safeRow)) == 1
-                if (isAdjacentSamePage) {
-                    // Adjacent same-page hover: displaced occupant glides directly into the vacated cell
-                    Triple(
-                        existingDragged.placement.page,
-                        existingDragged.placement.column,
-                        existingDragged.placement.row,
-                    )
-                } else {
-                    // Non-adjacent or cross-page hover onto occupied cell: dragged item claims target cell,
-                    // occupant shifts smoothly to the nearest free cell (with vacated slot available)
-                    val occupiedAfterDragClaim = workingItems
-                        .asSequence()
-                        .filter { it.id != activeDraggingItemId && it.id != occupant.id }
-                        .map { Triple(it.placement.page, it.placement.column, it.placement.row) }
-                        .toMutableSet()
-                    occupiedAfterDragClaim.add(Triple(safePage, safeCol, safeRow))
-                    LauncherLayoutEngine.findNearestFreeCell(
-                        occupied = occupiedAfterDragClaim,
-                        preferredPage = safePage,
-                        preferredCol = safeCol,
-                        preferredRow = safeRow,
-                        gridSize = gridSize,
-                    )
-                }
-            } else {
-                null
-            }
-
-            return workingItems.map { item ->
-                when (item.id) {
-                    activeDraggingItemId -> item.copy(
-                        placement = item.placement.copy(
-                            page = safePage,
-                            column = safeCol,
-                            row = safeRow,
-                        )
-                    )
-                    occupant?.id -> {
-                        val nextCell = occupantTarget!!
-                        item.copy(
-                            placement = item.placement.copy(
-                                page = nextCell.first,
-                                column = nextCell.second,
-                                row = nextCell.third,
-                            )
-                        )
-                    }
-                    else -> item
-                }
-            }
+        val appById = HashMap<String, AppInfo>(filteredItems.size + 1)
+        for (item in filteredItems) {
+            appById[item.id] = item.app
         }
+        appById[activeDraggingItemId] = draggedApp
 
-        // First hover of a Drawer/Dock item onto the Home grid:
-        // incoming item claims (safePage, safeCol, safeRow), occupant shifts to nearest free cell.
-        val newItem = ResolvedHomeItem(
+        val draggedPlacement = existingDragged?.placement ?: HomeItemPlacement(
+            packageName = draggedApp.packageName,
+            componentKey = draggedApp.componentKey,
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            id = activeDraggingItemId,
+        )
+
+        val nextPlacements = LauncherLayoutEngine.placeWithHorizontalRightCascade(
+            currentPlacements = filteredItems.map { it.placement },
+            draggedPlacement = draggedPlacement,
+            targetPage = safePage,
+            targetColumn = safeCol,
+            targetRow = safeRow,
+            gridSize = gridSize,
+        )
+
+        return nextPlacements.mapNotNull { placement ->
+            val app = appById[placement.id] ?: return@mapNotNull null
+            ResolvedHomeItem(app = app, placement = placement)
+        }
+    }
+
+    /**
+     * Auto-arrange live hover placement used in Home-Only mode when Auto-arrange ("A") is ON.
+     * Preserves the user's current reading order (never alphabetical), inserts the dragged item
+     * at the hovered reading-order slot, and compacts all icons seamlessly with zero empty gaps.
+     */
+    fun applyAutoArrangeHover(
+        workingItems: List<ResolvedHomeItem>,
+        activeDraggingItemId: String,
+        draggedApp: AppInfo,
+        targetPage: Int,
+        targetColumn: Int,
+        targetRow: Int,
+        gridSize: HomeGridSize,
+    ): List<ResolvedHomeItem> {
+        val safePage = targetPage.coerceAtLeast(0)
+        val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
+        val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
+        val targetLinearIndex = safePage * gridSize.itemsPerPage + safeRow * gridSize.columns + safeCol
+
+        val ordered = workingItems.sortedWith(
+            compareBy({ it.placement.page }, { it.placement.row }, { it.placement.column })
+        )
+        val existingDragged = ordered.firstOrNull { it.id == activeDraggingItemId }
+        val remaining = if (existingDragged != null) {
+            ordered.filterNot { it.id == activeDraggingItemId }
+        } else {
+            ordered.filterNot { it.app.componentKey == draggedApp.componentKey }
+        }.toMutableList()
+
+        val draggedItem = existingDragged ?: ResolvedHomeItem(
             app = draggedApp,
             placement = HomeItemPlacement(
                 packageName = draggedApp.packageName,
@@ -306,37 +271,55 @@ object HomeGridDragPhysics {
                 id = activeDraggingItemId,
             ),
         )
-        if (occupant == null) {
-            return workingItems + newItem
-        }
+        val insertAt = targetLinearIndex.coerceIn(0, remaining.size)
+        remaining.add(insertAt, draggedItem)
 
-        val occupiedAfterClaim = workingItems
-            .asSequence()
-            .filter { it.id != occupant.id }
-            .map { Triple(it.placement.page, it.placement.column, it.placement.row) }
-            .toMutableSet()
-        occupiedAfterClaim.add(Triple(safePage, safeCol, safeRow))
-        val displacedCell = LauncherLayoutEngine.findNearestFreeCell(
-            occupied = occupiedAfterClaim,
-            preferredPage = safePage,
-            preferredCol = safeCol,
-            preferredRow = safeRow,
+        val compactedPlacements = LauncherLayoutEngine.compactHomeOnlyPlacements(
+            orderedPlacements = remaining.map { it.placement },
             gridSize = gridSize,
         )
-        val shifted = workingItems.map { item ->
-            if (item.id == occupant.id) {
-                item.copy(
-                    placement = item.placement.copy(
-                        page = displacedCell.first,
-                        column = displacedCell.second,
-                        row = displacedCell.third,
-                    )
-                )
-            } else {
-                item
-            }
+        return remaining.mapIndexed { idx, item ->
+            item.copy(placement = compactedPlacements[idx])
         }
-        return shifted + newItem
+    }
+
+    /**
+     * Single Source of Truth update applied immediately whenever the dragged icon hovers over
+     * a Home grid cell. Uses gap-free [applyAutoArrangeHover] when [isHomeOnly] && [autoArrange],
+     * or free-grid rightward cascade [applyHorizontalRightShiftHover] otherwise.
+     */
+    fun applyDragHoverToWorkingItems(
+        workingItems: List<ResolvedHomeItem>,
+        activeDraggingItemId: String,
+        draggedApp: AppInfo,
+        targetPage: Int,
+        targetColumn: Int,
+        targetRow: Int,
+        gridSize: HomeGridSize,
+        isHomeOnly: Boolean,
+        autoArrange: Boolean = false,
+    ): List<ResolvedHomeItem> {
+        if (isHomeOnly && autoArrange) {
+            return applyAutoArrangeHover(
+                workingItems = workingItems,
+                activeDraggingItemId = activeDraggingItemId,
+                draggedApp = draggedApp,
+                targetPage = targetPage,
+                targetColumn = targetColumn,
+                targetRow = targetRow,
+                gridSize = gridSize,
+            )
+        }
+        return applyHorizontalRightShiftHover(
+            workingItems = workingItems,
+            activeDraggingItemId = activeDraggingItemId,
+            draggedApp = draggedApp,
+            targetPage = targetPage,
+            targetColumn = targetColumn,
+            targetRow = targetRow,
+            gridSize = gridSize,
+            isHomeOnly = isHomeOnly,
+        )
     }
 
     /**
@@ -368,6 +351,7 @@ object HomeGridDragPhysics {
             targetRow = hoverCell.row,
             gridSize = gridSize,
             isHomeOnly = false,
+            autoArrange = false,
         )
         val nextById = next.associateBy { it.id }
         val deltas = HashMap<String, Pair<Int, Int>>()
@@ -385,7 +369,7 @@ object HomeGridDragPhysics {
 
     /**
      * Convenience helper computing live preview grid-cell deltas `(deltaCol, deltaRow)` for items
-     * on [pageIndex] in auto-compacted Home-Only mode.
+     * on [pageIndex] in Home-Only mode (free-grid or auto-arrange depending on [autoArrange]).
      */
     fun computeHomeOnlyPreviewDeltas(
         pageIndex: Int,
@@ -393,6 +377,7 @@ object HomeGridDragPhysics {
         dragState: DragState,
         activeDropTarget: DropTarget,
         gridSize: HomeGridSize,
+        autoArrange: Boolean = false,
     ): Map<String, Pair<Int, Int>> {
         if (!dragState.isDragging) return emptyMap()
         val hoverCell = activeDropTarget as? DropTarget.HomeCell ?: return emptyMap()
@@ -411,6 +396,7 @@ object HomeGridDragPhysics {
             targetRow = hoverCell.row,
             gridSize = gridSize,
             isHomeOnly = true,
+            autoArrange = autoArrange,
         )
         val nextById = next.associateBy { it.id }
         val deltas = HashMap<String, Pair<Int, Int>>()

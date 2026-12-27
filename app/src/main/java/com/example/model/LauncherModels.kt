@@ -374,6 +374,7 @@ data class LauncherUiState(
     val homeNavigationState: HomeNavigationState = HomeNavigationState.Home,
     val defaultHomePage: Int = 0,
     val explicitEmptyPages: Set<Int> = emptySet(),
+    val autoArrangeHomeOnly: Boolean = false,
     val invocationHaloEnabled: Boolean = false,
     val invocationHaloStyle: InvocationHaloStyle = InvocationHaloStyle.MONET,
     val realBlurEnabled: Boolean = false,

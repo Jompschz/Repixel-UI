@@ -266,6 +266,21 @@
     <string name="cd_move_page_right">Move page right</string>
     <string name="cd_overview_page_preview">Preview of home page %1$d</string>
     <string name="cd_overview_settings">Open RepixelUI settings</string>
+    <string name="cd_overview_add_page">Add a new empty home page</string>
+    <string name="overview_auto_arrange_symbol">A</string>
+    <string name="cd_overview_auto_arrange_on">Auto-arrange icons is on. Tap to allow free positioning.</string>
+    <string name="cd_overview_auto_arrange_off">Auto-arrange icons is off. Tap to auto-arrange without gaps.</string>
+    <string name="overview_auto_arrange_enabled_notice">Auto-arrange on</string>
+    <string name="overview_auto_arrange_disabled_notice">Free positioning</string>
+    <string name="overview_action_wallpaper">Wallpaper &amp; style</string>
+    <string name="overview_action_home_settings">Home settings</string>
+    <string name="overview_action_widgets">Widgets</string>
+    <string name="overview_action_grid">Grid</string>
+    <string name="overview_coming_soon">Coming soon</string>
+    <string name="cd_overview_action_wallpaper">Open system wallpaper and style</string>
+    <string name="cd_overview_action_home_settings">Open RepixelUI home settings</string>
+    <string name="cd_overview_action_widgets">Widgets, coming soon</string>
+    <string name="cd_overview_action_grid">Grid options, coming soon</string>
 
     <!-- Experimental: Search Invocation Halo -->
     <string name="settings_section_experimental">Experimental</string>

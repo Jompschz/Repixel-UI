@@ -39,6 +39,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -302,6 +303,8 @@ class MainActivity : ComponentActivity() {
                     onReorderHomePages = viewModel::reorderHomePages,
                     onAddHomePage = viewModel::addEmptyHomePage,
                     onDeleteEmptyHomePage = viewModel::deleteEmptyHomePage,
+                    onToggleAutoArrangeHomeOnly = viewModel::setAutoArrangeHomeOnly,
+                    onOpenWallpaperPicker = { launchSystemWallpaperPicker(this@MainActivity) },
                     onToggleInvocationHalo = viewModel::setInvocationHaloEnabled,
                     onSelectInvocationHaloStyle = viewModel::setInvocationHaloStyle,
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
@@ -480,6 +483,8 @@ fun RepixelLauncherRoot(
     onReorderHomePages: (fromPage: Int, toPage: Int) -> Unit = { _, _ -> },
     onAddHomePage: (() -> Int)? = null,
     onDeleteEmptyHomePage: (Int) -> Unit = {},
+    onToggleAutoArrangeHomeOnly: (Boolean) -> Unit = {},
+    onOpenWallpaperPicker: (() -> Boolean)? = null,
     onToggleInvocationHalo: (Boolean) -> Unit = {},
     onSelectInvocationHaloStyle: (InvocationHaloStyle) -> Unit = {},
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
@@ -622,9 +627,6 @@ fun RepixelLauncherRoot(
 
     fun updateHomeNavigationState(next: HomeNavigationState) {
         localNavState = next
-        if (next == HomeNavigationState.Home) {
-            localExplicitEmptyPages = emptySet()
-        }
         onHomeNavigationStateChanged(next)
     }
 
@@ -1030,6 +1032,7 @@ fun RepixelLauncherRoot(
                     targetRow = target.row,
                     gridSize = uiState.homeGridSize,
                     isHomeOnly = isHomeOnly,
+                    autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
                 )
                 val committedItem = finalCommitted.firstOrNull { it.id == dragId }
                 val committedPage = committedItem?.placement?.page ?: target.page
@@ -1174,6 +1177,7 @@ fun RepixelLauncherRoot(
                         targetRow = activeDropTarget.row,
                         gridSize = uiState.homeGridSize,
                         isHomeOnly = isHomeOnly,
+                        autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
                     )
                     previewItems = updated
                     lastAppliedHoverCell = activeDropTarget
@@ -2092,20 +2096,47 @@ fun RepixelLauncherRoot(
             }
         }
 
-        if (showUnifiedSearchBar) {
-            val isDrawerMostlyOpen by remember {
-                derivedStateOf { drawerProgress.value >= 0.85f }
-            }
-            val barActiveMode = if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
-                uiState.isDrawerOpen || isDrawerMostlyOpen
-            } else {
-                isHomeOnlySearchOpen
-            }
+        val isDrawerMostlyOpen by remember {
+            derivedStateOf { drawerProgress.value >= 0.85f }
+        }
+        val barActiveMode = if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+            uiState.isDrawerOpen || isDrawerMostlyOpen
+        } else {
+            isHomeOnlySearchOpen
+        }
+        AnimatedVisibility(
+            visible = showUnifiedSearchBar && !isOverviewVisible,
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = 0.84f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeIn(
+                animationSpec = spring(
+                    dampingRatio = 0.90f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring(
+                    dampingRatio = 0.84f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ) + fadeOut(
+                animationSpec = spring(
+                    dampingRatio = 0.90f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .testTag("bottom_search_bar_container"),
+        ) {
             Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .testTag("bottom_search_bar_container"),
+                modifier = Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
                 if (barActiveMode && !isOverviewVisible) {
@@ -2171,15 +2202,14 @@ fun RepixelLauncherRoot(
                         searchPillBounds = coords.relativeBoundsTo(rootCoords)
                     },
                     isInteractionEnabled = !isOverviewVisible,
-                    overviewProgress = overviewProgress.coerceIn(0f, 1f),
+                    overviewProgress = 0f,
                     modifier = Modifier
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(horizontal = horizontalBarPad, vertical = 14.dp)
                         .onGloballyPositioned { coords ->
                             searchBarBounds = coords.relativeBoundsTo(rootCoords)
-                        }
-                        .overviewMutedChrome(overviewProgress = overviewProgress.coerceIn(0f, 1f)),
+                        },
                 )
             }
         }
@@ -2194,14 +2224,6 @@ fun RepixelLauncherRoot(
                 placements = activeOverviewItems.map { it.placement },
                 explicitEmptyPages = localExplicitEmptyPages,
             )
-            val bottomChromeClearanceDp = remember(dockBounds, searchBarBounds, rootHeightPx, density) {
-                val topMostBottomChromePx = listOfNotNull(dockBounds?.top, searchBarBounds?.top).minOrNull()
-                if (topMostBottomChromePx != null && topMostBottomChromePx > 0f && rootHeightPx > topMostBottomChromePx) {
-                    with(density) { (rootHeightPx - topMostBottomChromePx).toDp() } + 4.dp
-                } else {
-                    SEARCH_BAR_RESERVED_HEIGHT + 92.dp
-                }
-            }
             PageOverviewCarousel(
                 items = activeOverviewItems,
                 pageCount = overviewPageCount,
@@ -2232,6 +2254,7 @@ fun RepixelLauncherRoot(
                         explicitEmptyPages = localExplicitEmptyPages,
                         isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY,
                         gridSize = uiState.homeGridSize,
+                        autoArrange = uiState.autoArrangeHomeOnly,
                     )
                     localDefaultHomePage = preview.updatedDefaultHomePage
                     localExplicitEmptyPages = preview.updatedExplicitEmptyPages
@@ -2264,10 +2287,34 @@ fun RepixelLauncherRoot(
                 onDismissToHome = {
                     updateHomeNavigationState(HomeNavigationState.Home)
                 },
+                isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY,
+                isAutoArrangeEnabled = uiState.autoArrangeHomeOnly,
+                onAddPage = {
+                    val added = LauncherLayoutEngine.addEmptyHomePage(
+                        placements = activeOverviewItems.map { it.placement },
+                        defaultHomePage = localDefaultHomePage,
+                        explicitEmptyPages = localExplicitEmptyPages,
+                    )
+                    localExplicitEmptyPages = added.updatedExplicitEmptyPages
+                    localDefaultHomePage = added.updatedDefaultHomePage
+                    onAddHomePage?.invoke() ?: (added.updatedPageCount - 1)
+                },
+                onToggleAutoArrange = { enabled ->
+                    if (enabled) {
+                        localExplicitEmptyPages = emptySet()
+                    }
+                    onToggleAutoArrangeHomeOnly(enabled)
+                },
+                onOpenWallpaperPicker = {
+                    if (onOpenWallpaperPicker != null) {
+                        onOpenWallpaperPicker.invoke()
+                    } else {
+                        launchSystemWallpaperPicker(context)
+                    }
+                },
                 allowDeletePopulatedPages = uiState.launcherMode != LauncherMode.HOME_ONLY,
                 iconSizeOption = uiState.appIconSizeOption,
                 homeGridSizePx = homeGridBounds?.size,
-                bottomChromeClearanceDp = bottomChromeClearanceDp,
                 modifier = Modifier.graphicsLayer {
                     val safeProgress = overviewProgress.coerceIn(0f, 1f)
                     val entryScale = lerp(1.06f, 1f, safeProgress)
@@ -2700,3 +2747,25 @@ private fun DrawerProgressBlurredWallpaperBackdrop(
         )
     }
 }
+
+internal fun launchSystemWallpaperPicker(context: Context): Boolean {
+    val directIntent = Intent(Intent.ACTION_SET_WALLPAPER).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    return runCatching {
+        context.startActivity(directIntent)
+        true
+    }.getOrElse {
+        runCatching {
+            val chooser = Intent.createChooser(
+                Intent(Intent.ACTION_SET_WALLPAPER),
+                context.getString(R.string.overview_action_wallpaper),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+}
+

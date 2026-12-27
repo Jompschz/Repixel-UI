@@ -657,6 +657,7 @@ class LauncherViewModel(
         val homeItems: List<HomeItemPlacement>,
         val homeOnlyItems: List<HomeItemPlacement>?,
         val defaultHomePage: Int,
+        val autoArrangeHomeOnly: Boolean,
         val invocationHaloEnabled: Boolean,
         val invocationHaloStyle: InvocationHaloStyle,
         val realBlurEnabled: Boolean,
@@ -787,8 +788,9 @@ class LauncherViewModel(
         preferencesRepository.homeItems,
         preferencesRepository.homeOnlyItems,
         preferencesRepository.defaultHomePage,
-    ) { savedDockSlots, homeItems, homeOnlyItems, defaultHomePage ->
-        listOf(savedDockSlots, homeItems, homeOnlyItems, defaultHomePage)
+        preferencesRepository.autoArrangeHomeOnly,
+    ) { savedDockSlots, homeItems, homeOnlyItems, defaultHomePage, autoArrangeHomeOnly ->
+        listOf(savedDockSlots, homeItems, homeOnlyItems, defaultHomePage, autoArrangeHomeOnly)
     }
 
     private val blurStatusPrefsFlow = combine(
@@ -835,6 +837,7 @@ class LauncherViewModel(
             homeItems = layout[1] as List<HomeItemPlacement>,
             homeOnlyItems = layout[2] as List<HomeItemPlacement>?,
             defaultHomePage = layout[3] as Int,
+            autoArrangeHomeOnly = layout[4] as Boolean,
             invocationHaloEnabled = extra[3] as Boolean,
             invocationHaloStyle = extra[4] as InvocationHaloStyle,
             realBlurEnabled = extra[5] as Boolean,
@@ -938,6 +941,7 @@ class LauncherViewModel(
             allApps = allApps,
             gridSize = prefs.gridSize,
             dockComponentKeys = dockComponentKeys,
+            autoArrange = prefs.autoArrangeHomeOnly,
         )
 
         val activePlacements = if (prefs.mode == LauncherMode.HOME_ONLY) {
@@ -945,9 +949,14 @@ class LauncherViewModel(
         } else {
             resolvedHomeItems.map { it.placement }
         }
+        val effectiveEmptyPages = if (prefs.mode == LauncherMode.HOME_ONLY && prefs.autoArrangeHomeOnly) {
+            emptySet()
+        } else {
+            nav.explicitEmptyPages
+        }
         val activePageCount = LauncherLayoutEngine.resolveTotalPageCount(
             placements = activePlacements,
-            explicitEmptyPages = nav.explicitEmptyPages,
+            explicitEmptyPages = effectiveEmptyPages,
         )
         val clampedDefaultPage = prefs.defaultHomePage.coerceIn(0, activePageCount - 1)
 
@@ -984,7 +993,8 @@ class LauncherViewModel(
             pagerResetTrigger = nav.pagerResetTrigger,
             homeNavigationState = nav.homeNavigationState,
             defaultHomePage = clampedDefaultPage,
-            explicitEmptyPages = nav.explicitEmptyPages,
+            explicitEmptyPages = effectiveEmptyPages,
+            autoArrangeHomeOnly = prefs.autoArrangeHomeOnly,
             invocationHaloEnabled = prefs.invocationHaloEnabled,
             invocationHaloStyle = prefs.invocationHaloStyle,
             realBlurEnabled = prefs.realBlurEnabled,
@@ -1040,6 +1050,11 @@ class LauncherViewModel(
         viewModelScope.launch {
             wallpaperBlurCache.snapshot.collect { snap ->
                 hasBlurWallpaperFlow.value = snap.hasBlurWallpaper
+            }
+        }
+        viewModelScope.launch {
+            preferencesRepository.explicitEmptyPages.collect { savedEmptyPages ->
+                explicitEmptyPagesFlow.value = savedEmptyPages
             }
         }
         viewModelScope.launch {
@@ -1505,7 +1520,6 @@ class LauncherViewModel(
         if (!isSettingsOpenFlow.value) {
             refreshAuraTimeBlock(forceSystemUsageRefresh = true)
             homeNavigationStateFlow.value = HomeNavigationState.Home
-            explicitEmptyPagesFlow.value = emptySet()
             isDrawerOpenFlow.value = true
         }
     }
@@ -1546,8 +1560,6 @@ class LauncherViewModel(
             selectedAppForMenuFlow.value = null
             isDrawerOpenFlow.value = false
             searchQueryFlow.value = ""
-        } else {
-            explicitEmptyPagesFlow.value = emptySet()
         }
         homeNavigationStateFlow.value = nextState
     }
@@ -1581,11 +1593,13 @@ class LauncherViewModel(
             explicitEmptyPages = state.explicitEmptyPages,
             isHomeOnly = state.launcherMode == LauncherMode.HOME_ONLY,
             gridSize = state.homeGridSize,
+            autoArrange = state.autoArrangeHomeOnly,
         )
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, result.updatedPlacements)
             preferencesRepository.setDefaultHomePage(result.updatedDefaultHomePage)
+            preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
         }
     }
 
@@ -1598,6 +1612,9 @@ class LauncherViewModel(
             explicitEmptyPages = state.explicitEmptyPages,
         )
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
+        viewModelScope.launch {
+            preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
+        }
         return result.updatedPageCount - 1
     }
 
@@ -1623,6 +1640,41 @@ class LauncherViewModel(
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, result.updatedPlacements)
             preferencesRepository.setDefaultHomePage(result.updatedDefaultHomePage)
+            preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
+        }
+    }
+
+    fun setAutoArrangeHomeOnly(enabled: Boolean) {
+        val state = uiState.value
+        if (!enabled) {
+            viewModelScope.launch {
+                preferencesRepository.setAutoArrangeHomeOnly(false)
+            }
+            return
+        }
+
+        val dockComponentKeys = state.dockApps.mapTo(mutableSetOf()) { it.componentKey }
+        val compactedPlacements = LauncherLayoutEngine.compactPreservingOrder(
+            currentPlacements = state.homeOnlyItems.map { it.placement },
+            allApps = state.allApps,
+            gridSize = state.homeGridSize,
+            dockComponentKeys = dockComponentKeys,
+        )
+        val newPageCount = LauncherLayoutEngine.resolveTotalPageCount(
+            placements = compactedPlacements,
+            explicitEmptyPages = emptySet(),
+        )
+        val clampedDefault = state.defaultHomePage.coerceIn(0, (newPageCount - 1).coerceAtLeast(0))
+        explicitEmptyPagesFlow.value = emptySet()
+        pendingHomePlacementsFlow.value = LauncherMode.HOME_ONLY to compactedPlacements
+        viewModelScope.launch {
+            preferencesRepository.setAutoArrangeHomeOnly(true)
+            saveActiveHomePlacements(LauncherMode.HOME_ONLY, compactedPlacements)
+            preferencesRepository.setDefaultHomePage(clampedDefault)
+            preferencesRepository.setExplicitEmptyPages(emptySet())
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === compactedPlacements) null else current
+            }
         }
     }
 
@@ -1879,20 +1931,32 @@ class LauncherViewModel(
     ) {
         val state = uiState.value
         val mode = state.launcherMode
-        val finalizedPlacements = if (mode == LauncherMode.HOME_ONLY) {
-            LauncherLayoutEngine.compactHomeOnlyPlacements(committedPlacements, state.homeGridSize)
+        val finalizedPlacements = if (mode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
+            LauncherLayoutEngine.compactHomeOnlyPlacements(
+                orderedPlacements = committedPlacements.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = state.homeGridSize,
+            )
         } else {
-            LauncherLayoutEngine.removeEmptyPages(committedPlacements)
+            committedPlacements
         }
 
         // Apply immediately so the atomic drag->grid handoff never flashes stale DataStore positions
         pendingHomePlacementsFlow.value = mode to finalizedPlacements
 
+        val nextEmptyPages = if (mode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
+            emptySet()
+        } else {
+            explicitEmptyPagesFlow.value
+                .filter { pageIdx -> finalizedPlacements.none { it.page == pageIdx } }
+                .toSet()
+        }
+        explicitEmptyPagesFlow.value = nextEmptyPages
+
         viewModelScope.launch {
-            explicitEmptyPagesFlow.update { emptySet ->
-                emptySet.filter { pageIdx -> finalizedPlacements.none { it.page == pageIdx } }.toSet()
-            }
             saveActiveHomePlacements(mode, finalizedPlacements)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
             if (source == DragSource.DOCK && sourceDockIndex != null) {
                 val updatedDock = currentDockSlotKeys().toMutableList()
                 val safeIdx = sourceDockIndex.coerceIn(0, LauncherPreferencesRepository.MAX_DOCK_APPS - 1)
@@ -1926,6 +1990,7 @@ class LauncherViewModel(
                 targetColumn = targetColumn,
                 targetRow = targetRow,
                 gridSize = state.homeGridSize,
+                autoArrange = state.autoArrangeHomeOnly,
             )
         } else {
             LauncherLayoutEngine.moveOrPlaceOnHome(
@@ -1940,11 +2005,18 @@ class LauncherViewModel(
             )
         }
 
+        val nextEmptyPages = if (state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
+            emptySet()
+        } else {
+            explicitEmptyPagesFlow.value
+                .filter { pageIdx -> updatedPlacements.none { it.page == pageIdx } }
+                .toSet()
+        }
+        explicitEmptyPagesFlow.value = nextEmptyPages
+
         viewModelScope.launch {
-            explicitEmptyPagesFlow.update { emptySet ->
-                emptySet.filter { pageIdx -> updatedPlacements.none { it.page == pageIdx } }.toSet()
-            }
             saveActiveHomePlacements(state.launcherMode, updatedPlacements)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
             if (source == DragSource.DOCK && sourceDockIndex != null) {
                 val updatedDock = currentDockSlotKeys().toMutableList()
                 val safeIdx = sourceDockIndex.coerceIn(0, LauncherPreferencesRepository.MAX_DOCK_APPS - 1)
@@ -1989,18 +2061,33 @@ class LauncherViewModel(
                                 sourceHomeItem = sourceHomeItem,
                                 replacementApp = swappedApp,
                                 gridSize = state.homeGridSize,
+                                autoArrange = state.autoArrangeHomeOnly,
                             )
                         } else {
-                            LauncherLayoutEngine.compactHomeOnlyPlacements(
-                                orderedPlacements = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem),
-                                gridSize = state.homeGridSize,
-                            )
+                            val removed = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem)
+                            if (state.autoArrangeHomeOnly) {
+                                LauncherLayoutEngine.compactHomeOnlyPlacements(
+                                    orderedPlacements = removed.sortedWith(
+                                        compareBy({ it.page }, { it.row }, { it.column })
+                                    ),
+                                    gridSize = state.homeGridSize,
+                                )
+                            } else {
+                                removed
+                            }
                         }
                     } else {
-                        LauncherLayoutEngine.compactHomeOnlyPlacements(
-                            orderedPlacements = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem),
-                            gridSize = state.homeGridSize,
-                        )
+                        val removed = LauncherLayoutEngine.removeFromHome(activePlacements, sourceHomeItem)
+                        if (state.autoArrangeHomeOnly) {
+                            LauncherLayoutEngine.compactHomeOnlyPlacements(
+                                orderedPlacements = removed.sortedWith(
+                                    compareBy({ it.page }, { it.row }, { it.column })
+                                ),
+                                gridSize = state.homeGridSize,
+                            )
+                        } else {
+                            removed
+                        }
                     }
                 } else if (outcome.swappedOutAppKey != null) {
                     val swappedApp = LauncherLayoutEngine.findAppByKeyOrPackage(
@@ -2035,8 +2122,13 @@ class LauncherViewModel(
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val removed = LauncherLayoutEngine.removeFromHome(activePlacements, homeItem)
-        val updated = if (state.launcherMode == LauncherMode.HOME_ONLY) {
-            LauncherLayoutEngine.compactHomeOnlyPlacements(removed, state.homeGridSize)
+        val updated = if (state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly) {
+            LauncherLayoutEngine.compactHomeOnlyPlacements(
+                orderedPlacements = removed.sortedWith(
+                    compareBy({ it.page }, { it.row }, { it.column })
+                ),
+                gridSize = state.homeGridSize,
+            )
         } else {
             removed
         }
@@ -2058,11 +2150,13 @@ class LauncherViewModel(
             preferredPage = preferredPage,
             gridSize = state.homeGridSize,
         )
+        val nextEmptyPages = explicitEmptyPagesFlow.value
+            .filter { pageIdx -> updated.none { it.page == pageIdx } }
+            .toSet()
+        explicitEmptyPagesFlow.value = nextEmptyPages
         viewModelScope.launch {
-            explicitEmptyPagesFlow.update { emptySet ->
-                emptySet.filter { pageIdx -> updated.none { it.page == pageIdx } }.toSet()
-            }
             saveActiveHomePlacements(state.launcherMode, updated)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
         }
     }
 
@@ -2074,7 +2168,6 @@ class LauncherViewModel(
         isSettingsOpenFlow.value = false
         isDrawerOpenFlow.value = false
         homeNavigationStateFlow.value = HomeNavigationState.Home
-        explicitEmptyPagesFlow.value = emptySet()
         searchQueryFlow.value = ""
         pagerResetTriggerFlow.update { it + 1 }
     }
