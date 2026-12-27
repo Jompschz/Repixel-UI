@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
@@ -41,6 +42,7 @@ import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.model.WidgetPlacement
+import com.example.model.WidgetResizeBounds
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +63,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -205,6 +208,19 @@ class LauncherViewModel(
 
     private val _orphanedWidgetIds = MutableSharedFlow<Int>(extraBufferCapacity = 32)
     val orphanedWidgetIds: SharedFlow<Int> = _orphanedWidgetIds.asSharedFlow()
+
+    // Tracks host-allocated appWidgetIds reported by RepixelWidgetHost (null before host init or API < 26)
+    private val allocatedWidgetIdsFlow = MutableStateFlow<Set<Int>?>(null)
+    private val boundProviderCache = ConcurrentHashMap<Int, AppWidgetProviderInfo>()
+    private val knownUnboundWidgetIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    fun syncAllocatedWidgetIds(allocatedIds: Set<Int>?) {
+        if (allocatedIds != null) {
+            boundProviderCache.keys.removeAll { it !in allocatedIds }
+            knownUnboundWidgetIds.removeAll { it in allocatedIds }
+        }
+        allocatedWidgetIdsFlow.value = allocatedIds
+    }
 
     private val _customIconShapes = MutableStateFlow(loadSavedCustomIconShapes())
     val customIconShapes: StateFlow<Map<String, IconShape>> = _customIconShapes.asStateFlow()
@@ -898,12 +914,25 @@ class LauncherViewModel(
         )
     }
 
+    private data class WidgetPrefsBundle(
+        val homeWidgets: List<WidgetPlacement>,
+        val homeOnlyWidgets: List<WidgetPlacement>,
+        val experimentalWidgetsEnabled: Boolean,
+        val allocatedWidgetIds: Set<Int>?,
+    )
+
     private val widgetPrefsFlow = combine(
         preferencesRepository.homeWidgets,
         preferencesRepository.homeOnlyWidgets,
         _debugFlags,
-    ) { homeWidgets, homeOnlyWidgets, flags ->
-        Triple(homeWidgets, homeOnlyWidgets, flags.experimentalWidgetsEnabled)
+        allocatedWidgetIdsFlow,
+    ) { homeWidgets, homeOnlyWidgets, flags, allocatedIds ->
+        WidgetPrefsBundle(
+            homeWidgets = homeWidgets,
+            homeOnlyWidgets = homeOnlyWidgets,
+            experimentalWidgetsEnabled = flags.experimentalWidgetsEnabled,
+            allocatedWidgetIds = allocatedIds,
+        )
     }
 
     val uiState: StateFlow<LauncherUiState> = combine(
@@ -928,8 +957,7 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
         val auraRuntime = values[7] as AuraRuntimeState
-        @Suppress("UNCHECKED_CAST")
-        val widgetPrefs = values[8] as Triple<List<WidgetPlacement>, List<WidgetPlacement>, Boolean>
+        val widgetPrefs = values[8] as WidgetPrefsBundle
         val auraTotalTrackedLaunches = auraRuntime.totalTrackedLaunches
         val auraTimeBlock = auraRuntime.timeBlock
         val auraUsageAccessGranted = auraRuntime.usageAccessGranted
@@ -978,21 +1006,23 @@ class LauncherViewModel(
             autoArrange = prefs.autoArrangeHomeOnly,
         )
 
-        val experimentalWidgetsEnabled = widgetPrefs.third
-        val resolvedHomeWidgets = if (experimentalWidgetsEnabled && widgetPrefs.first.isNotEmpty()) {
+        val experimentalWidgetsEnabled = widgetPrefs.experimentalWidgetsEnabled
+        val resolvedHomeWidgets = if (experimentalWidgetsEnabled && widgetPrefs.homeWidgets.isNotEmpty()) {
             resolveWidgetCells(
-                placements = widgetPrefs.first,
+                placements = widgetPrefs.homeWidgets,
                 allApps = allApps,
                 gridSize = prefs.gridSize,
+                allocatedWidgetIds = widgetPrefs.allocatedWidgetIds,
             )
         } else {
             emptyList()
         }
-        val resolvedHomeOnlyWidgets = if (experimentalWidgetsEnabled && widgetPrefs.second.isNotEmpty()) {
+        val resolvedHomeOnlyWidgets = if (experimentalWidgetsEnabled && widgetPrefs.homeOnlyWidgets.isNotEmpty()) {
             resolveWidgetCells(
-                placements = widgetPrefs.second,
+                placements = widgetPrefs.homeOnlyWidgets,
                 allApps = allApps,
                 gridSize = prefs.gridSize,
+                allocatedWidgetIds = widgetPrefs.allocatedWidgetIds,
             )
         } else {
             emptyList()
@@ -1207,6 +1237,7 @@ class LauncherViewModel(
         placements: List<WidgetPlacement>,
         allApps: List<AppInfo>,
         gridSize: HomeGridSize,
+        allocatedWidgetIds: Set<Int>?,
     ): List<CellItem.Widget> {
         val appContext = getApplication<Application>()
         val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
@@ -1215,17 +1246,25 @@ class LauncherViewModel(
 
         return placements.map { raw ->
             val clamped = LauncherLayoutEngine.clampWidgetToGrid(raw, gridSize)
-            val providerInfo: AppWidgetProviderInfo? = if (manager != null) {
-                runCatching { manager.getAppWidgetInfo(clamped.appWidgetId) }.getOrNull()
-                    ?: clamped.providerComponentKey.takeIf { it.isNotBlank() }?.let { key ->
-                        ComponentName.unflattenFromString(key)?.let { target ->
-                            runCatching {
-                                manager.installedProviders.orEmpty().firstOrNull { it.provider == target }
-                            }.getOrNull()
-                        }
+            val id = clamped.appWidgetId
+            val waitingForHostAllocation = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                allocatedWidgetIds == null
+            val isKnownUnallocated = (allocatedWidgetIds != null && id !in allocatedWidgetIds) ||
+                id in knownUnboundWidgetIds
+            val providerInfo: AppWidgetProviderInfo? = when {
+                id == AppWidgetManager.INVALID_APPWIDGET_ID || isKnownUnallocated -> null
+                boundProviderCache.containsKey(id) -> boundProviderCache[id]
+                waitingForHostAllocation -> null
+                manager != null -> {
+                    val bound = runCatching { manager.getAppWidgetInfo(id) }.getOrNull()
+                    if (bound != null) {
+                        boundProviderCache[id] = bound
+                    } else {
+                        knownUnboundWidgetIds.add(id)
                     }
-            } else {
-                null
+                    bound
+                }
+                else -> null
             }
             val sourceApp = appByComponent[clamped.sourceComponentKey]
                 ?: appByPackage[clamped.sourcePackageName]?.firstOrNull()
@@ -1816,6 +1855,8 @@ class LauncherViewModel(
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
         val activeWidgets = activeWidgetPlacements(state)
+        knownUnboundWidgetIds.remove(appWidgetId)
+        boundProviderCache.remove(appWidgetId)
         val newWidget = WidgetPlacement(
             appWidgetId = appWidgetId,
             providerComponentKey = providerComponentKey,
@@ -1884,12 +1925,132 @@ class LauncherViewModel(
     }
 
     /**
+     * Replaces a stale/unbound widget's `appWidgetId` in place with a freshly bound ID, preserving
+     * its grid coordinates and span without disturbing surrounding app icons.
+     */
+    fun replaceWidgetAppWidgetId(
+        widgetId: String,
+        newAppWidgetId: Int,
+        boundProviderInfo: AppWidgetProviderInfo? = null,
+    ) {
+        knownUnboundWidgetIds.remove(newAppWidgetId)
+        if (boundProviderInfo != null) {
+            boundProviderCache[newAppWidgetId] = boundProviderInfo
+        } else {
+            boundProviderCache.remove(newAppWidgetId)
+        }
+        viewModelScope.launch {
+            val currentHome = preferencesRepository.homeWidgets.first()
+            if (currentHome.any { it.id == widgetId }) {
+                preferencesRepository.setHomeWidgets(
+                    currentHome.map { w ->
+                        if (w.id == widgetId) w.copy(appWidgetId = newAppWidgetId) else w
+                    }
+                )
+            }
+            val currentHomeOnly = preferencesRepository.homeOnlyWidgets.first()
+            if (currentHomeOnly.any { it.id == widgetId }) {
+                preferencesRepository.setHomeOnlyWidgets(
+                    currentHomeOnly.map { w ->
+                        if (w.id == widgetId) w.copy(appWidgetId = newAppWidgetId) else w
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * Persists a widget resize `(newCol, newRow, newSpanX, newSpanY)` along with any
+     * horizontally cascaded app placements in `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
+     */
+    fun commitWidgetResize(
+        widgetId: String,
+        newCol: Int,
+        newRow: Int,
+        newSpanX: Int,
+        newSpanY: Int,
+        resizeBounds: WidgetResizeBounds? = null,
+    ): Boolean {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val activeWidgets = activeWidgetPlacements(state)
+        val outcome = LauncherLayoutEngine.resizeWidgetWithHorizontalCascade(
+            currentPlacements = activePlacements,
+            currentWidgets = activeWidgets,
+            targetWidgetId = widgetId,
+            newCol = newCol,
+            newRow = newRow,
+            newSpanX = newSpanX,
+            newSpanY = newSpanY,
+            gridSize = state.homeGridSize,
+            resizeBounds = resizeBounds,
+        ) ?: return false
+
+        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
+        pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        viewModelScope.launch {
+            if (pausedAutoArrange) {
+                preferencesRepository.setAutoArrangeHomeOnly(false)
+            }
+            saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
+            saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedPlacements) null else current
+            }
+        }
+        return true
+    }
+
+    /**
+     * Persists a widget drag-and-drop move to `(targetPage, targetCol, targetRow)` along with
+     * any horizontally cascaded app placements in `HOME_WIDGETS_JSON` / `HOME_ONLY_WIDGETS_JSON`.
+     */
+    fun commitWidgetMove(
+        widgetId: String,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int,
+    ): Boolean {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val activeWidgets = activeWidgetPlacements(state)
+        val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = activePlacements,
+            currentWidgets = activeWidgets,
+            targetWidgetId = widgetId,
+            targetPage = targetPage,
+            targetCol = targetCol,
+            targetRow = targetRow,
+            gridSize = state.homeGridSize,
+        ) ?: return false
+
+        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
+        val nextEmptyPages = explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        explicitEmptyPagesFlow.value = nextEmptyPages
+        pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        viewModelScope.launch {
+            if (pausedAutoArrange) {
+                preferencesRepository.setAutoArrangeHomeOnly(false)
+            }
+            saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
+            saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedPlacements) null else current
+            }
+        }
+        return true
+    }
+
+    /**
      * Removes a placed widget from the Home grid without restoring an app icon.
      * The caller is responsible for calling `RepixelWidgetHost.deleteAppWidgetId(widget.appWidgetId)`.
      */
     fun removeWidget(widget: CellItem.Widget) {
         val state = uiState.value
         val activeWidgets = activeWidgetPlacements(state)
+        knownUnboundWidgetIds.remove(widget.appWidgetId)
+        boundProviderCache.remove(widget.appWidgetId)
         val remaining = activeWidgets.filterNot {
             it.id == widget.id || it.appWidgetId == widget.appWidgetId
         }

@@ -7,6 +7,7 @@ import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.ResolvedHomeItem
 import com.example.model.WidgetPlacement
+import com.example.model.WidgetResizeBounds
 import java.util.UUID
 
 data class DockDropOutcome(
@@ -1239,20 +1240,172 @@ object LauncherLayoutEngine {
             row = finalAnchor.third,
         )
         val updatedWidgets = existingWidgets + placedWidget
+        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+            remainingApps = remainingApps,
+            updatedWidgets = updatedWidgets,
+            targetWidget = placedWidget,
+            gridSize = gridSize,
+        )
+
+        return BecomeWidgetResult(
+            updatedPlacements = updatedPlacements,
+            updatedWidgets = updatedWidgets,
+            placedWidget = placedWidget,
+        )
+    }
+
+    /**
+     * Resizes an existing widget to `(newCol, newRow, newSpanX, newSpanY)` on its current page.
+     * Enforces [resizeBounds] (if provided) and grid bounds, rejects overlapping any other widget
+     * (returning `null`), and cascades overlapping app icons rightward (`col + 1`) cleanly.
+     */
+    fun resizeWidgetWithHorizontalCascade(
+        currentPlacements: List<HomeItemPlacement>,
+        currentWidgets: List<WidgetPlacement>,
+        targetWidgetId: String,
+        newCol: Int,
+        newRow: Int,
+        newSpanX: Int,
+        newSpanY: Int,
+        gridSize: HomeGridSize,
+        resizeBounds: WidgetResizeBounds? = null,
+    ): BecomeWidgetResult? {
+        val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
+        val otherWidgets = currentWidgets
+            .filterNot { it.id == targetWidgetId }
+            .map { clampWidgetToGrid(it, gridSize) }
+
+        val minX = (resizeBounds?.minSpanX ?: 1).coerceIn(1, gridSize.columns)
+        val maxX = (resizeBounds?.maxSpanX ?: gridSize.columns).coerceIn(minX, gridSize.columns)
+        val minY = (resizeBounds?.minSpanY ?: 1).coerceIn(1, gridSize.rows)
+        val maxY = (resizeBounds?.maxSpanY ?: gridSize.rows).coerceIn(minY, gridSize.rows)
+
+        val safeSpanX = newSpanX.coerceIn(minX, maxX)
+        val safeSpanY = newSpanY.coerceIn(minY, maxY)
+        val safeCol = newCol.coerceIn(0, (gridSize.columns - safeSpanX).coerceAtLeast(0))
+        val safeRow = newRow.coerceIn(0, (gridSize.rows - safeSpanY).coerceAtLeast(0))
+        val safePage = target.page.coerceAtLeast(0)
+
+        val proposedFootprint = widgetFootprintCells(
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            spanX = safeSpanX,
+            spanY = safeSpanY,
+            gridSize = gridSize,
+        )
+        val otherWidgetCells = widgetOccupiedCells(otherWidgets, gridSize)
+        if (proposedFootprint.any { it in otherWidgetCells }) {
+            return null
+        }
+
+        val resizedWidget = target.copy(
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            spanX = safeSpanX,
+            spanY = safeSpanY,
+        )
+        val updatedWidgets = currentWidgets.map { widget ->
+            if (widget.id == targetWidgetId) resizedWidget else clampWidgetToGrid(widget, gridSize)
+        }
+        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+            remainingApps = currentPlacements,
+            updatedWidgets = updatedWidgets,
+            targetWidget = resizedWidget,
+            gridSize = gridSize,
+        )
+
+        return BecomeWidgetResult(
+            updatedPlacements = updatedPlacements,
+            updatedWidgets = updatedWidgets,
+            placedWidget = resizedWidget,
+        )
+    }
+
+    /**
+     * Moves an existing widget to `(targetPage, targetCol, targetRow)` while keeping its
+     * `(spanX × spanY)` footprint, clamping the drop anchor so `col + spanX <= gridCols` and
+     * `row + spanY <= gridRows`. Returns `null` if the footprint overlaps another widget;
+     * otherwise cascades overlapping app icons rightward (`col + 1`) cleanly.
+     */
+    fun moveWidgetWithHorizontalCascade(
+        currentPlacements: List<HomeItemPlacement>,
+        currentWidgets: List<WidgetPlacement>,
+        targetWidgetId: String,
+        targetPage: Int,
+        targetCol: Int,
+        targetRow: Int,
+        gridSize: HomeGridSize,
+    ): BecomeWidgetResult? {
+        val target = currentWidgets.firstOrNull { it.id == targetWidgetId } ?: return null
+        val otherWidgets = currentWidgets
+            .filterNot { it.id == targetWidgetId }
+            .map { clampWidgetToGrid(it, gridSize) }
+
+        val safeSpanX = target.spanX.coerceIn(1, gridSize.columns)
+        val safeSpanY = target.spanY.coerceIn(1, gridSize.rows)
+        val safePage = targetPage.coerceAtLeast(0)
+        val safeCol = targetCol.coerceIn(0, (gridSize.columns - safeSpanX).coerceAtLeast(0))
+        val safeRow = targetRow.coerceIn(0, (gridSize.rows - safeSpanY).coerceAtLeast(0))
+
+        val proposedFootprint = widgetFootprintCells(
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            spanX = safeSpanX,
+            spanY = safeSpanY,
+            gridSize = gridSize,
+        )
+        val otherWidgetCells = widgetOccupiedCells(otherWidgets, gridSize)
+        if (proposedFootprint.any { it in otherWidgetCells }) {
+            return null
+        }
+
+        val movedWidget = target.copy(
+            page = safePage,
+            column = safeCol,
+            row = safeRow,
+            spanX = safeSpanX,
+            spanY = safeSpanY,
+        )
+        val updatedWidgets = currentWidgets.map { widget ->
+            if (widget.id == targetWidgetId) movedWidget else clampWidgetToGrid(widget, gridSize)
+        }
+        val updatedPlacements = cascadeAppsOutOfWidgetFootprint(
+            remainingApps = currentPlacements,
+            updatedWidgets = updatedWidgets,
+            targetWidget = movedWidget,
+            gridSize = gridSize,
+        )
+
+        return BecomeWidgetResult(
+            updatedPlacements = updatedPlacements,
+            updatedWidgets = updatedWidgets,
+            placedWidget = movedWidget,
+        )
+    }
+
+    private fun cascadeAppsOutOfWidgetFootprint(
+        remainingApps: List<HomeItemPlacement>,
+        updatedWidgets: List<WidgetPlacement>,
+        targetWidget: WidgetPlacement,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
         val allBlockedCells = widgetOccupiedCells(updatedWidgets, gridSize)
-        val placedFootprint = widgetFootprintCells(
-            page = placedWidget.page,
-            column = placedWidget.column,
-            row = placedWidget.row,
-            spanX = placedWidget.spanX,
-            spanY = placedWidget.spanY,
+        val targetFootprint = widgetFootprintCells(
+            page = targetWidget.page,
+            column = targetWidget.column,
+            row = targetWidget.row,
+            spanX = targetWidget.spanX,
+            spanY = targetWidget.spanY,
             gridSize = gridSize,
         )
 
         val overlappingApps = remainingApps
-            .filter { Triple(it.page, it.column, it.row) in placedFootprint }
+            .filter { Triple(it.page, it.column, it.row) in targetFootprint }
             .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
-        val stationaryApps = remainingApps.filterNot { Triple(it.page, it.column, it.row) in placedFootprint }
+        val stationaryApps = remainingApps.filterNot { Triple(it.page, it.column, it.row) in targetFootprint }
 
         val cellMap = LinkedHashMap<Triple<Int, Int, Int>, HomeItemPlacement>(remainingApps.size)
         for (app in stationaryApps) {
@@ -1316,11 +1469,7 @@ object LauncherLayoutEngine {
             }
         }
 
-        return BecomeWidgetResult(
-            updatedPlacements = cellMap.values.toList(),
-            updatedWidgets = updatedWidgets,
-            placedWidget = placedWidget,
-        )
+        return cellMap.values.toList()
     }
 
     /**

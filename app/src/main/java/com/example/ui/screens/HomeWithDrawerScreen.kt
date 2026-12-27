@@ -69,6 +69,7 @@ import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
 import com.example.model.HomeDropImpactEvent
+import com.example.model.HomeGridLayoutMetrics
 import com.example.model.HomeGridSize
 import com.example.model.HomeNavigationState
 import com.example.model.ProcessedAppIcon
@@ -91,6 +92,7 @@ import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveDockIconSize
 import androidx.compose.ui.util.lerp
+import androidx.compose.ui.zIndex
 import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.resolveConcentricDockPadding
 import com.example.ui.components.resolveDockIconSpacing
@@ -145,6 +147,15 @@ fun HomeWithDrawerScreen(
     widgets: List<CellItem.Widget> = emptyList(),
     widgetHost: RepixelWidgetHost? = null,
     onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit = { _, _ -> },
+    onRebindWidget: (CellItem.Widget) -> Unit = {},
+    isWidgetDragging: Boolean = false,
+    widgetDragFingerPosition: Offset = Offset.Zero,
+    activeDraggingWidgetId: String? = null,
+    onRegisterHomeGridMetrics: (HomeGridLayoutMetrics) -> Unit = {},
+    onStartWidgetDrag: (CellItem.Widget, Offset, Offset) -> Unit = { _, _, _ -> },
+    onMoveWidgetDrag: (Offset) -> Unit = {},
+    onEndWidgetDrag: (Offset) -> Unit = {},
+    onCancelWidgetDrag: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -155,8 +166,9 @@ fun HomeWithDrawerScreen(
     var currentPage by remember { mutableIntStateOf(0) }
     var hasCreatedNewPageThisDrag by remember { mutableStateOf(false) }
 
-    LaunchedEffect(dragState.isDragging) {
-        if (!dragState.isDragging) {
+    val anyDragActive = dragState.isDragging || isWidgetDragging
+    LaunchedEffect(anyDragActive) {
+        if (!anyDragActive) {
             hasCreatedNewPageThisDrag = false
         }
     }
@@ -346,19 +358,19 @@ fun HomeWithDrawerScreen(
                     maxOf(1, maxOccupied + 1, maxWidgetPage + 1, maxExplicit + 1)
                 }
                 var minPageCountDuringDrag by remember { mutableIntStateOf(computedBasePageCount) }
-                LaunchedEffect(dragState.isDragging, computedBasePageCount) {
-                    if (!dragState.isDragging) {
+                LaunchedEffect(anyDragActive, computedBasePageCount) {
+                    if (!anyDragActive) {
                         minPageCountDuringDrag = computedBasePageCount
                     } else if (computedBasePageCount > minPageCountDuringDrag) {
                         minPageCountDuringDrag = computedBasePageCount
                     }
                 }
-                val basePageCount = if (dragState.isDragging) {
+                val basePageCount = if (anyDragActive) {
                     maxOf(computedBasePageCount, minPageCountDuringDrag)
                 } else {
                     computedBasePageCount
                 }
-                val pageCount = basePageCount + if (dragState.isDragging && hasCreatedNewPageThisDrag) 1 else 0
+                val pageCount = basePageCount + if (anyDragActive && hasCreatedNewPageThisDrag) 1 else 0
                 val isEditGrid = homeNavigationState == HomeNavigationState.EditGrid
                 val indicatorReservedDp = 32.dp
 
@@ -493,7 +505,7 @@ fun HomeWithDrawerScreen(
                                 .testTag("home_drawer_grid_area"),
                         )
 
-                        if (homeItems.isNotEmpty() || widgets.isNotEmpty() || dragState.isDragging || isEditGrid) {
+                        if (homeItems.isNotEmpty() || widgets.isNotEmpty() || anyDragActive || isEditGrid) {
                             val isDrawerClosedForPager by remember {
                                 derivedStateOf { currentDrawerProgress() <= 0.02f }
                             }
@@ -502,7 +514,7 @@ fun HomeWithDrawerScreen(
                                 beyondViewportPageCount = 1,
                                 contentPadding = PaddingValues(0.dp),
                                 pageSpacing = 0.dp,
-                                userScrollEnabled = !dragState.isDragging && isDrawerClosedForPager,
+                                userScrollEnabled = !anyDragActive && isDrawerClosedForPager,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .testTag("home_pager"),
@@ -567,6 +579,31 @@ fun HomeWithDrawerScreen(
                                         val actualRowHeight = (maxHeight / rows).coerceAtLeast(1.dp)
                                         val cellStepX = actualCellWidth + actualColumnSpacing
                                         val cellStepY = actualRowHeight
+
+                                        val cellWidthPx = with(density) { actualCellWidth.toPx() }
+                                        val colSpacingPx = with(density) { actualColumnSpacing.toPx() }
+                                        val rowHeightPx = with(density) { actualRowHeight.toPx() }
+                                        LaunchedEffect(
+                                            pageIndex,
+                                            pagerState.currentPage,
+                                            localHomeGridBounds,
+                                            cellWidthPx,
+                                            colSpacingPx,
+                                            rowHeightPx,
+                                        ) {
+                                            val bounds = localHomeGridBounds
+                                            if (pageIndex == pagerState.currentPage && bounds != null && bounds.width > 0f && bounds.height > 0f) {
+                                                onRegisterHomeGridMetrics(
+                                                    HomeGridLayoutMetrics(
+                                                        gridBoundsInRoot = bounds,
+                                                        page = pageIndex,
+                                                        cellWidthPx = cellWidthPx,
+                                                        columnSpacingPx = colSpacingPx,
+                                                        rowHeightPx = rowHeightPx,
+                                                    )
+                                                )
+                                            }
+                                        }
 
                                         // Underlay: empty cell anchors and active drop slot highlight
                                         Column(
@@ -678,7 +715,7 @@ fun HomeWithDrawerScreen(
                                         }
 
                                         // Experimental multi-cell widgets (empty list whenever debug flag is false)
-                                        if (pageWidgets.isNotEmpty()) {
+                                        if (pageWidgets.isNotEmpty() && maxWidth > 0.dp && maxHeight > 0.dp) {
                                             pageWidgets.forEach { widget ->
                                                 key(widget.id) {
                                                     val safeSpanX = widget.spanX.coerceIn(1, columns)
@@ -696,7 +733,14 @@ fun HomeWithDrawerScreen(
                                                         getCachedIcon = getCachedIcon,
                                                         rootCoordinates = rootCoordinates,
                                                         onShowWidgetContextMenu = onShowWidgetContextMenu,
+                                                        onRebindWidget = onRebindWidget,
+                                                        isHiddenForDrag = widget.id == activeDraggingWidgetId,
+                                                        onStartWidgetDrag = onStartWidgetDrag,
+                                                        onMoveWidgetDrag = onMoveWidgetDrag,
+                                                        onEndWidgetDrag = onEndWidgetDrag,
+                                                        onCancelWidgetDrag = onCancelWidgetDrag,
                                                         modifier = Modifier
+                                                            .zIndex(1f)
                                                             .offset(
                                                                 x = cellStepX * safeCol,
                                                                 y = cellStepY * safeRow,
@@ -712,8 +756,8 @@ fun HomeWithDrawerScreen(
                         }
 
                         EdgeDropZonesOverlay(
-                            isDragging = dragState.isDragging,
-                            fingerPosition = dragState.fingerPosition,
+                            isDragging = anyDragActive,
+                            fingerPosition = if (isWidgetDragging) widgetDragFingerPosition else dragState.fingerPosition,
                             pagerState = pagerState,
                             displayPageCount = pageCount,
                             hasCreatedNewPageThisDrag = hasCreatedNewPageThisDrag,

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.util.Log
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
@@ -21,18 +24,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -48,6 +54,7 @@ import com.example.R
 import com.example.model.AppInfo
 import com.example.model.CellItem
 import com.example.model.ProcessedAppIcon
+import com.example.ui.util.AppDebugLog
 import com.example.ui.util.RepixelHaptics
 import com.example.widgets.RepixelAppWidgetHostView
 import com.example.widgets.RepixelWidgetHost
@@ -58,9 +65,15 @@ private val WIDGET_OUTER_PADDING = 4.dp
 
 /**
  * Renders a placed [CellItem.Widget] inside the Home grid using an [AndroidView] backed by
- * [RepixelWidgetHost]. Falls back gracefully to a lightweight Material 3 Expressive surface
- * when the provider is unavailable (or in headless tests) so long-press "Become icon" remains
- * accessible at all times.
+ * [RepixelWidgetHost].
+ *
+ * Guarantees:
+ * - [AndroidView] always uses `Modifier.fillMaxSize()` and its hosted [RepixelAppWidgetHostView]
+ *   receives explicit `MATCH_PARENT × MATCH_PARENT` [ViewGroup.LayoutParams].
+ * - `updateWidgetSize()` is ONLY invoked once real positive (`> 0 dp`) inner bounds exist.
+ * - Falls back cleanly to a lightweight Material 3 Expressive card if `providerInfo` is null,
+ *   `widgetHost` is null, or `createView()` fails/produces an empty view, while keeping
+ *   long-press "Become icon" accessible at all times.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -72,43 +85,83 @@ fun WidgetGridHostCell(
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     rootCoordinates: () -> LayoutCoordinates?,
     onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit,
+    onRebindWidget: (CellItem.Widget) -> Unit = {},
+    isHiddenForDrag: Boolean = false,
+    onStartWidgetDrag: (CellItem.Widget, Offset, Offset) -> Unit = { _, _, _ -> },
+    onMoveWidgetDrag: (Offset) -> Unit = {},
+    onEndWidgetDrag: (Offset) -> Unit = {},
+    onCancelWidgetDrag: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val currentWidget by rememberUpdatedState(widget)
     val currentOnShowMenu by rememberUpdatedState(onShowWidgetContextMenu)
+    val currentOnRebind by rememberUpdatedState(onRebindWidget)
+    val currentOnStartDrag by rememberUpdatedState(onStartWidgetDrag)
+    val currentOnMoveDrag by rememberUpdatedState(onMoveWidgetDrag)
+    val currentOnEndDrag by rememberUpdatedState(onEndWidgetDrag)
+    val currentOnCancelDrag by rememberUpdatedState(onCancelWidgetDrag)
     var cellBoundsInRoot by remember(widget.id) { mutableStateOf(Rect.Zero) }
 
-    val innerWidthDp = (widthDp - WIDGET_OUTER_PADDING * 2).coerceAtLeast(1.dp)
-    val innerHeightDp = (heightDp - WIDGET_OUTER_PADDING * 2).coerceAtLeast(1.dp)
+    fun rawScreenToRootOffset(rawX: Float, rawY: Float): Offset {
+        val loc = IntArray(2)
+        view.getLocationOnScreen(loc)
+        return Offset(rawX - loc[0].toFloat(), rawY - loc[1].toFloat())
+    }
+
+    val innerWidthDpInt = (widthDp - WIDGET_OUTER_PADDING * 2).value.roundToInt()
+    val innerHeightDpInt = (heightDp - WIDGET_OUTER_PADDING * 2).value.roundToInt()
     val displayLabel = widget.label.ifBlank {
         widget.sourceApp?.label ?: widget.sourcePackageName.substringAfterLast('.')
     }
     val widgetCd = stringResource(R.string.cd_widget_container, displayLabel)
 
-    val providerInfo = widget.providerInfo
-    val hostView: RepixelAppWidgetHostView? = remember(widget.appWidgetId, providerInfo, widgetHost) {
-        if (widgetHost != null && providerInfo != null) {
-            widgetHost.createOrReuseHostView(context, widget.appWidgetId, providerInfo)
-        } else {
-            null
-        }
+    val resolvedProviderInfo = remember(
+        widget.appWidgetId,
+        widget.providerInfo,
+        widgetHost,
+    ) {
+        widget.providerInfo ?: widgetHost?.getBoundProviderInfo(widget.appWidgetId)
     }
 
-    LaunchedEffect(hostView, innerWidthDp, innerHeightDp) {
-        if (hostView != null && widgetHost != null) {
-            widgetHost.updateWidgetSize(
+    var activeHostView by remember(widget.appWidgetId, resolvedProviderInfo, widgetHost) {
+        mutableStateOf<RepixelAppWidgetHostView?>(null)
+    }
+    var createFailed by remember(widget.appWidgetId, resolvedProviderInfo, widgetHost) {
+        mutableStateOf(false)
+    }
+    var liveChildCount by remember(widget.appWidgetId, resolvedProviderInfo, widgetHost) {
+        mutableIntStateOf(0)
+    }
+
+    LaunchedEffect(widget.appWidgetId, resolvedProviderInfo, widgetHost, innerWidthDpInt, innerHeightDpInt) {
+        val msg = "WidgetGridHostCell state id=${widget.appWidgetId} " +
+            "provider=${resolvedProviderInfo?.provider?.flattenToShortString()} " +
+            "hostNonNull=${widgetHost != null} isListening=${widgetHost?.isListening == true} " +
+            "innerDp=${innerWidthDpInt}x${innerHeightDpInt} " +
+            "hostViewChildCount=${activeHostView?.childCount ?: -1} " +
+            "measured=${activeHostView?.measuredWidth ?: 0}x${activeHostView?.measuredHeight ?: 0}"
+        Log.d(RepixelWidgetHost.LOG_TAG, msg)
+        AppDebugLog.log(RepixelWidgetHost.LOG_TAG, msg)
+    }
+
+    LaunchedEffect(activeHostView, widgetHost, innerWidthDpInt, innerHeightDpInt) {
+        val host = widgetHost ?: return@LaunchedEffect
+        val hostView = activeHostView ?: return@LaunchedEffect
+        if (innerWidthDpInt > 0 && innerHeightDpInt > 0) {
+            host.updateWidgetSize(
                 hostView = hostView,
-                widthDp = innerWidthDp.value.roundToInt(),
-                heightDp = innerHeightDp.value.roundToInt(),
+                widthDp = innerWidthDpInt,
+                heightDp = innerHeightDpInt,
             )
+            liveChildCount = hostView.childCount
         }
     }
 
     Box(
         modifier = modifier
+            .alpha(if (isHiddenForDrag) 0f else 1f)
             .padding(WIDGET_OUTER_PADDING)
             .onGloballyPositioned { coords ->
                 cellBoundsInRoot = coords.relativeBoundsTo(rootCoordinates())
@@ -117,107 +170,239 @@ fun WidgetGridHostCell(
             .semantics { contentDescription = widgetCd }
             .testTag("home_widget_${widget.id}"),
     ) {
-        if (hostView != null) {
-            AndroidView(
-                factory = {
-                    hostView.apply {
-                        onWidgetLongPress = { _, _ ->
-                            val anchor = if (cellBoundsInRoot != Rect.Zero) {
-                                cellBoundsInRoot
-                            } else {
-                                Rect(0f, 0f, width.toFloat(), height.toFloat())
-                            }
-                            currentOnShowMenu(currentWidget, anchor)
+        val host = widgetHost
+        val provider = resolvedProviderInfo
+        val canAttemptLiveHost = host != null && provider != null && !createFailed
+
+        if (canAttemptLiveHost) {
+            // Render subtle fallback card underneath while RemoteViews inflates so the tile is
+            // never invisible if a provider delays its first update or returns an empty view.
+            if (liveChildCount == 0) {
+                WidgetFallbackCard(
+                    widget = widget,
+                    displayLabel = displayLabel,
+                    getCachedIcon = getCachedIcon,
+                    onLongPress = {
+                        RepixelHaptics.performLongPress(view, haptic)
+                        currentOnShowMenu(currentWidget, cellBoundsInRoot)
+                    },
+                )
+            }
+
+            key(widget.appWidgetId, provider.provider?.flattenToShortString(), host) {
+                AndroidView(
+                    factory = { ctx ->
+                        val container = FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                         }
-                    }
-                },
-                update = { activeView ->
-                    activeView.onWidgetLongPress = { _, _ ->
-                        val anchor = if (cellBoundsInRoot != Rect.Zero) {
-                            cellBoundsInRoot
+                        val created = host.createOrReuseHostView(ctx, widget.appWidgetId, provider)
+                        if (created == null) {
+                            createFailed = true
+                            val failMsg = "WidgetGridHostCell factory failed: id=${widget.appWidgetId} " +
+                                "provider=${provider.provider?.flattenToShortString()}"
+                            Log.w(RepixelWidgetHost.LOG_TAG, failMsg)
+                            AppDebugLog.log(RepixelWidgetHost.LOG_TAG, failMsg)
                         } else {
-                            Rect(0f, 0f, activeView.width.toFloat(), activeView.height.toFloat())
+                            created.layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            created.setPadding(0, 0, 0, 0)
+                            created.onWidgetLongPress = { _, _ ->
+                                val anchor = if (cellBoundsInRoot != Rect.Zero) {
+                                    cellBoundsInRoot
+                                } else {
+                                    Rect(0f, 0f, created.width.toFloat(), created.height.toFloat())
+                                }
+                                currentOnShowMenu(currentWidget, anchor)
+                            }
+                            created.onWidgetDragStart = { rawX, rawY ->
+                                val rootPos = rawScreenToRootOffset(rawX, rawY)
+                                val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
+                                    Offset(
+                                        x = (rootPos.x - cellBoundsInRoot.left).coerceIn(0f, cellBoundsInRoot.width),
+                                        y = (rootPos.y - cellBoundsInRoot.top).coerceIn(0f, cellBoundsInRoot.height),
+                                    )
+                                } else {
+                                    Offset(created.width / 2f, created.height / 2f)
+                                }
+                                currentOnStartDrag(currentWidget, rootPos, grabOffset)
+                            }
+                            created.onWidgetDragMove = { rawX, rawY ->
+                                currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                            }
+                            created.onWidgetDragEnd = { rawX, rawY ->
+                                currentOnEndDrag(rawScreenToRootOffset(rawX, rawY))
+                            }
+                            created.onWidgetDragCancel = {
+                                currentOnCancelDrag()
+                            }
+                            created.onContentUpdated = { updatedView ->
+                                liveChildCount = updatedView.childCount
+                            }
+                            container.addView(created)
+                            activeHostView = created
+                            liveChildCount = created.childCount
+                            if (innerWidthDpInt > 0 && innerHeightDpInt > 0) {
+                                host.updateWidgetSize(created, innerWidthDpInt, innerHeightDpInt)
+                            }
                         }
-                        currentOnShowMenu(currentWidget, anchor)
+                        container
+                    },
+                    update = { container ->
+                        val hostView = (container.getChildAt(0) as? RepixelAppWidgetHostView)
+                            ?: activeHostView
+                        if (hostView != null) {
+                            if (hostView.layoutParams == null ||
+                                hostView.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT ||
+                                hostView.layoutParams.height != ViewGroup.LayoutParams.MATCH_PARENT
+                            ) {
+                                hostView.layoutParams = FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                )
+                            }
+                            hostView.onWidgetLongPress = { _, _ ->
+                                val anchor = if (cellBoundsInRoot != Rect.Zero) {
+                                    cellBoundsInRoot
+                                } else {
+                                    Rect(0f, 0f, hostView.width.toFloat(), hostView.height.toFloat())
+                                }
+                                currentOnShowMenu(currentWidget, anchor)
+                            }
+                            hostView.onWidgetDragStart = { rawX, rawY ->
+                                val rootPos = rawScreenToRootOffset(rawX, rawY)
+                                val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
+                                    Offset(
+                                        x = (rootPos.x - cellBoundsInRoot.left).coerceIn(0f, cellBoundsInRoot.width),
+                                        y = (rootPos.y - cellBoundsInRoot.top).coerceIn(0f, cellBoundsInRoot.height),
+                                    )
+                                } else {
+                                    Offset(hostView.width / 2f, hostView.height / 2f)
+                                }
+                                currentOnStartDrag(currentWidget, rootPos, grabOffset)
+                            }
+                            hostView.onWidgetDragMove = { rawX, rawY ->
+                                currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                            }
+                            hostView.onWidgetDragEnd = { rawX, rawY ->
+                                currentOnEndDrag(rawScreenToRootOffset(rawX, rawY))
+                            }
+                            hostView.onWidgetDragCancel = {
+                                currentOnCancelDrag()
+                            }
+                            hostView.onContentUpdated = { updatedView ->
+                                liveChildCount = updatedView.childCount
+                            }
+                            liveChildCount = hostView.childCount
+                        }
+                    },
+                    onRelease = { container ->
+                        container.removeAllViews()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            WidgetFallbackCard(
+                widget = widget,
+                displayLabel = displayLabel,
+                getCachedIcon = getCachedIcon,
+                onClick = {
+                    if (resolvedProviderInfo == null) {
+                        currentOnRebind(currentWidget)
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                onLongPress = {
+                    RepixelHaptics.performLongPress(view, haptic)
+                    currentOnShowMenu(currentWidget, cellBoundsInRoot)
+                },
             )
-        } else {
-            val cachedIcon = widget.sourceApp?.let { getCachedIcon(it) }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WidgetFallbackCard(
+    widget: CellItem.Widget,
+    displayLabel: String,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    onClick: () -> Unit = {},
+    onLongPress: () -> Unit,
+) {
+    val cachedIcon = widget.sourceApp?.let { getCachedIcon(it) }
+    Surface(
+        shape = RoundedCornerShape(WIDGET_CORNER_RADIUS),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxSize()
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongPress,
+            )
+            .testTag("home_widget_fallback_${widget.id}"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (cachedIcon != null) {
+                    Image(
+                        bitmap = cachedIcon.bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Text(
+                    text = displayLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             Surface(
-                shape = RoundedCornerShape(WIDGET_CORNER_RADIUS),
-                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .combinedClickable(
-                        onClick = {},
-                        onLongClick = {
-                            RepixelHaptics.performLongPress(view, haptic)
-                            currentOnShowMenu(currentWidget, cellBoundsInRoot)
-                        },
-                    )
-                    .testTag("home_widget_fallback_${widget.id}"),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.Start,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (cachedIcon != null) {
-                            Image(
-                                bitmap = cachedIcon.bitmap,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .clip(CircleShape),
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Widgets,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Text(
-                            text = displayLabel,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.widget_picker_span_badge,
-                                widget.spanX,
-                                widget.spanY,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(
+                        R.string.widget_picker_span_badge,
+                        widget.spanX,
+                        widget.spanY,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
             }
         }
     }

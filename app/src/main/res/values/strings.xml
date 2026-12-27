@@ -366,4 +366,10 @@
     <string name="widget_bind_failed_notice">Could not add widget</string>
     <string name="widget_auto_arrange_paused_notice">Auto-arrange paused for widgets</string>
     <string name="cd_widget_container">%1$s widget</string>
+    <string name="cd_widget_resize_frame">Resize %1$s widget</string>
+    <string name="cd_widget_resize_handle_left">Resize widget left edge</string>
+    <string name="cd_widget_resize_handle_right">Resize widget right edge</string>
+    <string name="cd_widget_resize_handle_top">Resize widget top edge</string>
+    <string name="cd_widget_resize_handle_bottom">Resize widget bottom edge</string>
+    <string name="cd_widget_resize_dismiss">Exit widget resize mode</string>
 </resources>

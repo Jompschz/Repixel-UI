@@ -347,6 +347,55 @@ sealed interface CellItem {
 }
 
 @Immutable
+data class WidgetResizeBounds(
+    val canResizeHorizontal: Boolean,
+    val canResizeVertical: Boolean,
+    val minSpanX: Int,
+    val minSpanY: Int,
+    val maxSpanX: Int,
+    val maxSpanY: Int,
+) {
+    val isResizable: Boolean
+        get() = canResizeHorizontal || canResizeVertical
+}
+
+enum class WidgetResizeEdge {
+    LEFT,
+    RIGHT,
+    TOP,
+    BOTTOM,
+}
+
+@Immutable
+data class WidgetDragState(
+    val isDragging: Boolean = false,
+    val draggedWidget: CellItem.Widget? = null,
+    val fingerPosition: Offset = Offset.Zero,
+    val pointerGrabOffsetInWidget: Offset = Offset.Zero,
+    val previewPage: Int = 0,
+    val previewCol: Int = 0,
+    val previewRow: Int = 0,
+    val isDropValid: Boolean = true,
+)
+
+@Immutable
+data class HomeGridLayoutMetrics(
+    val gridBoundsInRoot: Rect = Rect.Zero,
+    val page: Int = 0,
+    val cellWidthPx: Float = 0f,
+    val columnSpacingPx: Float = 0f,
+    val rowHeightPx: Float = 0f,
+) {
+    val cellStepXPx: Float get() = cellWidthPx + columnSpacingPx
+    val cellStepYPx: Float get() = rowHeightPx
+    val isValid: Boolean
+        get() = gridBoundsInRoot.width > 0f &&
+            gridBoundsInRoot.height > 0f &&
+            cellWidthPx > 0f &&
+            rowHeightPx > 0f
+}
+
+@Immutable
 data class WidgetContextMenuState(
     val widget: CellItem.Widget,
     val anchorBounds: Rect,

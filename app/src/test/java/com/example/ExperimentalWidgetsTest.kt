@@ -4,16 +4,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppIconSizeOption
@@ -643,5 +646,445 @@ class ExperimentalWidgetsTest {
         assertEquals(listOf(10), removedIds)
         assertEquals(1, afterDelete.size)
         assertEquals(1, afterDelete.first().page)
+    }
+
+    @Test
+    fun hostViewHasMatchParentLayoutParamsAndWidgetCellRendersOnHomeGrid() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val hostView = com.example.widgets.RepixelAppWidgetHostView(context)
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, hostView.layoutParams.width)
+        assertEquals(android.view.ViewGroup.LayoutParams.MATCH_PARENT, hostView.layoutParams.height)
+
+        val app = sampleApp(11)
+        val widget = CellItem.Widget(
+            id = "w_live_grid",
+            appWidgetId = 111,
+            providerInfo = null,
+            providerComponentKey = "com.example.app11/.Widget",
+            sourcePackageName = app.packageName,
+            sourceComponentKey = app.componentKey,
+            sourceApp = app,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                com.example.ui.screens.HomeWithDrawerScreen(
+                    homeItems = emptyList(),
+                    dockSlots = listOf(null, null, null, null),
+                    gridSize = HomeGridSize.GRID_4X6,
+                    iconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    drawerProgress = { 0f },
+                    dragState = com.example.model.DragState(),
+                    activeDropTarget = com.example.model.DropTarget.None,
+                    activeDraggingItemId = null,
+                    dropImpactEvent = null,
+                    pagerResetTrigger = 0,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    rootCoordinates = { null },
+                    onRegisterHomeGrid = { _, _ -> },
+                    onRegisterDockBounds = {},
+                    onRegisterDockSlotBounds = { _, _ -> },
+                    onStartHomeItemDrag = { _, _ -> },
+                    onStartDockSlotDrag = { _, _, _ -> },
+                    onAppClick = {},
+                    onAppLongClick = {},
+                    onInteractiveDrawerDrag = { _, _ -> },
+                    onInteractiveDrawerRelease = {},
+                    onInteractiveDrawerCancel = {},
+                    onShowHomeContextMenu = { _, _ -> },
+                    onDismissHomeContextMenu = {},
+                    onOpenSettings = {},
+                    widgets = listOf(widget),
+                    widgetHost = null,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_widget_w_live_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_widget_fallback_w_live_grid").assertIsDisplayed()
+    }
+
+    @Test
+    fun unboundWidgetIdReturnsNullFromHostAndFallbackCardTriggersRebind() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val host = RepixelWidgetHost(context)
+        val dummyProviderInfo = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.app12", "com.example.app12.Widget")
+        }
+
+        // Unallocated/unbound appWidgetId=2 must return null and refuse createOrReuseHostView
+        assertEquals(null, host.getBoundProviderInfo(2))
+        assertEquals(null, host.createOrReuseHostView(context, 2, dummyProviderInfo))
+
+        val app = sampleApp(12)
+        val unboundWidget = CellItem.Widget(
+            id = "w_stale_2",
+            appWidgetId = 2,
+            providerInfo = null,
+            providerComponentKey = "com.example.app12/.Widget",
+            sourcePackageName = app.packageName,
+            sourceComponentKey = app.componentKey,
+            sourceApp = app,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        var rebindRequestedFor: CellItem.Widget? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                com.example.ui.screens.HomeWithDrawerScreen(
+                    homeItems = emptyList(),
+                    dockSlots = listOf(null, null, null, null),
+                    gridSize = HomeGridSize.GRID_4X6,
+                    iconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    drawerProgress = { 0f },
+                    dragState = com.example.model.DragState(),
+                    activeDropTarget = com.example.model.DropTarget.None,
+                    activeDraggingItemId = null,
+                    dropImpactEvent = null,
+                    pagerResetTrigger = 0,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    rootCoordinates = { null },
+                    onRegisterHomeGrid = { _, _ -> },
+                    onRegisterDockBounds = {},
+                    onRegisterDockSlotBounds = { _, _ -> },
+                    onStartHomeItemDrag = { _, _ -> },
+                    onStartDockSlotDrag = { _, _, _ -> },
+                    onAppClick = {},
+                    onAppLongClick = {},
+                    onInteractiveDrawerDrag = { _, _ -> },
+                    onInteractiveDrawerRelease = {},
+                    onInteractiveDrawerCancel = {},
+                    onShowHomeContextMenu = { _, _ -> },
+                    onDismissHomeContextMenu = {},
+                    onOpenSettings = {},
+                    widgets = listOf(unboundWidget),
+                    widgetHost = host,
+                    onRebindWidget = { rebindRequestedFor = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("home_widget_fallback_w_stale_2")
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(unboundWidget, rebindRequestedFor)
+    }
+
+    @Test
+    fun widgetResizeBoundsRespectProviderResizeModeAndGridLimits() {
+        val grid = HomeGridSize.GRID_4X6
+
+        val none = RepixelWidgetHost.computeWidgetResizeBoundsFromMetrics(
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_NONE,
+            minResizeWidthDp = 40,
+            minResizeHeightDp = 40,
+            maxResizeWidthDp = 400,
+            maxResizeHeightDp = 400,
+            currentSpanX = 2,
+            currentSpanY = 2,
+            gridSize = grid,
+        )
+        assertFalse(none.isResizable)
+        assertFalse(none.canResizeHorizontal)
+        assertFalse(none.canResizeVertical)
+        assertEquals(2, none.minSpanX)
+        assertEquals(2, none.maxSpanX)
+        assertEquals(2, none.minSpanY)
+        assertEquals(2, none.maxSpanY)
+
+        val horiz = RepixelWidgetHost.computeWidgetResizeBoundsFromMetrics(
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL,
+            minResizeWidthDp = 110, // 2 cells
+            minResizeHeightDp = 40,
+            maxResizeWidthDp = 180, // 3 cells
+            maxResizeHeightDp = 400,
+            currentSpanX = 2,
+            currentSpanY = 2,
+            gridSize = grid,
+        )
+        assertTrue(horiz.canResizeHorizontal)
+        assertFalse(horiz.canResizeVertical)
+        assertEquals(2, horiz.minSpanX)
+        assertEquals(3, horiz.maxSpanX)
+        assertEquals(2, horiz.minSpanY)
+        assertEquals(2, horiz.maxSpanY)
+
+        val bothClamped = RepixelWidgetHost.computeWidgetResizeBoundsFromMetrics(
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH,
+            minResizeWidthDp = 40, // 1 cell
+            minResizeHeightDp = 110, // 2 cells
+            maxResizeWidthDp = 900, // exceeds grid -> clamp to 4
+            maxResizeHeightDp = 900, // exceeds grid -> clamp to 6
+            currentSpanX = 2,
+            currentSpanY = 2,
+            gridSize = grid,
+        )
+        assertTrue(bothClamped.canResizeHorizontal)
+        assertTrue(bothClamped.canResizeVertical)
+        assertEquals(1, bothClamped.minSpanX)
+        assertEquals(4, bothClamped.maxSpanX)
+        assertEquals(2, bothClamped.minSpanY)
+        assertEquals(6, bothClamped.maxSpanY)
+    }
+
+    @Test
+    fun resizeWidgetCascadesOverlappingAppsAndRejectsWidgetOverlap() {
+        val grid = HomeGridSize.GRID_4X6
+        val widgetA = WidgetPlacement(
+            id = "wA",
+            appWidgetId = 10,
+            providerComponentKey = "com.example.a/.W",
+            sourcePackageName = "com.example.a",
+            page = 0,
+            column = 0,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val widgetB = WidgetPlacement(
+            id = "wB",
+            appWidgetId = 11,
+            providerComponentKey = "com.example.b/.W",
+            sourcePackageName = "com.example.b",
+            page = 0,
+            column = 3,
+            row = 0,
+            spanX = 1,
+            spanY = 2,
+        )
+        val appInPath = HomeItemPlacement(
+            packageName = "com.example.app1",
+            componentKey = "com.example.app1/.Main",
+            page = 0,
+            column = 2,
+            row = 0,
+            id = "app1",
+        )
+        val bounds = com.example.model.WidgetResizeBounds(
+            canResizeHorizontal = true,
+            canResizeVertical = true,
+            minSpanX = 1,
+            minSpanY = 1,
+            maxSpanX = 4,
+            maxSpanY = 4,
+        )
+
+        // Expanding widgetA from 2x2 to 3x2 overlaps appInPath at (2,0) -> cascades appInPath safely
+        val expanded = LauncherLayoutEngine.resizeWidgetWithHorizontalCascade(
+            currentPlacements = listOf(appInPath),
+            currentWidgets = listOf(widgetA, widgetB),
+            targetWidgetId = "wA",
+            newCol = 0,
+            newRow = 0,
+            newSpanX = 3,
+            newSpanY = 2,
+            gridSize = grid,
+            resizeBounds = bounds,
+        )
+        assertTrue(expanded != null)
+        assertEquals(3, expanded!!.placedWidget.spanX)
+        val blocked = LauncherLayoutEngine.widgetOccupiedCells(expanded.updatedWidgets, grid)
+        val movedApp = expanded.updatedPlacements.single()
+        assertFalse(Triple(movedApp.page, movedApp.column, movedApp.row) in blocked)
+
+        // Expanding widgetA to 4x2 would overlap widgetB at col=3 -> must be rejected (null)
+        val overlapRejected = LauncherLayoutEngine.resizeWidgetWithHorizontalCascade(
+            currentPlacements = listOf(appInPath),
+            currentWidgets = listOf(widgetA, widgetB),
+            targetWidgetId = "wA",
+            newCol = 0,
+            newRow = 0,
+            newSpanX = 4,
+            newSpanY = 2,
+            gridSize = grid,
+            resizeBounds = bounds,
+        )
+        assertEquals(null, overlapRejected)
+
+        // Snapped resize rect stops cleanly before widgetB when dragging right handle past col 3
+        val otherCells = LauncherLayoutEngine.widgetOccupiedCells(listOf(widgetB), grid)
+        val snapped = com.example.ui.components.computeSnappedResizeRect(
+            edge = com.example.model.WidgetResizeEdge.RIGHT,
+            startCol = 0,
+            startRow = 0,
+            startSpanX = 2,
+            startSpanY = 2,
+            page = 0,
+            dragDeltaXPx = 300f,
+            dragDeltaYPx = 0f,
+            cellStepXPx = 100f,
+            cellStepYPx = 100f,
+            gridSize = grid,
+            bounds = bounds,
+            otherWidgetCells = otherCells,
+        )
+        assertEquals(3, snapped.spanX)
+        assertEquals(0, snapped.col)
+    }
+
+    @Test
+    fun moveWidgetClampsAnchorToGridBoundsAndCascadesAppsAcrossPages() {
+        val grid = HomeGridSize.GRID_4X6
+        val metrics = com.example.model.HomeGridLayoutMetrics(
+            gridBoundsInRoot = Rect(0f, 0f, 400f, 600f),
+            page = 1,
+            cellWidthPx = 100f,
+            columnSpacingPx = 0f,
+            rowHeightPx = 100f,
+        )
+        // Drop near bottom-right corner for 2x2 widget clamps to (col=2, row=4)
+        val (clampedCol, clampedRow) = com.example.ui.components.computeWidgetDropAnchor(
+            widgetTopLeftInRoot = androidx.compose.ui.geometry.Offset(380f, 580f),
+            metrics = metrics,
+            spanX = 2,
+            spanY = 2,
+            gridSize = grid,
+        )
+        assertEquals(2, clampedCol)
+        assertEquals(4, clampedRow)
+
+        val widget = WidgetPlacement(
+            id = "wMove",
+            appWidgetId = 20,
+            providerComponentKey = "com.example.m/.W",
+            sourcePackageName = "com.example.m",
+            page = 0,
+            column = 0,
+            row = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val targetPageApp = HomeItemPlacement(
+            packageName = "com.example.app2",
+            componentKey = "com.example.app2/.Main",
+            page = 1,
+            column = 2,
+            row = 4,
+            id = "app2",
+        )
+        val moved = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
+            currentPlacements = listOf(targetPageApp),
+            currentWidgets = listOf(widget),
+            targetWidgetId = "wMove",
+            targetPage = 1,
+            targetCol = 3, // overflows -> clamped to 2
+            targetRow = 5, // overflows -> clamped to 4
+            gridSize = grid,
+        )
+        assertTrue(moved != null)
+        assertEquals(1, moved!!.placedWidget.page)
+        assertEquals(2, moved.placedWidget.column)
+        assertEquals(4, moved.placedWidget.row)
+        val blocked = LauncherLayoutEngine.widgetOccupiedCells(moved.updatedWidgets, grid)
+        val shiftedApp = moved.updatedPlacements.single()
+        assertFalse(Triple(shiftedApp.page, shiftedApp.column, shiftedApp.row) in blocked)
+    }
+
+    @Test
+    fun widgetResizeFrameShowsHandlesMatchingResizeModeAndDismissesOnOutsideTap() {
+        val app = sampleApp(15)
+        val widget = CellItem.Widget(
+            id = "w_frame",
+            appWidgetId = 150,
+            providerInfo = null,
+            providerComponentKey = "com.example.app15/.Widget",
+            sourcePackageName = app.packageName,
+            sourceComponentKey = app.componentKey,
+            sourceApp = app,
+            page = 0,
+            row = 1,
+            col = 1,
+            spanX = 2,
+            spanY = 2,
+        )
+        val metrics = com.example.model.HomeGridLayoutMetrics(
+            gridBoundsInRoot = Rect(0f, 0f, 400f, 600f),
+            page = 0,
+            cellWidthPx = 96f,
+            columnSpacingPx = 4f,
+            rowHeightPx = 100f,
+        )
+        var dismissed = false
+        var currentBounds by mutableStateOf(
+            com.example.model.WidgetResizeBounds(
+                canResizeHorizontal = true,
+                canResizeVertical = false,
+                minSpanX = 1,
+                minSpanY = 2,
+                maxSpanX = 4,
+                maxSpanY = 2,
+            )
+        )
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                com.example.ui.components.WidgetResizeFrameOverlay(
+                    widget = widget,
+                    gridMetrics = metrics,
+                    gridSize = HomeGridSize.GRID_4X6,
+                    resizeBounds = currentBounds,
+                    otherWidgetCells = emptySet(),
+                    onHandleDragStart = {},
+                    onPreviewResize = { _, _, _, _ -> },
+                    onCommitResize = { _, _, _, _ -> },
+                    onCancelResize = {},
+                    onStartWidgetDrag = { _, _, _ -> },
+                    onDismiss = { dismissed = true },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Horizontal-only mode shows left/right handles and hides top/bottom handles
+        composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+        composeRule.onNodeWithTag("widget_resize_handle_left").assertIsDisplayed()
+        composeRule.onNodeWithTag("widget_resize_handle_right").assertIsDisplayed()
+        composeRule.onNodeWithTag("widget_resize_handle_top").assertDoesNotExist()
+        composeRule.onNodeWithTag("widget_resize_handle_bottom").assertDoesNotExist()
+
+        // Switch to RESIZE_NONE -> all 4 handles hidden
+        currentBounds = com.example.model.WidgetResizeBounds(
+            canResizeHorizontal = false,
+            canResizeVertical = false,
+            minSpanX = 2,
+            minSpanY = 2,
+            maxSpanX = 2,
+            maxSpanY = 2,
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_resize_handle_left").assertDoesNotExist()
+        composeRule.onNodeWithTag("widget_resize_handle_right").assertDoesNotExist()
+        composeRule.onNodeWithTag("widget_resize_handle_top").assertDoesNotExist()
+        composeRule.onNodeWithTag("widget_resize_handle_bottom").assertDoesNotExist()
+
+        // Tapping inside the widget frame keeps resize mode open
+        composeRule.onNodeWithTag("widget_resize_frame").performClick()
+        composeRule.waitForIdle()
+        assertFalse(dismissed)
+
+        // Tapping outside the widget frame (top-left outside col 1..2, row 1..2) dismisses resize mode cleanly
+        composeRule.onNodeWithTag("widget_resize_dismiss_backdrop").performTouchInput {
+            click(Offset(10f, 10f))
+        }
+        composeRule.waitForIdle()
+        assertTrue(dismissed)
     }
 }

@@ -80,6 +80,7 @@ fun WidgetContextMenu(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     highLuminosity: Boolean = false,
+    showBackdrop: Boolean = true,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -118,7 +119,7 @@ fun WidgetContextMenu(
         }
     }
 
-    BackHandler(enabled = true) {
+    BackHandler(enabled = showBackdrop) {
         requestAnimatedDismiss()
     }
 
@@ -134,9 +135,15 @@ fun WidgetContextMenu(
         modifier = modifier
             .fillMaxSize()
             .zIndex(16f)
-            .pointerInput(menuState) {
-                detectTapGestures(onTap = { requestAnimatedDismiss() })
-            }
+            .then(
+                if (showBackdrop) {
+                    Modifier.pointerInput(menuState) {
+                        detectTapGestures(onTap = { requestAnimatedDismiss() })
+                    }
+                } else {
+                    Modifier
+                }
+            )
             .testTag("widget_context_menu_backdrop"),
     ) {
         val containerWidthPx = with(density) { maxWidth.toPx() }
