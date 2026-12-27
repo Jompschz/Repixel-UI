@@ -193,6 +193,10 @@ fun SettingsScreen(
     onResetCustomShapes: () -> Unit = {},
     isDrawerIconMorphEnabled: Boolean = true,
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
+    reiCategoryShapesEnabled: Boolean = false,
+    onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    reiShapePhysicsEnabled: Boolean = false,
+    onToggleReiShapePhysics: (Boolean) -> Unit = {},
     reiBaseShapeProbability: Int = 80,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
@@ -508,6 +512,20 @@ fun SettingsScreen(
                                     if (isDrawerIconMorphEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleDrawerIconMorph(enabled)
+                                    }
+                                },
+                                reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                onToggleReiCategoryShapes = { enabled ->
+                                    if (reiCategoryShapesEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleReiCategoryShapes(enabled)
+                                    }
+                                },
+                                reiShapePhysicsEnabled = reiShapePhysicsEnabled,
+                                onToggleReiShapePhysics = { enabled ->
+                                    if (reiShapePhysicsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleReiShapePhysics(enabled)
                                     }
                                 },
                             )

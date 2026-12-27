@@ -146,6 +146,16 @@ class LauncherViewModel(
     )
     val isDrawerIconMorphEnabled: StateFlow<Boolean> = _isDrawerIconMorphEnabled.asStateFlow()
 
+    private val _reiCategoryShapesEnabled = MutableStateFlow(
+        uiShapePrefs.getBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, false)
+    )
+    val reiCategoryShapesEnabled: StateFlow<Boolean> = _reiCategoryShapesEnabled.asStateFlow()
+
+    private val _reiShapePhysicsEnabled = MutableStateFlow(
+        uiShapePrefs.getBoolean(KEY_REI_SHAPE_PHYSICS_ENABLED, false)
+    )
+    val reiShapePhysicsEnabled: StateFlow<Boolean> = _reiShapePhysicsEnabled.asStateFlow()
+
     private val _debugFlags = MutableStateFlow(
         DebugFlags(
             morphStartThreshold = uiShapePrefs
@@ -194,6 +204,22 @@ class LauncherViewModel(
         _isDrawerIconMorphEnabled.value = enabled
         uiShapePrefs.edit()
             .putBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setReiCategoryShapesEnabled(enabled: Boolean) {
+        if (_reiCategoryShapesEnabled.value == enabled) return
+        _reiCategoryShapesEnabled.value = enabled
+        uiShapePrefs.edit()
+            .putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setReiShapePhysicsEnabled(enabled: Boolean) {
+        if (_reiShapePhysicsEnabled.value == enabled) return
+        _reiShapePhysicsEnabled.value = enabled
+        uiShapePrefs.edit()
+            .putBoolean(KEY_REI_SHAPE_PHYSICS_ENABLED, enabled)
             .apply()
     }
 
@@ -1838,6 +1864,8 @@ class LauncherViewModel(
         const val KEY_REI_ENABLED_ACCENT_SHAPES = "rei_enabled_accent_shapes"
         const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
+        const val KEY_REI_CATEGORY_SHAPES_ENABLED = "rei_category_shapes_enabled"
+        const val KEY_REI_SHAPE_PHYSICS_ENABLED = "rei_shape_physics_enabled"
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val KEY_DEBUG_USE_OPTIMIZED_DRAWER = "debug_use_optimized_drawer"
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"

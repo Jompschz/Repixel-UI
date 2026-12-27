@@ -133,14 +133,18 @@ import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
+import com.example.ui.components.LocalReiCategoryShapesEnabled
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
 import com.example.ui.components.LocalReiEnabledAccentShapes
 import com.example.ui.components.LocalReiSeed
+import com.example.ui.components.LocalReiShapePhysicsEnabled
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.getCachedIconMorph
 import com.example.ui.components.notificationAura
+import com.example.ui.components.rei.DrawerShapePhysicsDefaults
+import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveAuraColor
@@ -711,6 +715,22 @@ fun OptimizedAppDrawer(
                                     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
                                     val reiBaseShape = LocalReiBaseShape.current
                                     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
+                                    val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
+                                    val isShapePhysicsEnabled = LocalReiShapePhysicsEnabled.current
+                                    val shapePhysicsState = rememberDrawerShapePhysicsState(
+                                        enabled = isShapePhysicsEnabled,
+                                        gridState = gridState,
+                                    )
+                                    val scrollPhysicsTiltProvider: (() -> Float)? = remember(
+                                        isShapePhysicsEnabled,
+                                        shapePhysicsState,
+                                    ) {
+                                        if (isShapePhysicsEnabled) {
+                                            { shapePhysicsState.currentTiltDegrees }
+                                        } else {
+                                            null
+                                        }
+                                    }
                                     val baseShape = if (isReiEnabled) reiBaseShape else globalShape
 
                                     val monetBgArgb = (if (isDarkTheme) {
@@ -744,6 +764,7 @@ fun OptimizedAppDrawer(
                                         reiBaseShapeProbability,
                                         reiBaseShape,
                                         reiEnabledAccentShapes,
+                                        reiCategoryShapesEnabled,
                                     ) {
                                         OptimizedDrawerIconCache.prewarmAll(
                                             context = context,
@@ -760,6 +781,8 @@ fun OptimizedAppDrawer(
                                                     reiBaseShapeProbability = reiBaseShapeProbability,
                                                     reiBaseShape = reiBaseShape,
                                                     reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                    appCategory = app.shapeCategory,
+                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
                                                 )
                                                 OptimizedDrawerIconKey(
                                                     componentKey = app.componentKey,
@@ -825,6 +848,7 @@ fun OptimizedAppDrawer(
                                         verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .nestedScroll(shapePhysicsState.nestedScrollConnection)
                                             .graphicsLayer {
                                                 compositingStrategy = CompositingStrategy.Offscreen
                                             }
@@ -900,6 +924,7 @@ fun OptimizedAppDrawer(
                                             val effectiveShape = remember(
                                                 app.componentKey,
                                                 app.packageName,
+                                                app.shapeCategory,
                                                 globalShape,
                                                 manualOverride,
                                                 isReiEnabled,
@@ -908,6 +933,7 @@ fun OptimizedAppDrawer(
                                                 reiBaseShapeProbability,
                                                 reiBaseShape,
                                                 reiEnabledAccentShapes,
+                                                reiCategoryShapesEnabled,
                                             ) {
                                                 resolveEffectiveIconShape(
                                                     componentKey = app.componentKey,
@@ -920,6 +946,8 @@ fun OptimizedAppDrawer(
                                                     reiBaseShapeProbability = reiBaseShapeProbability,
                                                     reiBaseShape = reiBaseShape,
                                                     reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                    appCategory = app.shapeCategory,
+                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
                                                 )
                                             }
                                             val iconKey = remember(
@@ -1009,6 +1037,7 @@ fun OptimizedAppDrawer(
                                                 onDismissContextMenu = stableDismissContextMenu,
                                                 auraSettings = auraSettings,
                                                 auraRecord = appAuraMap[app.packageName],
+                                                scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
                                                 iconTestTag = if (isDrawerInteractive) {
                                                     "grid_icon_${app.packageName}"
                                                 } else {
@@ -1068,6 +1097,7 @@ private fun OptimizedDrawerAppItem(
     onDismissContextMenu: (() -> Unit)?,
     auraSettings: AuraSettings = AuraSettings(),
     auraRecord: AppAuraRecord? = null,
+    scrollPhysicsTiltProvider: (() -> Float)? = null,
     iconTestTag: String,
 ) {
     val context = LocalContext.current
@@ -1345,6 +1375,7 @@ private fun OptimizedDrawerAppItem(
             auraNotificationCount = auraNotificationCount,
             auraColor = auraColor,
             auraStyle = auraSettings.style,
+            scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
                 .testTag(iconTestTag),
@@ -1380,6 +1411,7 @@ private fun OptimizedDrawerIconGraphic(
     auraNotificationCount: Int = 0,
     auraColor: Color = Color.Transparent,
     auraStyle: AuraStyle = AuraStyle.SOFT,
+    scrollPhysicsTiltProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     val contentDescriptionText = stringResource(R.string.cd_app_icon, appLabel)
@@ -1402,8 +1434,15 @@ private fun OptimizedDrawerIconGraphic(
             modifier = modifier
                 .size(iconSize)
                 .graphicsLayer {
-                    scaleX = opticalScale
-                    scaleY = opticalScale
+                    val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                    val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                        (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    scaleX = opticalScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                    scaleY = opticalScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                    rotationZ = physicsTilt
                     clip = false
                 }
                 .then(auraModifier)
@@ -1416,14 +1455,21 @@ private fun OptimizedDrawerIconGraphic(
     if (!isMorphRenderingActive || effectiveShape == baseShape) {
         // Resting / scrolling path, or icon already in baseShape (press scale only, no random shape swap)
         val opticalScale = effectiveShape.visualScale
-        val restingModifier = if (isMorphRenderingActive || opticalScale != 1f) {
+        val restingModifier = if (isMorphRenderingActive || opticalScale != 1f || scrollPhysicsTiltProvider != null) {
             modifier
                 .size(iconSize)
                 .graphicsLayer {
                     val p = if (isMorphRenderingActive) touchMorphProgress.value.coerceIn(0f, 1f) else 0f
                     val pressScale = opticalScale * floatLerp(1f, 0.93f, p)
-                    scaleX = pressScale
-                    scaleY = pressScale
+                    val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                    val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                        (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                    scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                    rotationZ = physicsTilt
                     clip = false
                 }
                 .then(auraModifier)
@@ -1458,9 +1504,15 @@ private fun OptimizedDrawerIconGraphic(
                             fraction = p,
                         )
                         val pressScale = baseScale * floatLerp(1f, 0.93f, p)
-                        scaleX = pressScale
-                        scaleY = pressScale
-                        rotationZ = p * 10f
+                        val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                        val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                            (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                        scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                        rotationZ = p * 10f + physicsTilt
                         clip = false
                     }
                     .then(auraModifier),
@@ -1503,9 +1555,15 @@ private fun OptimizedDrawerIconGraphic(
                             fraction = p,
                         )
                         val pressScale = baseScale * floatLerp(1f, 0.93f, p)
-                        scaleX = pressScale
-                        scaleY = pressScale
-                        rotationZ = p * 10f
+                        val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                        val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                            (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                        scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                        rotationZ = p * 10f + physicsTilt
                         shape = if (activeMorph != null && p > 0.001f) {
                             MorphPolygonShape(
                                 morph = activeMorph,

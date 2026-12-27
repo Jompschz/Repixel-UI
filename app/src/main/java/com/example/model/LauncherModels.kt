@@ -72,6 +72,7 @@ enum class IconBevelStrength(val strokeWidthDp: Float) {
 enum class IconShape(val visualScale: Float) {
     CIRCLE(visualScale = 1.00f),
     SQUIRCLE(visualScale = 0.99f),
+    COOKIE_4_SIDED(visualScale = 1.06f),
     COOKIE_6_SIDED(visualScale = 1.09f),
     COOKIE_12_SIDED(visualScale = 1.07f),
     ROUNDED_HEXAGON(visualScale = 1.04f),
@@ -81,18 +82,24 @@ enum class IconShape(val visualScale: Float) {
     companion object {
         /**
          * Safely resolves a persisted [IconShape] name, migrating legacy shape identifiers
-         * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `CLOVER_4_LEAF` / `COOKIE_4_SIDED` / `SOFT_DIAMOND` /
+         * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `CLOVER_4_LEAF` / `SOFT_DIAMOND` /
          * `DIAMOND` -> [COOKIE_12_SIDED], `TEARDROP` -> [SLANTED_PILL]) and falling back to
          * [CIRCLE] for unknown values instead of throwing.
          */
         fun fromPersistedName(rawName: String?): IconShape = when (rawName) {
             "PILL_ARCH" -> ROUNDED_HEXAGON
-            "CLOVER_4_LEAF", "COOKIE_4_SIDED", "SOFT_DIAMOND", "DIAMOND" -> COOKIE_12_SIDED
+            "CLOVER_4_LEAF", "SOFT_DIAMOND", "DIAMOND" -> COOKIE_12_SIDED
             "TEARDROP" -> SLANTED_PILL
             null -> CIRCLE
             else -> entries.firstOrNull { it.name == rawName } ?: CIRCLE
         }
     }
+}
+
+enum class AppShapeCategory {
+    DEFAULT,
+    GAME,
+    SYSTEM,
 }
 
 enum class IconType {
@@ -113,6 +120,7 @@ data class AppInfo(
     val label: String,
     val packageName: String,
     val activityName: String,
+    val shapeCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
 ) {
     val componentKey: String
         get() = "$packageName/$activityName"

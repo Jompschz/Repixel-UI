@@ -46,9 +46,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.test.core.app.ApplicationProvider
+import android.content.pm.ApplicationInfo
+import android.os.Build
+import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AppShapeCategory
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeContextMenuState
@@ -58,6 +62,11 @@ import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ThemeMode
+import com.example.ui.components.rei.DrawerShapePhysicsDefaults
+import com.example.ui.components.rei.DrawerShapePhysicsState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.HomeIconContextMenu
@@ -122,7 +131,7 @@ class IconShapeMorphingTest {
 
     @Test
     fun allSixIconShapes_areNormalizedAndCached() {
-        assertEquals(6, IconShape.entries.size)
+        assertEquals(7, IconShape.entries.size)
         val bounds = FloatArray(4)
 
         IconShape.entries.forEach { shape ->
@@ -351,6 +360,7 @@ class IconShapeMorphingTest {
     fun iconShape_visualScaleMatchesExpectedOpticalCompensation() {
         assertEquals(1.00f, IconShape.CIRCLE.visualScale, 0.0001f)
         assertEquals(0.99f, IconShape.SQUIRCLE.visualScale, 0.0001f)
+        assertEquals(1.06f, IconShape.COOKIE_4_SIDED.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.ROUNDED_HEXAGON.visualScale, 0.0001f)
         assertEquals(1.07f, IconShape.COOKIE_12_SIDED.visualScale, 0.0001f)
@@ -361,7 +371,7 @@ class IconShapeMorphingTest {
     fun iconShape_fromPersistedNameMigratesLegacyShapesSafely() {
         assertEquals(IconShape.ROUNDED_HEXAGON, IconShape.fromPersistedName("PILL_ARCH"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("CLOVER_4_LEAF"))
-        assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("COOKIE_4_SIDED"))
+        assertEquals(IconShape.COOKIE_4_SIDED, IconShape.fromPersistedName("COOKIE_4_SIDED"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("SOFT_DIAMOND"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("DIAMOND"))
         assertEquals(IconShape.SLANTED_PILL, IconShape.fromPersistedName("TEARDROP"))
@@ -1335,7 +1345,7 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("rei_accent_shape_check_circle", useUnmergedTree = true)
             .assertDoesNotExist()
 
-        // All 5 accent shapes start checked with corner check badge visible
+        // All 6 accent shapes start checked with corner check badge visible
         IconShape.entries.filter { it != baseShape }.forEach { shape ->
             composeRule.onNodeWithTag("rei_accent_shape_option_${shape.name.lowercase()}")
                 .assertIsDisplayed()
@@ -1347,8 +1357,9 @@ class IconShapeMorphingTest {
             ).assertIsDisplayed()
         }
 
-        // Disable 4 accents, leaving only SQUIRCLE as the sole accent shape
+        // Disable 5 accents, leaving only SQUIRCLE as the sole accent shape
         listOf(
+            IconShape.COOKIE_4_SIDED,
             IconShape.COOKIE_6_SIDED,
             IconShape.COOKIE_12_SIDED,
             IconShape.ROUNDED_HEXAGON,
@@ -1474,9 +1485,10 @@ class IconShapeMorphingTest {
             initialVm.reiEnabledAccentShapes.value,
         )
 
-        // Disable 4 accents, leaving only COOKIE_12_SIDED as the single active accent
+        // Disable 5 accents, leaving only COOKIE_12_SIDED as the single active accent
         listOf(
             IconShape.SQUIRCLE,
+            IconShape.COOKIE_4_SIDED,
             IconShape.COOKIE_6_SIDED,
             IconShape.ROUNDED_HEXAGON,
             IconShape.SLANTED_PILL,
@@ -1662,6 +1674,7 @@ class IconShapeMorphingTest {
         // Visible right under BaseShapePicker even when REI is OFF; disabled when count == 0
         composeRule.onNodeWithTag("base_shape_settings_card").assertIsDisplayed()
         composeRule.onNodeWithTag("reset_custom_shapes_row")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
         composeRule.onNodeWithTag("reset_custom_shapes_subtitle", useUnmergedTree = true)
@@ -1671,12 +1684,13 @@ class IconShapeMorphingTest {
         customCount = 2
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reset_custom_shapes_row")
+            .performScrollTo()
             .assertIsDisplayed()
             .assertIsEnabled()
         composeRule.onNodeWithTag("reset_custom_shapes_subtitle", useUnmergedTree = true)
             .assertTextEquals("2 apps personalizadas")
 
-        composeRule.onNodeWithTag("reset_custom_shapes_row").performClick()
+        composeRule.onNodeWithTag("reset_custom_shapes_row").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("reset_custom_shapes_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("reset_custom_shapes_dialog_title")
@@ -1929,5 +1943,229 @@ class IconShapeMorphingTest {
         composeRule.waitForIdle()
         assertEquals(1, clicked.size)
         assertEquals("com.example.customcircle", clicked.first().packageName)
+    }
+
+    @Test
+    fun classifyAppShapeCategory_mapsGamesSystemAndDefaultCorrectly() {
+        val gameByCategory = ApplicationInfo().apply {
+            category = ApplicationInfo.CATEGORY_GAME
+        }
+        assertEquals(AppShapeCategory.GAME, InstalledAppsRepository.classifyAppShapeCategory(gameByCategory))
+
+        @Suppress("DEPRECATION")
+        val gameByLegacyFlag = ApplicationInfo().apply {
+            flags = ApplicationInfo.FLAG_IS_GAME
+        }
+        assertEquals(AppShapeCategory.GAME, InstalledAppsRepository.classifyAppShapeCategory(gameByLegacyFlag))
+
+        val systemApp = ApplicationInfo().apply {
+            flags = ApplicationInfo.FLAG_SYSTEM
+        }
+        assertEquals(AppShapeCategory.SYSTEM, InstalledAppsRepository.classifyAppShapeCategory(systemApp))
+
+        val updatedSystemApp = ApplicationInfo().apply {
+            flags = ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+        }
+        assertEquals(AppShapeCategory.SYSTEM, InstalledAppsRepository.classifyAppShapeCategory(updatedSystemApp))
+
+        val regularApp = ApplicationInfo()
+        assertEquals(AppShapeCategory.DEFAULT, InstalledAppsRepository.classifyAppShapeCategory(regularApp))
+        assertEquals(AppShapeCategory.DEFAULT, InstalledAppsRepository.classifyAppShapeCategory(null))
+    }
+
+    @Test
+    fun resolveEffectiveIconShape_categoryShapesAssignFixedShapesAndRespectManualOverrides() {
+        val gameApp = AppInfo("Game", "com.example.game", "Main", AppShapeCategory.GAME)
+        val systemApp = AppInfo("Settings", "com.android.settings", "Main", AppShapeCategory.SYSTEM)
+        val regularApp = AppInfo("Notes", "com.example.notes", "Main", AppShapeCategory.DEFAULT)
+
+        // When category shapes toggle is enabled, games -> SQUIRCLE and system -> COOKIE_4_SIDED
+        assertEquals(
+            IconShape.SQUIRCLE,
+            resolveEffectiveIconShape(
+                componentKey = gameApp.componentKey,
+                packageName = gameApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 12345L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = gameApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+            ),
+        )
+        assertEquals(
+            IconShape.COOKIE_4_SIDED,
+            resolveEffectiveIconShape(
+                componentKey = systemApp.componentKey,
+                packageName = systemApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 12345L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = systemApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+            ),
+        )
+
+        // Default apps continue using standard REI distribution
+        assertEquals(
+            IconShape.ROUNDED_HEXAGON,
+            resolveEffectiveIconShape(
+                componentKey = regularApp.componentKey,
+                packageName = regularApp.packageName,
+                globalIconShape = IconShape.ROUNDED_HEXAGON,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 12345L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.ROUNDED_HEXAGON,
+                appCategory = regularApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+            ),
+        )
+
+        // Manual per-app REI overrides MUST win over category shapes
+        assertEquals(
+            IconShape.SLANTED_PILL,
+            resolveEffectiveIconShape(
+                componentKey = gameApp.componentKey,
+                packageName = gameApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 12345L,
+                reiCustomShapes = mapOf(gameApp.componentKey to IconShape.SLANTED_PILL),
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = gameApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+            ),
+        )
+
+        // When disabled, games & system apps follow normal REI engine
+        assertEquals(
+            IconShape.CIRCLE,
+            resolveEffectiveIconShape(
+                componentKey = systemApp.componentKey,
+                packageName = systemApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 12345L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = systemApp.shapeCategory,
+                reiCategoryShapesEnabled = false,
+            ),
+        )
+    }
+
+    @Test
+    fun reiCategoryShapesAndPhysicsSettings_defaultFalseAndPersistAcrossViewModels() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val initialVm = LauncherViewModel(app)
+        assertFalse(initialVm.reiCategoryShapesEnabled.value)
+        assertFalse(initialVm.reiShapePhysicsEnabled.value)
+
+        initialVm.setReiCategoryShapesEnabled(true)
+        initialVm.setReiShapePhysicsEnabled(true)
+        assertTrue(initialVm.reiCategoryShapesEnabled.value)
+        assertTrue(initialVm.reiShapePhysicsEnabled.value)
+
+        val reloadedVm = LauncherViewModel(app)
+        assertTrue(reloadedVm.reiCategoryShapesEnabled.value)
+        assertTrue(reloadedVm.reiShapePhysicsEnabled.value)
+
+        reloadedVm.setReiCategoryShapesEnabled(false)
+        assertFalse(LauncherViewModel(app).reiCategoryShapesEnabled.value)
+        assertTrue(LauncherViewModel(app).reiShapePhysicsEnabled.value)
+    }
+
+    @Test
+    fun reiSettingsUi_togglesCategoryShapesAndShapePhysicsSwitches() {
+        var categoryShapes by mutableStateOf(false)
+        var shapePhysics by mutableStateOf(false)
+
+        composeRule.setContent {
+            RepixelTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = false,
+                        enhancedIconsEnabled = true,
+                        currentBevelStrength = IconBevelStrength.BALANCED,
+                        bevelSoftGlowEnabled = false,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = false,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = true,
+                        reiCategoryShapesEnabled = categoryShapes,
+                        onToggleReiCategoryShapes = { categoryShapes = it },
+                        reiShapePhysicsEnabled = shapePhysics,
+                        onToggleReiShapePhysics = { shapePhysics = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("rei_category_shapes_switch")
+            .performScrollTo()
+            .assertIsOff()
+            .performClick()
+        composeRule.onNodeWithTag("rei_shape_physics_switch")
+            .performScrollTo()
+            .assertIsOff()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(categoryShapes)
+        assertTrue(shapePhysics)
+        composeRule.onNodeWithTag("rei_category_shapes_switch").assertIsOn()
+        composeRule.onNodeWithTag("rei_shape_physics_switch").assertIsOn()
+    }
+
+    @Test
+    fun drawerShapePhysicsState_appliesClampedTiltOnScrollAndResetsWhenDisabled() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val state = DrawerShapePhysicsState(scope = scope, densityScale = 2f)
+
+        // Disabled -> stays at zero
+        state.onScrollDelta(deltaY = 120f, nowNanos = 1_000_000_000L)
+        assertEquals(0f, state.currentTiltDegrees, 0.0001f)
+
+        // Enabled -> fast vertical scroll produces smoothed tilt clamped within +-MAX_TILT_DEGREES
+        state.isEnabled = true
+        repeat(6) { step ->
+            state.onScrollDelta(deltaY = 200f, nowNanos = 1_000_000_000L + step * 16_000_000L)
+        }
+        val activeTilt = state.currentTiltDegrees
+        assertTrue("Expected positive tilt for downward delta, got $activeTilt", activeTilt > 0.5f)
+        assertTrue(
+            "Expected tilt clamped within +-MAX_TILT_DEGREES, got $activeTilt",
+            activeTilt <= DrawerShapePhysicsDefaults.MAX_TILT_DEGREES,
+        )
+
+        // Immediate settle resets cleanly to 0f
+        state.triggerSpringSettle(immediate = true)
+        assertEquals(0f, state.currentTiltDegrees, 0.0001f)
     }
 }

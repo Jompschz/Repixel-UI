@@ -101,9 +101,11 @@ import com.example.ui.components.DrawerProgressiveBlurBackdrop
 import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalDrawerIconMorphEnabled
 import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.LocalReiShapePhysicsEnabled
 import com.example.ui.components.LocalRootLayoutSize
 import com.example.ui.components.LocalUseBlurredSurfaces
 import com.example.ui.components.computeDrawerIconMorphProgress
+import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.util.HapticsHelper
@@ -745,6 +747,21 @@ fun AppDrawerOverlay(
                             }
                             val itemVerticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp
                             val useItemWallpaperShadow = useBlurredSurfaces && blurredWallpaper != null
+                            val isShapePhysicsEnabled = LocalReiShapePhysicsEnabled.current
+                            val shapePhysicsState = rememberDrawerShapePhysicsState(
+                                enabled = isShapePhysicsEnabled,
+                                gridState = gridState,
+                            )
+                            val scrollPhysicsTiltProvider: (() -> Float)? = remember(
+                                isShapePhysicsEnabled,
+                                shapePhysicsState,
+                            ) {
+                                if (isShapePhysicsEnabled) {
+                                    { shapePhysicsState.currentTiltDegrees }
+                                } else {
+                                    null
+                                }
+                            }
 
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
@@ -756,6 +773,7 @@ fun AppDrawerOverlay(
                                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .nestedScroll(shapePhysicsState.nestedScrollConnection)
                                     .graphicsLayer {
                                         translationY = (1f - contentSpringProgress.value) * contentLeadOffsetPx
                                     }
@@ -821,6 +839,7 @@ fun AppDrawerOverlay(
                                         onShowContextMenu = onItemShowContextMenu,
                                         onDismissContextMenu = stableDismissContextMenu,
                                         morphFromCircleProgress = activeMorphProgressProvider,
+                                        scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
                                         auraSurface = AuraSurface.DRAWER,
                                         iconTestTag = if (isDrawerInteractive) {
                                             "grid_icon_${app.packageName}"

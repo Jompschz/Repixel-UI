@@ -48,6 +48,7 @@
     <string name="icon_shape_reset">Reset</string>
     <string name="icon_shape_circle">Circle</string>
     <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_cookie_4_sided">Cookie 4-sided</string>
     <string name="icon_shape_cookie_6_sided">Cookie</string>
     <string name="icon_shape_cookie_12_sided">Cookie 12-sided</string>
     <string name="icon_shape_rounded_hexagon">Hexagon</string>
@@ -143,6 +144,10 @@
     <string name="cd_rei_shape_disabled">%1$s accent shape disabled for REI</string>
     <string name="settings_drawer_icon_morph_title">Drawer open animation</string>
     <string name="settings_drawer_icon_morph_desc">Morph icons from a circle into their target shape whenever the app drawer opens.</string>
+    <string name="settings_rei_category_shapes_title">App category shapes</string>
+    <string name="settings_rei_category_shapes_desc">Assign fixed REI shapes by app type: squircle for games and 4-sided cookie for system apps.</string>
+    <string name="settings_rei_shape_physics_title">Shape physics</string>
+    <string name="settings_rei_shape_physics_desc">Apply subtle scroll inertia tilt and elastic spring bounce to icon shapes in the app drawer.</string>
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme_mode_title">Theme</string>

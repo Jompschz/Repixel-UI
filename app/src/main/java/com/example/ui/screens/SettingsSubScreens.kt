@@ -51,6 +51,8 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.ViewCarousel
@@ -206,6 +208,10 @@ internal fun IconsAppearanceSettingsContent(
     onResetCustomShapes: () -> Unit = {},
     isDrawerIconMorphEnabled: Boolean = true,
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
+    reiCategoryShapesEnabled: Boolean = false,
+    onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    reiShapePhysicsEnabled: Boolean = false,
+    onToggleReiShapePhysics: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
 
@@ -271,6 +277,10 @@ internal fun IconsAppearanceSettingsContent(
         reiBaseShape = reiBaseShape,
         reiEnabledAccentShapes = reiEnabledAccentShapes,
         onToggleReiAccentShape = onToggleReiAccentShape,
+        reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+        onToggleReiCategoryShapes = onToggleReiCategoryShapes,
+        reiShapePhysicsEnabled = reiShapePhysicsEnabled,
+        onToggleReiShapePhysics = onToggleReiShapePhysics,
     )
 
     SettingsToggleCard(
@@ -959,6 +969,10 @@ private fun ReiSettingsCard(
     reiBaseShape: IconShape,
     reiEnabledAccentShapes: Set<IconShape>,
     onToggleReiAccentShape: (IconShape) -> Unit,
+    reiCategoryShapesEnabled: Boolean = false,
+    onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    reiShapePhysicsEnabled: Boolean = false,
+    onToggleReiShapePhysics: (Boolean) -> Unit = {},
 ) {
     val reiTitle = stringResource(R.string.settings_rei_title)
     Surface(
@@ -1097,9 +1111,110 @@ private fun ReiSettingsCard(
                             )
                         }
                     }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    ReiFeatureSwitchRow(
+                        title = stringResource(R.string.settings_rei_category_shapes_title),
+                        description = stringResource(R.string.settings_rei_category_shapes_desc),
+                        icon = Icons.Rounded.SportsEsports,
+                        checked = reiCategoryShapesEnabled,
+                        onCheckedChange = onToggleReiCategoryShapes,
+                        rowTestTag = "rei_category_shapes_row",
+                        switchTestTag = "rei_category_shapes_switch",
+                        badgeTestTag = "rei_category_shapes_experimental_badge",
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    ReiFeatureSwitchRow(
+                        title = stringResource(R.string.settings_rei_shape_physics_title),
+                        description = stringResource(R.string.settings_rei_shape_physics_desc),
+                        icon = Icons.Rounded.TouchApp,
+                        checked = reiShapePhysicsEnabled,
+                        onCheckedChange = onToggleReiShapePhysics,
+                        rowTestTag = "rei_shape_physics_row",
+                        switchTestTag = "rei_shape_physics_switch",
+                        badgeTestTag = "rei_shape_physics_experimental_badge",
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ReiFeatureSwitchRow(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    rowTestTag: String,
+    switchTestTag: String,
+    badgeTestTag: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp)
+            .testTag(rowTestTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SettingsIconBadge(icon)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.testTag(badgeTestTag),
+                ) {
+                    Text(
+                        text = stringResource(R.string.experimental_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier
+                .semantics { contentDescription = title }
+                .testTag(switchTestTag),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
+        )
     }
 }
 

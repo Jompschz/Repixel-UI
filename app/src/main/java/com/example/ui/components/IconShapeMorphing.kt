@@ -88,6 +88,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.example.R
 import com.example.model.AppInfo
+import com.example.model.AppShapeCategory
 import com.example.model.DebugFlags
 import com.example.model.IconShape
 import com.example.model.IconType
@@ -124,12 +125,19 @@ val LocalReiEnabledAccentShapes = compositionLocalOf<Set<IconShape>> {
 
 val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
 
+val LocalReiCategoryShapesEnabled = compositionLocalOf { false }
+
+val LocalReiShapePhysicsEnabled = compositionLocalOf { false }
+
 val LocalThemedIconsEnabled = compositionLocalOf { false }
 
 /**
  * Deterministically maps an app [packageName] and [reiSeed] to either [baseShape]
  * (when the deterministic `0..99` bucket is `< baseShapeProbability`) or uniformly across
  * the active [enabledAccentShapes] pool (excluding [baseShape]).
+ *
+ * When [categoryShapesEnabled] is true, [AppShapeCategory.GAME] resolves to [IconShape.SQUIRCLE]
+ * and [AppShapeCategory.SYSTEM] resolves to [IconShape.COOKIE_4_SIDED].
  */
 fun resolveReiIconShape(
     packageName: String,
@@ -137,7 +145,17 @@ fun resolveReiIconShape(
     baseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     baseShape: IconShape = IconShape.CIRCLE,
     enabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape },
+    appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
+    categoryShapesEnabled: Boolean = false,
 ): IconShape {
+    if (categoryShapesEnabled) {
+        when (appCategory) {
+            AppShapeCategory.GAME -> return IconShape.SQUIRCLE
+            AppShapeCategory.SYSTEM -> return IconShape.COOKIE_4_SIDED
+            AppShapeCategory.DEFAULT -> Unit
+        }
+    }
+
     val clampedProbability = baseShapeProbability.coerceIn(0, 100)
 
     var z = (packageName.hashCode().toLong() shl 32) xor
@@ -160,7 +178,8 @@ fun resolveReiIconShape(
 
 /**
  * Resolves the active resting [IconShape] for an app using strictly isolated exception maps per mode:
- * - When [isReiEnabled] is true: checks [reiCustomShapes] first, otherwise computes deterministic REI shape.
+ * - When [isReiEnabled] is true: checks [reiCustomShapes] first, otherwise resolves category override
+ *   (if [reiCategoryShapesEnabled]) or deterministic REI shape.
  * - When [isReiEnabled] is false: checks [customIconShapes] first, otherwise falls back to [globalIconShape].
  */
 fun resolveEffectiveIconShape(
@@ -174,6 +193,8 @@ fun resolveEffectiveIconShape(
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     reiBaseShape: IconShape = globalIconShape,
     reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
+    reiCategoryShapesEnabled: Boolean = false,
 ): IconShape {
     if (isReiEnabled) {
         (reiCustomShapes[componentKey] ?: reiCustomShapes[packageName])?.let { return it }
@@ -183,6 +204,8 @@ fun resolveEffectiveIconShape(
             baseShapeProbability = reiBaseShapeProbability,
             baseShape = reiBaseShape,
             enabledAccentShapes = reiEnabledAccentShapes,
+            appCategory = appCategory,
+            categoryShapesEnabled = reiCategoryShapesEnabled,
         )
     }
     (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }
@@ -233,6 +256,7 @@ private val IconShapeScaleSpringSpec = spring<Float>(
 private val CachedIconPolygons: Map<IconShape, RoundedPolygon> = mapOf(
     IconShape.CIRCLE to buildNormalizedCirclePolygon(),
     IconShape.SQUIRCLE to buildNormalizedSquirclePolygon(),
+    IconShape.COOKIE_4_SIDED to buildNormalizedCookie4Polygon(),
     IconShape.COOKIE_6_SIDED to buildNormalizedCookie6Polygon(),
     IconShape.COOKIE_12_SIDED to buildNormalizedCookie12Polygon(),
     IconShape.ROUNDED_HEXAGON to buildNormalizedRoundedHexagonPolygon(),
@@ -280,6 +304,7 @@ fun IconShape.toComposeShape(): Shape = CachedIconComposeShapes.getValue(this)
 fun IconShape.labelResId(): Int = when (this) {
     IconShape.CIRCLE -> R.string.icon_shape_circle
     IconShape.SQUIRCLE -> R.string.icon_shape_squircle
+    IconShape.COOKIE_4_SIDED -> R.string.icon_shape_cookie_4_sided
     IconShape.COOKIE_6_SIDED -> R.string.icon_shape_cookie_6_sided
     IconShape.COOKIE_12_SIDED -> R.string.icon_shape_cookie_12_sided
     IconShape.ROUNDED_HEXAGON -> R.string.icon_shape_rounded_hexagon
@@ -287,6 +312,7 @@ fun IconShape.labelResId(): Int = when (this) {
 }
 
 internal fun IconShape.morphRotationImpulseDegrees(): Float = when (this) {
+    IconShape.COOKIE_4_SIDED -> -45f
     IconShape.COOKIE_6_SIDED -> -60f
     IconShape.COOKIE_12_SIDED -> -30f
     IconShape.ROUNDED_HEXAGON -> -30f
@@ -305,6 +331,19 @@ private fun buildNormalizedSquirclePolygon(): RoundedPolygon {
         height = 2f,
         rounding = CornerRounding(radius = 0.64f, smoothing = 0.85f),
     ).normalized()
+}
+
+private fun buildNormalizedCookie4Polygon(): RoundedPolygon {
+    return RoundedPolygon.star(
+        numVerticesPerRadius = 4,
+        radius = 1f,
+        innerRadius = 0.72f,
+        rounding = CornerRounding(radius = 0.34f, smoothing = 0.55f),
+        innerRounding = CornerRounding(radius = 0.24f, smoothing = 0.45f),
+    ).rotatedAndScaledNormalized(
+        degrees = 45f,
+        insetScale = 1.00f,
+    )
 }
 
 private fun buildNormalizedCookie6Polygon(): RoundedPolygon {
@@ -1043,6 +1082,9 @@ fun IconShapePickerBottomSheet(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        repeat(3 - rowShapes.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }

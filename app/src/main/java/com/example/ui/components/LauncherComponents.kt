@@ -170,6 +170,7 @@ import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
+import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.RepixelHaptics
 import com.example.ui.util.UnclippedAppIconLoader
@@ -179,6 +180,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private const val LEGACY_SOLID_BLEED_SCALE = 1.42f
@@ -1084,6 +1086,7 @@ fun AppIconGraphic(
     bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
     shapeOverride: Shape? = null,
     morphFromCircleProgress: (() -> Float)? = null,
+    scrollPhysicsTiltProvider: (() -> Float)? = null,
     auraSurface: AuraSurface = AuraSurface.NONE,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
@@ -1113,12 +1116,14 @@ fun AppIconGraphic(
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val reiBaseShape = LocalReiBaseShape.current
     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
+    val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
     val manualOverride = customShapes[app.componentKey] ?: customShapes[app.packageName]
     val reiOverride = reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
     val activeOverride = if (isReiEnabled) reiOverride else manualOverride
     val effectiveIconShape = remember(
         app.componentKey,
         app.packageName,
+        app.shapeCategory,
         globalShape,
         manualOverride,
         isReiEnabled,
@@ -1127,6 +1132,7 @@ fun AppIconGraphic(
         reiBaseShapeProbability,
         reiBaseShape,
         reiEnabledAccentShapes,
+        reiCategoryShapesEnabled,
     ) {
         resolveEffectiveIconShape(
             componentKey = app.componentKey,
@@ -1139,6 +1145,8 @@ fun AppIconGraphic(
             reiBaseShapeProbability = reiBaseShapeProbability,
             reiBaseShape = reiBaseShape,
             reiEnabledAccentShapes = reiEnabledAccentShapes,
+            appCategory = app.shapeCategory,
+            reiCategoryShapesEnabled = reiCategoryShapesEnabled,
         )
     }
     val startShape = if (isReiEnabled) reiBaseShape else globalShape
@@ -1242,9 +1250,15 @@ fun AppIconGraphic(
                                 stop = endShape.visualScale,
                                 fraction = frameProgress,
                             )
-                            scaleX = currentOpticalScale
-                            scaleY = currentOpticalScale
-                            rotationZ = if (frameProgress >= 0.999f) {
+                            val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                            val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                                (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            }
+                            scaleX = currentOpticalScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                            scaleY = currentOpticalScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                            val morphRotation = if (frameProgress >= 0.999f) {
                                 0f
                             } else {
                                 floatLerp(
@@ -1253,6 +1267,7 @@ fun AppIconGraphic(
                                     fraction = frameProgress,
                                 )
                             }
+                            rotationZ = morphRotation + physicsTilt
                             clip = false
                         }
                         .then(auraModifier),
@@ -1315,9 +1330,15 @@ fun AppIconGraphic(
                         stop = endShape.visualScale,
                         fraction = frameProgress,
                     )
-                    scaleX = currentOpticalScale
-                    scaleY = currentOpticalScale
-                    rotationZ = if (frameProgress >= 0.999f) {
+                    val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                    val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                        (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    scaleX = currentOpticalScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                    scaleY = currentOpticalScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                    val morphRotation = if (frameProgress >= 0.999f) {
                         0f
                     } else {
                         floatLerp(
@@ -1326,6 +1347,7 @@ fun AppIconGraphic(
                             fraction = frameProgress,
                         )
                     }
+                    rotationZ = morphRotation + physicsTilt
                     shadowElevation = if (enhancedIcons && (frameProgress <= 0.001f || frameProgress >= 0.999f)) {
                         iconShadowPx
                     } else {
@@ -1385,8 +1407,15 @@ fun AppIconGraphic(
         val containerModifier = modifier
             .size(size)
             .graphicsLayer {
-                scaleX = opticalScale
-                scaleY = opticalScale
+                val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                    (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                } else {
+                    0f
+                }
+                scaleX = opticalScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                scaleY = opticalScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                rotationZ = physicsTilt
                 clip = false
             }
             .then(auraModifier)
@@ -1427,10 +1456,26 @@ fun AppIconGraphic(
         }
     }
 
+    val scrollPhysicsModifier = if (scrollPhysicsTiltProvider != null) {
+        Modifier.graphicsLayer {
+            val physicsTilt = scrollPhysicsTiltProvider()
+            if (abs(physicsTilt) > 0.005f) {
+                val physicsNorm = (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                rotationZ = physicsTilt
+                scaleX = 1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X
+                scaleY = 1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y
+            }
+            clip = false
+        }
+    } else {
+        Modifier
+    }
+
     if (!enhancedIcons) {
         Box(
             modifier = modifier
                 .size(size)
+                .then(scrollPhysicsModifier)
                 .then(auraModifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -1459,6 +1504,7 @@ fun AppIconGraphic(
     Box(
         modifier = modifier
             .size(size)
+            .then(scrollPhysicsModifier)
             .then(auraModifier)
             .shadow(
                 elevation = 3.dp,
@@ -1553,6 +1599,7 @@ fun AppGridItem(
     onShowContextMenu: ((Rect) -> Unit)? = null,
     onDismissContextMenu: (() -> Unit)? = null,
     morphFromCircleProgress: (() -> Float)? = null,
+    scrollPhysicsTiltProvider: (() -> Float)? = null,
     auraSurface: AuraSurface = AuraSurface.NONE,
     iconTestTag: String = "grid_icon_${app.packageName}",
 ) {
@@ -1898,6 +1945,7 @@ fun AppGridItem(
             getCachedIcon = getCachedIcon,
             size = iconSize,
             morphFromCircleProgress = morphFromCircleProgress,
+            scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
             auraSurface = auraSurface,
             modifier = Modifier
                 .then(iconPositionedModifier)
@@ -2883,12 +2931,14 @@ fun ActiveDragIconOverlay(
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val reiBaseShape = LocalReiBaseShape.current
     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
+    val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
 
     val restingIconShape = remember(
         app.componentKey,
         app.packageName,
+        app.shapeCategory,
         customShapes,
         reiCustomShapes,
         globalShape,
@@ -2897,6 +2947,7 @@ fun ActiveDragIconOverlay(
         reiBaseShapeProbability,
         reiBaseShape,
         reiEnabledAccentShapes,
+        reiCategoryShapesEnabled,
     ) {
         resolveEffectiveIconShape(
             componentKey = app.componentKey,
@@ -2909,6 +2960,8 @@ fun ActiveDragIconOverlay(
             reiBaseShapeProbability = reiBaseShapeProbability,
             reiBaseShape = reiBaseShape,
             reiEnabledAccentShapes = reiEnabledAccentShapes,
+            appCategory = app.shapeCategory,
+            reiCategoryShapesEnabled = reiCategoryShapesEnabled,
         )
     }
     val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE

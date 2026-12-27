@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.graphics.Bitmap
@@ -20,6 +21,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.AppInfo
+import com.example.model.AppShapeCategory
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
 import com.example.ui.util.UnclippedAppIconLoader
@@ -92,6 +94,7 @@ class InstalledAppsRepository(private val context: Context) {
                     label = label,
                     packageName = pkg,
                     activityName = cls,
+                    shapeCategory = classifyAppShapeCategory(activityInfo.applicationInfo),
                 )
             }
             .distinctBy { it.componentKey }
@@ -529,6 +532,27 @@ class InstalledAppsRepository(private val context: Context) {
     companion object {
         private const val ICON_RENDER_SIZE_PX = 144
         private const val CORNER_ALPHA_THRESHOLD = 200
+
+        internal fun classifyAppShapeCategory(applicationInfo: ApplicationInfo?): AppShapeCategory {
+            if (applicationInfo == null) return AppShapeCategory.DEFAULT
+            @Suppress("DEPRECATION")
+            val isLegacyGame = (applicationInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            val isApi26Game = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                applicationInfo.category == ApplicationInfo.CATEGORY_GAME
+            if (isApi26Game || isLegacyGame) {
+                return AppShapeCategory.GAME
+            }
+
+            val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            val isSystemFlag = (applicationInfo.flags and systemFlags) != 0
+            val isSystemUtilityCategory = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                applicationInfo.category == ApplicationInfo.CATEGORY_ACCESSIBILITY
+            if (isSystemFlag || isSystemUtilityCategory) {
+                return AppShapeCategory.SYSTEM
+            }
+
+            return AppShapeCategory.DEFAULT
+        }
 
         internal data class LegacyIconAnalysis(
             val iconType: IconType,
