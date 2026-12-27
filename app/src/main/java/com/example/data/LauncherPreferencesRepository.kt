@@ -8,8 +8,11 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.model.AppInfo
 import com.example.model.AppIconSizeOption
+import com.example.model.AppInfo
+import com.example.model.AuraColorMode
+import com.example.model.AuraSettings
+import com.example.model.AuraStyle
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.IconBevelStrength
@@ -58,6 +61,12 @@ class LauncherPreferencesRepository(private val context: Context) {
         val IS_BLUR_WALLPAPER_OUTDATED = booleanPreferencesKey("is_blur_wallpaper_outdated")
         val SHOW_HOME_BLUR_PROMPT = booleanPreferencesKey("show_home_blur_prompt")
         val BLUR_WALLPAPER_COLOR_SIGNATURE = stringPreferencesKey("blur_wallpaper_color_signature")
+        val USE_NOTIFICATION_AURA = booleanPreferencesKey("use_notification_aura")
+        val AURA_STYLE = stringPreferencesKey("aura_style")
+        val AURA_COLOR_MODE = stringPreferencesKey("aura_color_mode")
+        val AURA_MEDIA_PLAYBACK = booleanPreferencesKey("aura_media_playback")
+        val AURA_SHOW_IN_DRAWER = booleanPreferencesKey("aura_show_in_drawer")
+        val AURA_PULSE_ENABLED = booleanPreferencesKey("aura_pulse_enabled")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -186,6 +195,17 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val blurWallpaperColorSignature: Flow<String?> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE]
+    }
+
+    val auraSettings: Flow<AuraSettings> = context.repixelDataStore.data.map { prefs ->
+        AuraSettings(
+            enabled = prefs[Keys.USE_NOTIFICATION_AURA] ?: false,
+            style = AuraStyle.fromPersistedName(prefs[Keys.AURA_STYLE]),
+            colorMode = AuraColorMode.fromPersistedName(prefs[Keys.AURA_COLOR_MODE]),
+            mediaPlaybackEnabled = prefs[Keys.AURA_MEDIA_PLAYBACK] ?: true,
+            showInDrawer = prefs[Keys.AURA_SHOW_IN_DRAWER] ?: true,
+            pulseEnabled = prefs[Keys.AURA_PULSE_ENABLED] ?: true,
+        )
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -421,6 +441,42 @@ class LauncherPreferencesRepository(private val context: Context) {
             if (colorSignature != null) {
                 prefs[Keys.BLUR_WALLPAPER_COLOR_SIGNATURE] = colorSignature
             }
+        }
+    }
+
+    suspend fun setNotificationAuraEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.USE_NOTIFICATION_AURA] = enabled
+        }
+    }
+
+    suspend fun setAuraStyle(style: AuraStyle) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.AURA_STYLE] = style.name
+        }
+    }
+
+    suspend fun setAuraColorMode(colorMode: AuraColorMode) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.AURA_COLOR_MODE] = colorMode.name
+        }
+    }
+
+    suspend fun setAuraMediaPlayback(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.AURA_MEDIA_PLAYBACK] = enabled
+        }
+    }
+
+    suspend fun setAuraShowInDrawer(show: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.AURA_SHOW_IN_DRAWER] = show
+        }
+    }
+
+    suspend fun setAuraPulseEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.AURA_PULSE_ENABLED] = enabled
         }
     }
 

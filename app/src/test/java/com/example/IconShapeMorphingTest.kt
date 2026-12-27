@@ -137,8 +137,8 @@ class IconShapeMorphingTest {
             val right = bounds[2]
             val bottom = bounds[3]
 
-            val minAllowed = if (shape == IconShape.SLANTED_PILL) -0.06f else -0.02f
-            val maxAllowed = if (shape == IconShape.SLANTED_PILL) 1.06f else 1.02f
+            val minAllowed = -0.02f
+            val maxAllowed = 1.02f
             assertTrue("$shape left=$left out of [$minAllowed,$maxAllowed]", left >= minAllowed && left <= maxAllowed)
             assertTrue("$shape top=$top out of [$minAllowed,$maxAllowed]", top >= minAllowed && top <= maxAllowed)
             assertTrue("$shape right=$right out of [$minAllowed,$maxAllowed]", right >= minAllowed && right <= maxAllowed)
@@ -173,11 +173,7 @@ class IconShapeMorphingTest {
                     assertTrue("Expected Outline.Generic for $start -> $end at $progress", outline is Outline.Generic)
                     val pathBounds = (outline as Outline.Generic).path.getBounds()
                     assertFalse("Path bounds should not be empty for $start -> $end at $progress", pathBounds.isEmpty)
-                    val allowance = if (start == IconShape.SLANTED_PILL || end == IconShape.SLANTED_PILL) {
-                        targetSize.width * 0.06f
-                    } else {
-                        4f
-                    }
+                    val allowance = 4f
                     assertTrue("Path left=${pathBounds.left} exceeded bounds", pathBounds.left >= -allowance)
                     assertTrue("Path top=${pathBounds.top} exceeded bounds", pathBounds.top >= -allowance)
                     assertTrue("Path right=${pathBounds.right} exceeded bounds", pathBounds.right <= targetSize.width + allowance)
@@ -355,7 +351,7 @@ class IconShapeMorphingTest {
     fun iconShape_visualScaleMatchesExpectedOpticalCompensation() {
         assertEquals(1.00f, IconShape.CIRCLE.visualScale, 0.0001f)
         assertEquals(0.99f, IconShape.SQUIRCLE.visualScale, 0.0001f)
-        assertEquals(1.00f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
+        assertEquals(1.04f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.ROUNDED_HEXAGON.visualScale, 0.0001f)
         assertEquals(1.07f, IconShape.COOKIE_12_SIDED.visualScale, 0.0001f)
         assertEquals(1.09f, IconShape.COOKIE_6_SIDED.visualScale, 0.0001f)
@@ -1175,9 +1171,13 @@ class IconShapeMorphingTest {
         val pillHeight = pillBounds[3] - pillBounds[1]
         assertEquals(0.5f, (pillBounds[0] + pillBounds[2]) / 2f, 0.002f)
         assertEquals(0.5f, (pillBounds[1] + pillBounds[3]) / 2f, 0.002f)
-        assertTrue("Expected optically compensated pill width in [1.04, 1.12], got $pillWidth", pillWidth in 1.04f..1.12f)
-        assertTrue("Expected optically compensated pill height in [1.04, 1.12], got $pillHeight", pillHeight in 1.04f..1.12f)
-        assertEquals(1.00f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
+        assertTrue("Expected normalized pill left >= -0.002f, got ${pillBounds[0]}", pillBounds[0] >= -0.002f)
+        assertTrue("Expected normalized pill top >= -0.002f, got ${pillBounds[1]}", pillBounds[1] >= -0.002f)
+        assertTrue("Expected normalized pill right <= 1.002f, got ${pillBounds[2]}", pillBounds[2] <= 1.002f)
+        assertTrue("Expected normalized pill bottom <= 1.002f, got ${pillBounds[3]}", pillBounds[3] <= 1.002f)
+        assertTrue("Expected normalized pill width in [0.99, 1.005], got $pillWidth", pillWidth in 0.99f..1.005f)
+        assertTrue("Expected normalized pill height in [0.99, 1.005], got $pillHeight", pillHeight in 0.99f..1.005f)
+        assertEquals(1.04f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
 
         for (shape in listOf(IconShape.COOKIE_12_SIDED, IconShape.SLANTED_PILL)) {
             val morph = Morph(IconShape.CIRCLE.toRoundedPolygon(), shape.toRoundedPolygon())

@@ -8,14 +8,19 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AuraSignalStore
 import com.example.data.IconDiskCache
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.WallpaperBlurCache
 import com.example.data.WallpaperBlurSnapshot
+import com.example.model.AppAuraRecord
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AuraColorMode
+import com.example.model.AuraSettings
+import com.example.model.AuraStyle
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
@@ -476,6 +481,7 @@ class LauncherViewModel(
         val realBlurEnabled: Boolean,
         val isBlurWallpaperOutdated: Boolean,
         val showHomeBlurPrompt: Boolean,
+        val auraSettings: AuraSettings,
     )
 
     private val navigationFlagsFlow = combine(
@@ -606,7 +612,8 @@ class LauncherViewModel(
         extraPrefsFlow,
         layoutPrefsFlow,
         blurStatusPrefsFlow,
-    ) { display, extra, layout, blurStatus ->
+        preferencesRepository.auraSettings,
+    ) { display, extra, layout, blurStatus, auraSettings ->
         PreferencesSnapshot(
             mode = display[0] as LauncherMode,
             gridSize = display[1] as HomeGridSize,
@@ -632,6 +639,7 @@ class LauncherViewModel(
             realBlurEnabled = extra[5] as Boolean,
             isBlurWallpaperOutdated = blurStatus.first,
             showHomeBlurPrompt = blurStatus.second,
+            auraSettings = auraSettings,
         )
     }
 
@@ -643,6 +651,7 @@ class LauncherViewModel(
         preferencesSnapshotFlow,
         navigationFlagsFlow,
         pendingHomePlacementsFlow,
+        AuraSignalStore.records,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -654,6 +663,8 @@ class LauncherViewModel(
         val nav = values[5] as NavigationFlags
         @Suppress("UNCHECKED_CAST")
         val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
+        @Suppress("UNCHECKED_CAST")
+        val appAuraMap = values[7] as Map<String, AppAuraRecord>
 
         val filtered = if (query.isBlank()) {
             allApps
@@ -739,6 +750,8 @@ class LauncherViewModel(
             hasBlurWallpaper = nav.hasBlurWallpaper,
             isBlurWallpaperOutdated = prefs.isBlurWallpaperOutdated,
             showHomeBlurPrompt = prefs.showHomeBlurPrompt,
+            auraSettings = prefs.auraSettings,
+            appAuraMap = appAuraMap,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1460,6 +1473,46 @@ class LauncherViewModel(
         viewModelScope.launch {
             preferencesRepository.setInvocationHaloStyle(style)
         }
+    }
+
+    fun setNotificationAuraEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setNotificationAuraEnabled(enabled)
+        }
+    }
+
+    fun setAuraStyle(style: AuraStyle) {
+        viewModelScope.launch {
+            preferencesRepository.setAuraStyle(style)
+        }
+    }
+
+    fun setAuraColorMode(colorMode: AuraColorMode) {
+        viewModelScope.launch {
+            preferencesRepository.setAuraColorMode(colorMode)
+        }
+    }
+
+    fun setAuraMediaPlayback(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAuraMediaPlayback(enabled)
+        }
+    }
+
+    fun setAuraShowInDrawer(show: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAuraShowInDrawer(show)
+        }
+    }
+
+    fun setAuraPulseEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setAuraPulseEnabled(enabled)
+        }
+    }
+
+    fun clearAppAura(packageName: String) {
+        AuraSignalStore.clearNotifications(packageName)
     }
 
     fun openDefaultHomeSettings(): Boolean = appsRepository.openDefaultHomeSettings()

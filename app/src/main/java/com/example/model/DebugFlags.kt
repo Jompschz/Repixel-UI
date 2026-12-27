@@ -14,8 +14,8 @@ data class DebugFlags(
         const val MIN_MORPH_START_THRESHOLD = 0.00f
         const val MAX_MORPH_START_THRESHOLD = 0.90f
         const val MORPH_START_THRESHOLD_STEP = 0.05f
-        const val DEFAULT_USE_OPTIMIZED_DRAWER = false
-        const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.70f
+        const val DEFAULT_USE_OPTIMIZED_DRAWER = true
+        const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val MIN_OPTIMIZED_DRAWER_OPACITY = 0.50f
         const val MAX_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val OPTIMIZED_DRAWER_OPACITY_STEP = 0.20f

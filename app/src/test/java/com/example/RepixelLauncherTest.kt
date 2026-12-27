@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
@@ -3528,7 +3529,7 @@ class RepixelLauncherTest {
     @Test
     fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
         assertTrue(LauncherUiState().enhancedIconsEnabled)
-        assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
+        assertEquals(IconBevelStrength.BALANCED, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
         var enhancedState by mutableStateOf(false)
@@ -3615,9 +3616,12 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("bevel_strength_medium_option_preview", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // Only 2 bevel styles exist, thickness increases from Soft -> Hard, and legacy HIGH migrates safely to Hard
-        assertEquals(2, IconBevelStrength.entries.size)
-        assertTrue(IconBevelStrength.LOW.strokeWidthDp < IconBevelStrength.MEDIUM.strokeWidthDp)
+        // 3 bevel strengths exist (Soft < Intermediate < Hard), and legacy HIGH migrates safely to Hard
+        assertEquals(3, IconBevelStrength.entries.size)
+        assertTrue(IconBevelStrength.LOW.strokeWidthDp < IconBevelStrength.BALANCED.strokeWidthDp)
+        assertTrue(IconBevelStrength.BALANCED.strokeWidthDp < IconBevelStrength.MEDIUM.strokeWidthDp)
+        assertEquals(IconBevelStrength.BALANCED, IconBevelStrength.fromPersistedName("BALANCED"))
+        assertEquals(IconBevelStrength.BALANCED, IconBevelStrength.fromPersistedName("INTERMEDIATE"))
         assertEquals(IconBevelStrength.MEDIUM, IconBevelStrength.fromPersistedName("HIGH"))
 
         // Default is Soft (LOW) -> tap Hard (MEDIUM) -> tap Soft (LOW)
@@ -3717,6 +3721,7 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = true,
                     ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     hasBlurWallpaperFile = true,
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -4937,6 +4942,7 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = true,
                     ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     blurredWallpaper = sampleBmp,
                     hasBlurWallpaperFile = true,
                     wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
@@ -5631,6 +5637,7 @@ class RepixelLauncherTest {
                         realBlurEnabled = blurEnabled,
                         hasBlurWallpaper = hasBlurWallpaper,
                     ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     blurredWallpaper = sampleBmp,
                     hasBlurWallpaperFile = hasBlurWallpaper,
                     loadIcon = { null },
@@ -6046,6 +6053,7 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = hasScreenshot,
                     ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     blurredWallpaper = if (hasScreenshot) fakeWallpaper else null,
                     hasBlurWallpaperFile = hasScreenshot,
                     blurGlobalWallpaperInDrawerMode = blurGlobalInDrawer,
@@ -6807,9 +6815,9 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun settingsDebugSwitch_togglesUseOptimizedDrawerFlagDefaultFalse() {
+    fun settingsDebugSwitch_togglesUseOptimizedDrawerFlagDefaultTrue() {
         var useOptimizedDrawer by mutableStateOf(DebugFlags().useOptimizedDrawer)
-        assertFalse(useOptimizedDrawer)
+        assertTrue(useOptimizedDrawer)
 
         composeRule.setContent {
             RepixelTheme {
@@ -6849,12 +6857,12 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_use_optimized_drawer_switch")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertIsOff()
+            .assertIsOn()
             .performClick()
         composeRule.waitForIdle()
 
-        assertTrue(useOptimizedDrawer)
-        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertIsOn()
+        assertFalse(useOptimizedDrawer)
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertIsOff()
     }
 
     @Test
@@ -7077,7 +7085,7 @@ class RepixelLauncherTest {
 
     @Test
     fun settingsDebugOpacitySlider_snapsTo50_70_90AndDrivesDynamicDrawerBlur() {
-        assertEquals(0.70f, DebugFlags().optimizedDrawerOpacity, 0.001f)
+        assertEquals(0.90f, DebugFlags().optimizedDrawerOpacity, 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.10f), 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.59f), 0.001f)
         assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.61f), 0.001f)
@@ -7139,11 +7147,11 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Default 70% shown on slider label; changing to 50% and 90% updates cleanly
+        // Default 90% shown on slider label; changing to 50% and 70% updates cleanly
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("70%", substring = true)
+            .assertTextContains("90%", substring = true)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsDisplayed()
@@ -7153,15 +7161,87 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .assertTextContains("50%", substring = true)
 
-        opacity = 0.90f
+        opacity = 0.70f
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
-            .assertTextContains("90%", substring = true)
+            .assertTextContains("70%", substring = true)
 
         // Returning to launcher with open optimized drawer activates dynamic background blur backdrop
         isSettingsOpen = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
         composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsDebugBevelSelector_exposesThreeOptionsIncludingIntermediate() {
+        var bevelStrengthState by mutableStateOf(LauncherUiState().iconBevelStrength)
+        assertEquals(IconBevelStrength.BALANCED, bevelStrengthState)
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.CYAN) }
+            .asImageBitmap()
+        val dummyProcessed = ProcessedAppIcon(
+            bitmap = dummyBitmap,
+            iconType = IconType.LEGACY_SOLID,
+            averageColor = Color.Cyan,
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        isSettingsOpen = true,
+                        enhancedIconsEnabled = true,
+                        iconBevelStrength = bevelStrengthState,
+                    ),
+                    loadIcon = { dummyProcessed },
+                    getCachedIcon = { dummyProcessed },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onSelectBevelStrength = { bevelStrengthState = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("debug_bevel_style_selector").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasTestTag("debug_bevel_strength_low_option") and hasText("Soft"))
+            .assertIsDisplayed()
+        composeRule.onNode(hasTestTag("debug_bevel_strength_balanced_option") and hasText("Intermediate"))
+            .assertIsDisplayed()
+            .assertIsSelected()
+        composeRule.onNode(hasTestTag("debug_bevel_strength_medium_option") and hasText("Hard"))
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("debug_bevel_strength_balanced_option_preview", useUnmergedTree = true)
+            .assertIsDisplayed()
+
+        composeRule.onNodeWithTag("debug_bevel_strength_low_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
+        composeRule.onNodeWithTag("debug_bevel_strength_low_option").assertIsSelected()
+
+        composeRule.onNodeWithTag("debug_bevel_strength_medium_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+        composeRule.onNodeWithTag("debug_bevel_strength_medium_option").assertIsSelected()
     }
 }

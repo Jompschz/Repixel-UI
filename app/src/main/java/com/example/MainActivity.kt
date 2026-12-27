@@ -132,6 +132,9 @@ import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AuraColorMode
+import com.example.model.AuraStyle
+import com.example.model.AuraSurface
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.DragState
@@ -166,6 +169,8 @@ import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
+import com.example.ui.components.LocalAppAuraMap
+import com.example.ui.components.LocalAuraSettings
 import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalDrawerIconMorphEnabled
@@ -333,6 +338,13 @@ class MainActivity : ComponentActivity() {
                     onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
                     onToggleUseOptimizedDrawer = viewModel::setUseOptimizedDrawer,
                     onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
+                    onToggleNotificationAura = viewModel::setNotificationAuraEnabled,
+                    onSelectAuraStyle = viewModel::setAuraStyle,
+                    onSelectAuraColorMode = viewModel::setAuraColorMode,
+                    onToggleAuraMediaPlayback = viewModel::setAuraMediaPlayback,
+                    onToggleAuraShowInDrawer = viewModel::setAuraShowInDrawer,
+                    onToggleAuraPulseEnabled = viewModel::setAuraPulseEnabled,
+                    onClearAppAura = viewModel::clearAppAura,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
                     onCompleteInitialSetup = viewModel::completeInitialSetup,
@@ -494,6 +506,13 @@ fun RepixelLauncherRoot(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onToggleNotificationAura: (Boolean) -> Unit = {},
+    onSelectAuraStyle: (AuraStyle) -> Unit = {},
+    onSelectAuraColorMode: (AuraColorMode) -> Unit = {},
+    onToggleAuraMediaPlayback: (Boolean) -> Unit = {},
+    onToggleAuraShowInDrawer: (Boolean) -> Unit = {},
+    onToggleAuraPulseEnabled: (Boolean) -> Unit = {},
+    onClearAppAura: (String) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     initialSetupState: InitialSetupState = InitialSetupState.Completed,
@@ -1202,6 +1221,8 @@ fun RepixelLauncherRoot(
         LocalUseBlurredSurfaces provides useBlurredSurfaces,
         LocalGlobalWallpaperBlurActive provides shouldBlurGlobalWallpaper,
         LocalRootLayoutSize provides rootLayoutSize,
+        LocalAuraSettings provides uiState.auraSettings,
+        LocalAppAuraMap provides uiState.appAuraMap,
     ) {
     Surface(
         modifier = modifier
@@ -1396,6 +1417,13 @@ fun RepixelLauncherRoot(
                         onChangeMorphStartThreshold = onChangeMorphStartThreshold,
                         onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
                         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+                        auraSettings = uiState.auraSettings,
+                        onToggleAuraEnabled = onToggleNotificationAura,
+                        onSelectAuraStyle = onSelectAuraStyle,
+                        onSelectAuraColorMode = onSelectAuraColorMode,
+                        onToggleAuraMediaPlayback = onToggleAuraMediaPlayback,
+                        onToggleAuraShowInDrawer = onToggleAuraShowInDrawer,
+                        onToggleAuraPulseEnabled = onToggleAuraPulseEnabled,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -2005,6 +2033,7 @@ fun RepixelLauncherRoot(
                                     iconSize = 52.dp,
                                     showLabel = true,
                                     verticalPadding = 4.dp,
+                                    auraSurface = AuraSurface.DRAWER,
                                 )
                             }
                         }
@@ -2224,6 +2253,9 @@ fun RepixelLauncherRoot(
                 onUninstall = { app -> onUninstallApp(app) },
                 onDismiss = { homeContextMenuState = null },
                 bottomSafeClearancePx = menuBottomSafeClearancePx,
+                auraEnabled = uiState.auraSettings.enabled,
+                auraRecord = uiState.appAuraMap[activeContextMenu.app.packageName],
+                onClearAppNotifications = { app -> onClearAppAura(app.packageName) },
             )
         }
 

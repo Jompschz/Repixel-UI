@@ -92,6 +92,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AuraSurface
 import com.example.model.HomeGridSize
 import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
@@ -820,6 +821,7 @@ fun AppDrawerOverlay(
                                         onShowContextMenu = onItemShowContextMenu,
                                         onDismissContextMenu = stableDismissContextMenu,
                                         morphFromCircleProgress = activeMorphProgressProvider,
+                                        auraSurface = AuraSurface.DRAWER,
                                         iconTestTag = if (isDrawerInteractive) {
                                             "grid_icon_${app.packageName}"
                                         } else {

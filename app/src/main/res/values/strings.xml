@@ -33,6 +33,13 @@
     <string name="context_menu_remove_home">Remove from Home</string>
     <string name="context_menu_uninstall">Uninstall</string>
     <string name="context_menu_shortcuts">Shortcuts</string>
+    <string name="context_menu_aura_clear">Clear</string>
+    <string name="context_menu_aura_notification_fallback">New notification</string>
+    <string name="context_menu_aura_priority_badge">Priority</string>
+    <plurals name="context_menu_aura_count">
+        <item quantity="one">%1$d notification</item>
+        <item quantity="other">%1$d notifications</item>
+    </plurals>
     <string name="cd_context_menu_expand_shortcuts">Expand app shortcuts</string>
     <string name="cd_context_menu_collapse_shortcuts">Collapse app shortcuts</string>
     <string name="icon_shape_sheet_title">Icon shape</string>
@@ -60,6 +67,8 @@
     <string name="settings_category_dock_search_desc">Dock background and search bar</string>
     <string name="settings_category_pixel_edge_title">Pixel Edge</string>
     <string name="settings_category_pixel_edge_desc">Quick-access edge panel</string>
+    <string name="settings_category_aura_title">Aura</string>
+    <string name="settings_category_aura_desc">Shape-matched notification &amp; media halos</string>
     <string name="settings_category_system_title">System</string>
     <string name="settings_category_system_desc">Haptics, default launcher, and about</string>
 
@@ -92,6 +101,7 @@
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
     <string name="settings_bevel_strength_title">Bevel style</string>
     <string name="bevel_strength_low_label">Soft</string>
+    <string name="bevel_strength_balanced_label">Intermediate</string>
     <string name="bevel_strength_medium_label">Hard</string>
     <string name="settings_bevel_soft_glow_title">Soft bevel glow</string>
     <string name="settings_bevel_soft_glow_desc">Adds a soft diffused vertical sheen from the bevel highlight over the icon.</string>
@@ -255,6 +265,8 @@
     <string name="settings_debug_optimized_drawer_title">Optimized app drawer</string>
     <string name="settings_debug_optimized_drawer_desc">Use experimental high-FPS drawer with pre-rasterized icons and dynamic background blur.</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Optimized drawer opacity: %1$d%%</string>
+    <string name="settings_debug_bevel_strength_title">Bevel strength (Debug)</string>
+    <string name="settings_debug_bevel_strength_desc">Test soft, intermediate, or hard 3D inner bevel on icons.</string>
 
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>
@@ -262,4 +274,33 @@
     <string name="initial_setup_ready">All set!</string>
     <string name="initial_setup_continue">Continue</string>
     <string name="initial_setup_progress_count">%1$d / %2$d</string>
+
+    <!-- Aura (Experimental) -->
+    <string name="aura_enable_title">Enable Aura (Experimental)</string>
+    <string name="aura_enable_desc">Replace classic notification dots with shape-matched luminous halos around app icons.</string>
+    <string name="aura_section_style">Halo style</string>
+    <string name="aura_style_soft_title">Soft</string>
+    <string name="aura_style_soft_desc">Concentric soft strokes following your REI icon shape.</string>
+    <string name="aura_style_crisp_title">Crisp</string>
+    <string name="aura_style_crisp_desc">Single sharp Material 3 outline ring.</string>
+    <string name="aura_section_color_mode">Color mode</string>
+    <string name="aura_color_monet_title">Monet</string>
+    <string name="aura_color_monet_desc">Adaptive primary &amp; tertiary Material You tones.</string>
+    <string name="aura_color_app_icon_title">App icon</string>
+    <string name="aura_color_app_icon_desc">Matches each app icon dominant color.</string>
+    <string name="aura_color_priority_title">Priority</string>
+    <string name="aura_color_priority_desc">Distinct highlight color for direct messages &amp; calls.</string>
+    <string name="aura_section_behavior">Behavior</string>
+    <string name="aura_media_playback_title">Media playback aura</string>
+    <string name="aura_media_playback_desc">Show a gentle halo when an app is playing media in the background.</string>
+    <string name="aura_drawer_behavior_title">Show in app drawer</string>
+    <string name="aura_drawer_behavior_desc">Display static Aura halos in the app drawer (never animated while scrolling).</string>
+    <string name="aura_pulse_title">Pulse animation (Home only)</string>
+    <string name="aura_pulse_desc">Subtle alpha breathing during active media playback on Home and Dock.</string>
+    <string name="aura_preview_title">Live preview</string>
+    <string name="aura_preview_state_notification">Notification</string>
+    <string name="aura_preview_state_priority">Priority</string>
+    <string name="aura_preview_state_media">Media</string>
+    <string name="aura_creator_program_notice_title">Google Play Creator Program mode</string>
+    <string name="aura_creator_program_notice_desc">Cross-app notification listener access is disabled in this build to stay compliant with Google Play Creator Program rules.</string>
 </resources>

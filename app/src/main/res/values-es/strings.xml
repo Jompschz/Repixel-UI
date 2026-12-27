@@ -33,6 +33,13 @@
     <string name="context_menu_remove_home">Quitar de la Home</string>
     <string name="context_menu_uninstall">Desinstalar</string>
     <string name="context_menu_shortcuts">Accesos directos</string>
+    <string name="context_menu_aura_clear">Descartar</string>
+    <string name="context_menu_aura_notification_fallback">Notificación reciente</string>
+    <string name="context_menu_aura_priority_badge">Prioridad</string>
+    <plurals name="context_menu_aura_count">
+        <item quantity="one">%1$d notificación</item>
+        <item quantity="other">%1$d notificaciones</item>
+    </plurals>
     <string name="cd_context_menu_expand_shortcuts">Expandir accesos directos</string>
     <string name="cd_context_menu_collapse_shortcuts">Contraer accesos directos</string>
     <string name="icon_shape_sheet_title">Forma del ícono</string>
@@ -60,6 +67,8 @@
     <string name="settings_category_dock_search_desc">Fondo del dock y barra de búsqueda</string>
     <string name="settings_category_pixel_edge_title">Pixel Edge</string>
     <string name="settings_category_pixel_edge_desc">Panel lateral de acceso rápido</string>
+    <string name="settings_category_aura_title">Aura</string>
+    <string name="settings_category_aura_desc">Halos luminosos adaptados a la forma del ícono</string>
     <string name="settings_category_system_title">Sistema</string>
     <string name="settings_category_system_desc">Vibración, launcher y acerca de</string>
 
@@ -92,6 +101,7 @@
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
     <string name="settings_bevel_strength_title">Estilo de bisel</string>
     <string name="bevel_strength_low_label">Suave</string>
+    <string name="bevel_strength_balanced_label">Intermedio</string>
     <string name="bevel_strength_medium_label">Duro</string>
     <string name="settings_bevel_soft_glow_title">Difuminado suave del bisel</string>
     <string name="settings_bevel_soft_glow_desc">Añade un difuminado suave del brillo del bisel sobre el ícono.</string>
@@ -243,6 +253,8 @@
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
     <string name="settings_debug_morph_threshold_label">Umbral inicio morph (Debug): %1$s</string>
+    <string name="settings_debug_bevel_strength_title">Grosor de bisel (Debug)</string>
+    <string name="settings_debug_bevel_strength_desc">Prueba el bisel 3D suave, intermedio o duro en los íconos.</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->
     <string name="cd_repixel_logo">Logo de RepixelUI</string>
@@ -250,4 +262,33 @@
     <string name="initial_setup_ready">¡Todo listo!</string>
     <string name="initial_setup_continue">Continuar</string>
     <string name="initial_setup_progress_count">%1$d / %2$d</string>
+
+    <!-- Aura (Experimental) -->
+    <string name="aura_enable_title">Activar Aura (Experimental)</string>
+    <string name="aura_enable_desc">Reemplaza el punto clásico de notificaciones por un halo luminoso que sigue la forma del ícono.</string>
+    <string name="aura_section_style">Estilo del halo</string>
+    <string name="aura_style_soft_title">Soft</string>
+    <string name="aura_style_soft_desc">Trazos concéntricos suaves siguiendo la forma del Motor REI.</string>
+    <string name="aura_style_crisp_title">Crisp</string>
+    <string name="aura_style_crisp_desc">Borde único y nítido tipo anillo Material 3.</string>
+    <string name="aura_section_color_mode">Modo de color</string>
+    <string name="aura_color_monet_title">Monet</string>
+    <string name="aura_color_monet_desc">Tonos adaptativos primary / tertiary de Material You.</string>
+    <string name="aura_color_app_icon_title">Ícono de la app</string>
+    <string name="aura_color_app_icon_desc">Usa el color dominante del ícono de cada app.</string>
+    <string name="aura_color_priority_title">Prioridad</string>
+    <string name="aura_color_priority_desc">Color diferenciado para conversaciones y mensajes directos.</string>
+    <string name="aura_section_behavior">Comportamiento</string>
+    <string name="aura_media_playback_title">Aura en reproducción de medios</string>
+    <string name="aura_media_playback_desc">Activa un halo suave cuando una app reproduce audio o video en segundo plano.</string>
+    <string name="aura_drawer_behavior_title">Mostrar en el cajón de apps</string>
+    <string name="aura_drawer_behavior_desc">Muestra Aura estática en el cajón (sin animaciones infinitas al deslizar).</string>
+    <string name="aura_pulse_title">Animación de pulso (solo Inicio)</string>
+    <string name="aura_pulse_desc">Respiración sutil en opacidad durante reproducción multimedia en Inicio y Dock.</string>
+    <string name="aura_preview_title">Vista previa</string>
+    <string name="aura_preview_state_notification">Notificación</string>
+    <string name="aura_preview_state_priority">Prioridad</string>
+    <string name="aura_preview_state_media">Medios</string>
+    <string name="aura_creator_program_notice_title">Modo Google Play Creator Program</string>
+    <string name="aura_creator_program_notice_desc">El acceso a notificaciones de otras apps está desactivado en esta compilación para cumplir con las políticas de Google Play Creator Program.</string>
 </resources>

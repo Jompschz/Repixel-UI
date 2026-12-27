@@ -11,12 +11,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +41,13 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
@@ -67,6 +72,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -75,10 +82,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -88,15 +99,20 @@ import com.example.R
 import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
+import com.example.model.AuraColorMode
+import com.example.model.AuraSettings
+import com.example.model.AuraStyle
+import com.example.model.DebugFlags
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
-import com.example.model.DebugFlags
 import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
+import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.iconBevelOverlay
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
@@ -109,6 +125,7 @@ enum class SettingsRoute {
     LAYOUT,
     ICONS_APPEARANCE,
     DOCK_SEARCH,
+    AURA,
     PIXEL_EDGE,
     SYSTEM,
 }
@@ -148,7 +165,7 @@ fun SettingsScreen(
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     themedIconsEnabled: Boolean = false,
     onToggleThemedIcons: (Boolean) -> Unit = {},
-    iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
+    iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
@@ -182,6 +199,13 @@ fun SettingsScreen(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    auraSettings: AuraSettings = AuraSettings(),
+    onToggleAuraEnabled: (Boolean) -> Unit = {},
+    onSelectAuraStyle: (AuraStyle) -> Unit = {},
+    onSelectAuraColorMode: (AuraColorMode) -> Unit = {},
+    onToggleAuraMediaPlayback: (Boolean) -> Unit = {},
+    onToggleAuraShowInDrawer: (Boolean) -> Unit = {},
+    onToggleAuraPulseEnabled: (Boolean) -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -233,6 +257,7 @@ fun SettingsScreen(
         SettingsRoute.LAYOUT -> stringResource(R.string.settings_category_layout_title)
         SettingsRoute.ICONS_APPEARANCE -> stringResource(R.string.settings_category_icons_title)
         SettingsRoute.DOCK_SEARCH -> stringResource(R.string.settings_category_dock_search_title)
+        SettingsRoute.AURA -> stringResource(R.string.settings_category_aura_title)
         SettingsRoute.PIXEL_EDGE -> stringResource(R.string.settings_category_pixel_edge_title)
         SettingsRoute.SYSTEM -> stringResource(R.string.settings_category_system_title)
     }
@@ -329,6 +354,14 @@ fun SettingsScreen(
                                     if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeOptimizedDrawerOpacity(normalized)
+                                    }
+                                },
+                                iconBevelStrength = iconBevelStrength,
+                                iconBevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
+                                onSelectBevelStrength = { strength ->
+                                    if (iconBevelStrength != strength) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onSelectBevelStrength(strength)
                                     }
                                 },
                                 onNavigate = { target ->
@@ -518,6 +551,49 @@ fun SettingsScreen(
                             )
                         }
 
+                        SettingsRoute.AURA -> {
+                            AuraSettingsContent(
+                                auraSettings = auraSettings,
+                                previewShape = reiBaseShape,
+                                onToggleEnabled = { enabled ->
+                                    if (auraSettings.enabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleAuraEnabled(enabled)
+                                    }
+                                },
+                                onSelectStyle = { style ->
+                                    if (auraSettings.style != style) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onSelectAuraStyle(style)
+                                    }
+                                },
+                                onSelectColorMode = { mode ->
+                                    if (auraSettings.colorMode != mode) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onSelectAuraColorMode(mode)
+                                    }
+                                },
+                                onToggleMediaPlayback = { enabled ->
+                                    if (auraSettings.mediaPlaybackEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleAuraMediaPlayback(enabled)
+                                    }
+                                },
+                                onToggleShowInDrawer = { show ->
+                                    if (auraSettings.showInDrawer != show) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleAuraShowInDrawer(show)
+                                    }
+                                },
+                                onTogglePulseEnabled = { enabled ->
+                                    if (auraSettings.pulseEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleAuraPulseEnabled(enabled)
+                                    }
+                                },
+                            )
+                        }
+
                         SettingsRoute.PIXEL_EDGE -> {
                             PixelEdgeSettingsContent(
                                 pixelEdgeEnabled = pixelEdgeEnabled,
@@ -612,6 +688,9 @@ private fun SettingsMainMenu(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
+    iconBevelSoftGlowEnabled: Boolean = false,
+    onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
 ) {
     if (showOutdatedBlurBanner) {
@@ -646,6 +725,16 @@ private fun SettingsMainMenu(
         icon = Icons.Rounded.Layers,
         onClick = { onNavigate(SettingsRoute.DOCK_SEARCH) },
         testTag = "settings_category_dock_search",
+    )
+
+    SettingsCategoryCard(
+        title = stringResource(R.string.settings_category_aura_title),
+        subtitle = stringResource(R.string.settings_category_aura_desc),
+        icon = Icons.Rounded.NotificationsActive,
+        onClick = { onNavigate(SettingsRoute.AURA) },
+        testTag = "settings_category_aura",
+        badgeText = stringResource(R.string.experimental_badge),
+        badgeTestTag = "aura_experimental_badge",
     )
 
     val pixelEdgeTitle = stringResource(R.string.settings_category_pixel_edge_title)
@@ -732,6 +821,9 @@ private fun SettingsMainMenu(
         onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
         optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+        iconBevelStrength = iconBevelStrength,
+        iconBevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
+        onSelectBevelStrength = onSelectBevelStrength,
     )
     SettingsCategoryCard(
         title = stringResource(R.string.settings_debug_logs_title),
@@ -908,6 +1000,9 @@ private fun ReiDebugSettingsCard(
     onToggleUseOptimizedDrawer: (Boolean) -> Unit,
     optimizedDrawerOpacity: Float,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
+    iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
+    iconBevelSoftGlowEnabled: Boolean = false,
+    onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
 ) {
     val probabilityLabel = stringResource(
         R.string.settings_debug_rei_base_prob,
@@ -1172,6 +1267,159 @@ private fun ReiDebugSettingsCard(
                     text = stringResource(R.string.settings_debug_percent_label, 90),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_debug_bevel_strength_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_bevel_strength_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val debugBevelOptions = listOf(
+                Triple(
+                    IconBevelStrength.LOW,
+                    stringResource(R.string.bevel_strength_low_label),
+                    "debug_bevel_strength_low_option",
+                ),
+                Triple(
+                    IconBevelStrength.BALANCED,
+                    stringResource(R.string.bevel_strength_balanced_label),
+                    "debug_bevel_strength_balanced_option",
+                ),
+                Triple(
+                    IconBevelStrength.MEDIUM,
+                    stringResource(R.string.bevel_strength_medium_label),
+                    "debug_bevel_strength_medium_option",
+                ),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
+                    .testTag("debug_bevel_style_selector"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                debugBevelOptions.forEach { (strength, label, tag) ->
+                    DebugBevelOptionCard(
+                        label = label,
+                        strength = strength,
+                        bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
+                        selected = iconBevelStrength == strength,
+                        onClick = { onSelectBevelStrength(strength) },
+                        testTag = tag,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebugBevelOptionCard(
+    label: String,
+    strength: IconBevelStrength,
+    bevelSoftGlowEnabled: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val isDarkTheme = LocalIconBevelDarkTheme.current
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val iconBackdropColor = MaterialTheme.colorScheme.primary
+    val scrimColor = MaterialTheme.colorScheme.scrim
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = containerColor,
+        border = if (selected) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = modifier
+            .heightIn(min = 84.dp)
+            .semantics {
+                this.selected = selected
+                this.role = Role.RadioButton
+            }
+            .testTag(testTag),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = stringResource(R.string.mode_active_badge),
+                    tint = contentColor,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(16.dp)
+                        .testTag("${testTag}_check"),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .shadow(
+                            elevation = 3.dp,
+                            shape = CircleShape,
+                            ambientColor = scrimColor.copy(alpha = 0.18f),
+                            spotColor = scrimColor.copy(alpha = 0.24f),
+                        )
+                        .clip(CircleShape)
+                        .background(iconBackdropColor)
+                        .iconBevelOverlay(
+                            enabled = true,
+                            shape = CircleShape,
+                            isDarkTheme = isDarkTheme,
+                            strength = strength,
+                            softGlowEnabled = bevelSoftGlowEnabled,
+                        )
+                        .testTag("${testTag}_preview"),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

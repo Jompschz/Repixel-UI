@@ -55,14 +55,16 @@ enum class AppIconSizeOption(val sizeDp: Int) {
 
 enum class IconBevelStrength(val strokeWidthDp: Float) {
     LOW(0.95f),
+    BALANCED(1.35f),
     MEDIUM(1.75f),
     ;
 
     companion object {
         fun fromPersistedName(rawName: String?): IconBevelStrength = when (rawName) {
+            "BALANCED", "INTERMEDIATE" -> BALANCED
             "MEDIUM", "HIGH", "HARD" -> MEDIUM
             "LOW", "SOFT" -> LOW
-            else -> LOW
+            else -> BALANCED
         }
     }
 }
@@ -73,7 +75,7 @@ enum class IconShape(val visualScale: Float) {
     COOKIE_6_SIDED(visualScale = 1.09f),
     COOKIE_12_SIDED(visualScale = 1.07f),
     ROUNDED_HEXAGON(visualScale = 1.04f),
-    SLANTED_PILL(visualScale = 1.00f),
+    SLANTED_PILL(visualScale = 1.04f),
     ;
 
     companion object {
@@ -212,7 +214,7 @@ data class LauncherUiState(
     val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
-    val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
+    val iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,
@@ -235,12 +237,17 @@ data class LauncherUiState(
     val isCapturingBlurWallpaper: Boolean = false,
     val isBlurWallpaperOutdated: Boolean = false,
     val showHomeBlurPrompt: Boolean = false,
+    val auraSettings: AuraSettings = AuraSettings(),
+    val appAuraMap: Map<String, AppAuraRecord> = emptyMap(),
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled
 
     val useBlurredSurfaces: Boolean
         get() = realBlurEnabled && hasBlurWallpaper
+
+    val useNotificationAura: Boolean
+        get() = auraSettings.enabled
 }
 
 @Immutable

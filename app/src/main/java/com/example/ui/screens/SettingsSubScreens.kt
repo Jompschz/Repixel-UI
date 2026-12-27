@@ -1433,7 +1433,7 @@ internal fun SystemSettingsContent(
 }
 
 @Composable
-private fun SettingsSectionLabel(text: String) {
+internal fun SettingsSectionLabel(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge,
@@ -1443,7 +1443,7 @@ private fun SettingsSectionLabel(text: String) {
 }
 
 @Composable
-private fun SettingsIconBadge(icon: ImageVector) {
+internal fun SettingsIconBadge(icon: ImageVector) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1461,7 +1461,7 @@ private fun SettingsIconBadge(icon: ImageVector) {
 }
 
 @Composable
-private fun SettingsToggleCard(
+internal fun SettingsToggleCard(
     title: String,
     description: String,
     icon: ImageVector,

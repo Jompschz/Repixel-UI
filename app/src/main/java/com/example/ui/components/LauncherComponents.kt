@@ -159,6 +159,8 @@ import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AuraSurface
+import com.example.model.AuraVisualState
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
@@ -317,7 +319,7 @@ private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
 val LocalEnhancedIconsEnabled = compositionLocalOf { true }
 val LocalIconBevelDarkTheme = compositionLocalOf { false }
-val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.LOW }
+val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.BALANCED }
 val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
 val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
 val LocalUseBlurredSurfaces = compositionLocalOf { false }
@@ -1082,6 +1084,7 @@ fun AppIconGraphic(
     bevelSoftGlowEnabled: Boolean = LocalIconBevelSoftGlowEnabled.current,
     shapeOverride: Shape? = null,
     morphFromCircleProgress: (() -> Float)? = null,
+    auraSurface: AuraSurface = AuraSurface.NONE,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -1149,6 +1152,45 @@ fun AppIconGraphic(
         }
     }
     val resolvedShape: Shape = shapeOverride ?: endShape.toComposeShape()
+    val auraSettings = LocalAuraSettings.current
+    val isAuraSurfaceEligible = auraSettings.enabled && (
+        auraSurface == AuraSurface.HOME_OR_DOCK ||
+            (auraSurface == AuraSurface.DRAWER && auraSettings.showInDrawer)
+        )
+    val auraRecord = if (isAuraSurfaceEligible) {
+        LocalAppAuraMap.current[app.packageName]
+    } else {
+        null
+    }
+    val auraState = auraRecord?.resolveVisualState(auraSettings.mediaPlaybackEnabled)
+        ?: AuraVisualState.NONE
+    val auraNotificationCount = auraRecord?.notificationCount ?: 0
+    val auraAnimatePulse = (auraSurface == AuraSurface.HOME_OR_DOCK) && auraSettings.pulseEnabled
+    val auraColor = if (auraState != AuraVisualState.NONE) {
+        resolveAuraColor(
+            auraState = auraState,
+            colorMode = auraSettings.colorMode,
+            primaryColor = MaterialTheme.colorScheme.primary,
+            secondaryColor = MaterialTheme.colorScheme.secondary,
+            tertiaryColor = MaterialTheme.colorScheme.tertiary,
+            priorityAccentColor = MaterialTheme.colorScheme.tertiary,
+            appIconDominantColor = loaded?.averageColor,
+        )
+    } else {
+        Color.Transparent
+    }
+    val auraModifier = if (auraState != AuraVisualState.NONE) {
+        Modifier.notificationAura(
+            auraState = auraState,
+            notificationCount = auraNotificationCount,
+            shape = resolvedShape,
+            color = auraColor,
+            style = auraSettings.style,
+            animatePulse = auraAnimatePulse,
+        )
+    } else {
+        Modifier
+    }
     val useUnclippedOrThemedLayer = themedIconsEnabled ||
         shapeOverride != null ||
         activeOverride != null ||
@@ -1185,11 +1227,86 @@ fun AppIconGraphic(
 
         val scrimColor = MaterialTheme.colorScheme.scrim
         val bevelEnabled = enhancedIcons && (unclippedLayers != null || loaded != null)
-        val containerModifier = if (liveMorph != null && morphFromCircleProgress != null) {
+        if (liveMorph != null && morphFromCircleProgress != null) {
             val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
             val morphClipPath = remember(startShape, endShape) { android.graphics.Path() }
             val morphClipMatrix = remember(startShape, endShape) { android.graphics.Matrix() }
-            modifier
+            if (auraState != AuraVisualState.NONE) {
+                Box(
+                    modifier = modifier
+                        .size(size)
+                        .graphicsLayer {
+                            val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
+                            val currentOpticalScale = floatLerp(
+                                start = startShape.visualScale,
+                                stop = endShape.visualScale,
+                                fraction = frameProgress,
+                            )
+                            scaleX = currentOpticalScale
+                            scaleY = currentOpticalScale
+                            rotationZ = if (frameProgress >= 0.999f) {
+                                0f
+                            } else {
+                                floatLerp(
+                                    start = endShape.morphRotationImpulseDegrees(),
+                                    stop = 0f,
+                                    fraction = frameProgress,
+                                )
+                            }
+                            clip = false
+                        }
+                        .then(auraModifier),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
+                                shadowElevation = if (enhancedIcons && (frameProgress <= 0.001f || frameProgress >= 0.999f)) {
+                                    iconShadowPx
+                                } else {
+                                    0f
+                                }
+                                ambientShadowColor = scrimColor.copy(alpha = 0.18f)
+                                spotShadowColor = scrimColor.copy(alpha = 0.24f)
+                                shape = when {
+                                    frameProgress <= 0.001f -> startShape.toComposeShape()
+                                    frameProgress >= 0.999f -> endShape.toComposeShape()
+                                    else -> MorphPolygonShape(
+                                        morph = liveMorph,
+                                        percentage = frameProgress,
+                                        reusablePath = morphClipPath,
+                                        reusableMatrix = morphClipMatrix,
+                                    )
+                                }
+                                clip = true
+                            }
+                            .morphingIconBevelOverlay(
+                                enabled = bevelEnabled,
+                                startShape = startShape,
+                                endShape = endShape,
+                                activeMorph = liveMorph,
+                                progressProvider = morphFromCircleProgress,
+                                isDarkTheme = isDarkTheme,
+                                strength = bevelStrength,
+                                softGlowEnabled = bevelSoftGlowEnabled,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UnclippedIconLayerStack(
+                            app = app,
+                            layers = unclippedLayers,
+                            fallbackIcon = loaded,
+                            themedIconsEnabled = themedIconsEnabled,
+                            isDarkTheme = isDarkTheme,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                return
+            }
+            val morphContainerModifier = modifier
                 .size(size)
                 .graphicsLayer {
                     val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
@@ -1238,35 +1355,50 @@ fun AppIconGraphic(
                     strength = bevelStrength,
                     softGlowEnabled = bevelSoftGlowEnabled,
                 )
-        } else {
-            val opticalScale = if (shapeOverride != null) 1f else effectiveIconShape.visualScale
-            val shadowModifier = if (enhancedIcons) {
-                Modifier.shadow(
-                    elevation = 3.dp,
-                    shape = resolvedShape,
-                    ambientColor = scrimColor.copy(alpha = 0.18f),
-                    spotColor = scrimColor.copy(alpha = 0.24f),
-                )
-            } else {
-                Modifier
-            }
-            modifier
-                .size(size)
-                .graphicsLayer {
-                    scaleX = opticalScale
-                    scaleY = opticalScale
-                    clip = false
-                }
-                .then(shadowModifier)
-                .clip(resolvedShape)
-                .iconBevelOverlay(
-                    enabled = bevelEnabled,
-                    shape = resolvedShape,
+            Box(
+                modifier = morphContainerModifier,
+                contentAlignment = Alignment.Center,
+            ) {
+                UnclippedIconLayerStack(
+                    app = app,
+                    layers = unclippedLayers,
+                    fallbackIcon = loaded,
+                    themedIconsEnabled = themedIconsEnabled,
                     isDarkTheme = isDarkTheme,
-                    strength = bevelStrength,
-                    softGlowEnabled = bevelSoftGlowEnabled,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            }
+            return
         }
+
+        val opticalScale = if (shapeOverride != null) 1f else effectiveIconShape.visualScale
+        val shadowModifier = if (enhancedIcons) {
+            Modifier.shadow(
+                elevation = 3.dp,
+                shape = resolvedShape,
+                ambientColor = scrimColor.copy(alpha = 0.18f),
+                spotColor = scrimColor.copy(alpha = 0.24f),
+            )
+        } else {
+            Modifier
+        }
+        val containerModifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = opticalScale
+                scaleY = opticalScale
+                clip = false
+            }
+            .then(auraModifier)
+            .then(shadowModifier)
+            .clip(resolvedShape)
+            .iconBevelOverlay(
+                enabled = bevelEnabled,
+                shape = resolvedShape,
+                isDarkTheme = isDarkTheme,
+                strength = bevelStrength,
+                softGlowEnabled = bevelSoftGlowEnabled,
+            )
 
         Box(
             modifier = containerModifier,
@@ -1297,7 +1429,9 @@ fun AppIconGraphic(
 
     if (!enhancedIcons) {
         Box(
-            modifier = modifier.size(size),
+            modifier = modifier
+                .size(size)
+                .then(auraModifier),
             contentAlignment = Alignment.Center,
         ) {
             if (loaded != null) {
@@ -1325,6 +1459,7 @@ fun AppIconGraphic(
     Box(
         modifier = modifier
             .size(size)
+            .then(auraModifier)
             .shadow(
                 elevation = 3.dp,
                 shape = CircleShape,
@@ -1418,6 +1553,7 @@ fun AppGridItem(
     onShowContextMenu: ((Rect) -> Unit)? = null,
     onDismissContextMenu: (() -> Unit)? = null,
     morphFromCircleProgress: (() -> Float)? = null,
+    auraSurface: AuraSurface = AuraSurface.NONE,
     iconTestTag: String = "grid_icon_${app.packageName}",
 ) {
     val view = LocalView.current
@@ -1762,6 +1898,7 @@ fun AppGridItem(
             getCachedIcon = getCachedIcon,
             size = iconSize,
             morphFromCircleProgress = morphFromCircleProgress,
+            auraSurface = auraSurface,
             modifier = Modifier
                 .then(iconPositionedModifier)
                 .testTag(iconTestTag),
@@ -1972,6 +2109,7 @@ fun DockBar(
                                     loadIcon = loadIcon,
                                     getCachedIcon = getCachedIcon,
                                     size = iconSize,
+                                    auraSurface = AuraSurface.HOME_OR_DOCK,
                                     modifier = Modifier
                                         .alpha(if (isDragged) 0.18f else 1f)
                                         .testTag("dock_icon_${app.packageName}"),

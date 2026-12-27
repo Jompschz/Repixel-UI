@@ -111,13 +111,20 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.R
+import com.example.model.AppAuraRecord
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.AuraColorMode
+import com.example.model.AuraSettings
+import com.example.model.AuraStyle
+import com.example.model.AuraVisualState
 import com.example.model.DebugFlags
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ProcessedAppIcon
+import com.example.ui.components.LocalAppAuraMap
+import com.example.ui.components.LocalAuraSettings
 import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
@@ -133,8 +140,10 @@ import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.getCachedIconMorph
+import com.example.ui.components.notificationAura
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
+import com.example.ui.components.resolveAuraColor
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveGridIconSize
@@ -797,6 +806,12 @@ fun OptimizedAppDrawer(
                                     }
                                     val itemVerticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp
                                     val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
+                                    val auraSettings = LocalAuraSettings.current
+                                    val appAuraMap = if (auraSettings.enabled && auraSettings.showInDrawer) {
+                                        LocalAppAuraMap.current
+                                    } else {
+                                        emptyMap()
+                                    }
 
                                     LazyVerticalGrid(
                                         columns = GridCells.Fixed(gridSize.columns),
@@ -992,6 +1007,8 @@ fun OptimizedAppDrawer(
                                                 onDragStartWithIconPos = onItemDragStartWithIcon,
                                                 onShowContextMenu = onItemShowContextMenu,
                                                 onDismissContextMenu = stableDismissContextMenu,
+                                                auraSettings = auraSettings,
+                                                auraRecord = appAuraMap[app.packageName],
                                                 iconTestTag = if (isDrawerInteractive) {
                                                     "grid_icon_${app.packageName}"
                                                 } else {
@@ -1049,6 +1066,8 @@ private fun OptimizedDrawerAppItem(
     onDragStartWithIconPos: ((Offset, Offset?) -> Unit)?,
     onShowContextMenu: ((Rect) -> Unit)?,
     onDismissContextMenu: (() -> Unit)?,
+    auraSettings: AuraSettings = AuraSettings(),
+    auraRecord: AppAuraRecord? = null,
     iconTestTag: String,
 ) {
     val context = LocalContext.current
@@ -1278,10 +1297,36 @@ private fun OptimizedDrawerAppItem(
             }
         }
 
+    val auraState = if (auraSettings.enabled && auraSettings.showInDrawer) {
+        auraRecord?.resolveVisualState(auraSettings.mediaPlaybackEnabled) ?: AuraVisualState.NONE
+    } else {
+        AuraVisualState.NONE
+    }
+    val auraNotificationCount = auraRecord?.notificationCount ?: 0
+    val auraColor = if (auraState != AuraVisualState.NONE) {
+        val iconDominantColor = remember(app.componentKey, auraState, auraSettings.colorMode) {
+            if (auraSettings.colorMode == AuraColorMode.APP_ICON) {
+                getCachedIcon(app)?.averageColor
+            } else {
+                null
+            }
+        }
+        resolveAuraColor(
+            auraState = auraState,
+            colorMode = auraSettings.colorMode,
+            primaryColor = MaterialTheme.colorScheme.primary,
+            secondaryColor = MaterialTheme.colorScheme.secondary,
+            tertiaryColor = MaterialTheme.colorScheme.tertiary,
+            priorityAccentColor = MaterialTheme.colorScheme.tertiary,
+            appIconDominantColor = iconDominantColor,
+        )
+    } else {
+        Color.Transparent
+    }
+
     Column(
         modifier = Modifier
             .onPlaced { itemCoordsHolder.coords = it }
-            .clip(RoundedCornerShape(22.dp))
             .then(gestureModifier)
             .padding(vertical = verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1296,6 +1341,10 @@ private fun OptimizedDrawerAppItem(
             placeholderColor = placeholderColor,
             isMorphRenderingActive = isMorphRenderingActive,
             touchMorphProgress = touchMorphProgress,
+            auraState = auraState,
+            auraNotificationCount = auraNotificationCount,
+            auraColor = auraColor,
+            auraStyle = auraSettings.style,
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
                 .testTag(iconTestTag),
@@ -1327,14 +1376,37 @@ private fun OptimizedDrawerIconGraphic(
     placeholderColor: Color,
     isMorphRenderingActive: Boolean,
     touchMorphProgress: Animatable<Float, AnimationVector1D>,
+    auraState: AuraVisualState = AuraVisualState.NONE,
+    auraNotificationCount: Int = 0,
+    auraColor: Color = Color.Transparent,
+    auraStyle: AuraStyle = AuraStyle.SOFT,
     modifier: Modifier = Modifier,
 ) {
     val contentDescriptionText = stringResource(R.string.cd_app_icon, appLabel)
+    val auraModifier = if (auraState != AuraVisualState.NONE) {
+        Modifier.notificationAura(
+            auraState = auraState,
+            notificationCount = auraNotificationCount,
+            shape = effectiveShape.toComposeShape(),
+            color = auraColor,
+            style = auraStyle,
+            animatePulse = false, // Always static in Drawer (never infinite pulse)
+        )
+    } else {
+        Modifier
+    }
 
     if (entry == null) {
+        val opticalScale = effectiveShape.visualScale
         Box(
             modifier = modifier
                 .size(iconSize)
+                .graphicsLayer {
+                    scaleX = opticalScale
+                    scaleY = opticalScale
+                    clip = false
+                }
+                .then(auraModifier)
                 .clip(effectiveShape.toComposeShape())
                 .background(placeholderColor),
         )
@@ -1352,9 +1424,13 @@ private fun OptimizedDrawerIconGraphic(
                     val pressScale = opticalScale * floatLerp(1f, 0.93f, p)
                     scaleX = pressScale
                     scaleY = pressScale
+                    clip = false
                 }
+                .then(auraModifier)
         } else {
-            modifier.size(iconSize)
+            modifier
+                .size(iconSize)
+                .then(auraModifier)
         }
         Image(
             bitmap = entry.preMasked,
@@ -1370,35 +1446,79 @@ private fun OptimizedDrawerIconGraphic(
         val morphPath = remember(effectiveShape, baseShape) { Path() }
         val morphMatrix = remember(effectiveShape, baseShape) { Matrix() }
 
-        Image(
-            bitmap = entry.unclipped,
-            contentDescription = contentDescriptionText,
-            contentScale = ContentScale.Crop,
-            modifier = modifier
-                .size(iconSize)
-                .graphicsLayer {
-                    val p = touchMorphProgress.value.coerceIn(0f, 1f)
-                    val baseScale = floatLerp(
-                        start = effectiveShape.visualScale,
-                        stop = baseShape.visualScale,
-                        fraction = p,
-                    )
-                    val pressScale = baseScale * floatLerp(1f, 0.93f, p)
-                    scaleX = pressScale
-                    scaleY = pressScale
-                    rotationZ = p * 10f
-                    shape = if (activeMorph != null && p > 0.001f) {
-                        MorphPolygonShape(
-                            morph = activeMorph,
-                            percentage = p,
-                            reusablePath = morphPath,
-                            reusableMatrix = morphMatrix,
+        if (auraState != AuraVisualState.NONE) {
+            Box(
+                modifier = modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        val p = touchMorphProgress.value.coerceIn(0f, 1f)
+                        val baseScale = floatLerp(
+                            start = effectiveShape.visualScale,
+                            stop = baseShape.visualScale,
+                            fraction = p,
                         )
-                    } else {
-                        effectiveShape.toComposeShape()
+                        val pressScale = baseScale * floatLerp(1f, 0.93f, p)
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        rotationZ = p * 10f
+                        clip = false
                     }
-                    clip = true
-                },
-        )
+                    .then(auraModifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = entry.unclipped,
+                    contentDescription = contentDescriptionText,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val p = touchMorphProgress.value.coerceIn(0f, 1f)
+                            shape = if (activeMorph != null && p > 0.001f) {
+                                MorphPolygonShape(
+                                    morph = activeMorph,
+                                    percentage = p,
+                                    reusablePath = morphPath,
+                                    reusableMatrix = morphMatrix,
+                                )
+                            } else {
+                                effectiveShape.toComposeShape()
+                            }
+                            clip = true
+                        },
+                )
+            }
+        } else {
+            Image(
+                bitmap = entry.unclipped,
+                contentDescription = contentDescriptionText,
+                contentScale = ContentScale.Crop,
+                modifier = modifier
+                    .size(iconSize)
+                    .graphicsLayer {
+                        val p = touchMorphProgress.value.coerceIn(0f, 1f)
+                        val baseScale = floatLerp(
+                            start = effectiveShape.visualScale,
+                            stop = baseShape.visualScale,
+                            fraction = p,
+                        )
+                        val pressScale = baseScale * floatLerp(1f, 0.93f, p)
+                        scaleX = pressScale
+                        scaleY = pressScale
+                        rotationZ = p * 10f
+                        shape = if (activeMorph != null && p > 0.001f) {
+                            MorphPolygonShape(
+                                morph = activeMorph,
+                                percentage = p,
+                                reusablePath = morphPath,
+                                reusableMatrix = morphMatrix,
+                            )
+                        } else {
+                            effectiveShape.toComposeShape()
+                        }
+                        clip = true
+                    },
+            )
+        }
     }
 }

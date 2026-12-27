@@ -344,7 +344,7 @@ private fun buildNormalizedSlantedPillPolygon(): RoundedPolygon {
         rounding = CornerRounding(radius = 0.86f, smoothing = 0.0f),
     ).rotatedAndScaledNormalized(
         degrees = -45f,
-        insetScale = 1.04f,
+        insetScale = 1.00f,
     )
 }
 
