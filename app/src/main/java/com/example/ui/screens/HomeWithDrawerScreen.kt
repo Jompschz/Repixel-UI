@@ -40,7 +40,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -128,6 +130,7 @@ fun HomeWithDrawerScreen(
     onStartHomeItemDragWithIcon: ((ResolvedHomeItem, Offset, Offset?) -> Unit)? = null,
     onRegisterDraggedIconPosition: (page: Int, column: Int, row: Int, iconTopLeft: Offset) -> Unit = { _, _, _, _ -> },
     onOpenSettings: () -> Unit,
+    blurWithDrawerProgress: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -253,6 +256,24 @@ fun HomeWithDrawerScreen(
             .padding(vertical = 14.dp)
             .testTag("home_drawer_mode_screen"),
     ) {
+        val homeBlurDensity = LocalDensity.current
+        val maxHomeBlurPx = remember(homeBlurDensity) {
+            with(homeBlurDensity) { 16.dp.toPx() }.coerceAtLeast(1f)
+        }
+        val homeBlurEffects = remember(blurWithDrawerProgress, maxHomeBlurPx) {
+            if (!blurWithDrawerProgress) {
+                emptyList()
+            } else {
+                List(12) { idx ->
+                    val radiusPx = (maxHomeBlurPx * ((idx + 1) / 12f)).coerceAtLeast(1f)
+                    BlurEffect(
+                        radiusX = radiusPx,
+                        radiusY = radiusPx,
+                        edgeTreatment = TileMode.Clamp,
+                    )
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -261,6 +282,17 @@ fun HomeWithDrawerScreen(
                     alpha = (1f - currentP).coerceIn(0f, 1f)
                     scaleX = 1f - (currentP * 0.04f)
                     scaleY = 1f - (currentP * 0.04f)
+                    renderEffect = if (blurWithDrawerProgress &&
+                        homeBlurEffects.isNotEmpty() &&
+                        currentP > 0.01f &&
+                        currentP < 0.999f
+                    ) {
+                        val stepIndex = ((currentP * homeBlurEffects.size).toInt())
+                            .coerceIn(0, homeBlurEffects.lastIndex)
+                        homeBlurEffects[stepIndex]
+                    } else {
+                        null
+                    }
                 }
                 .testTag("home_content_container"),
             horizontalAlignment = Alignment.CenterHorizontally,

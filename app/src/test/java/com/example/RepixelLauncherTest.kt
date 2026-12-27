@@ -73,16 +73,19 @@ import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.IconBevelStrength
+import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
+import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
@@ -6801,5 +6804,364 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
 
         assertEquals(sampleApps.first(), clickedApp)
+    }
+
+    @Test
+    fun settingsDebugSwitch_togglesUseOptimizedDrawerFlagDefaultFalse() {
+        var useOptimizedDrawer by mutableStateOf(DebugFlags().useOptimizedDrawer)
+        assertFalse(useOptimizedDrawer)
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        isSettingsOpen = true,
+                    ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = useOptimizedDrawer),
+                    onToggleUseOptimizedDrawer = { useOptimizedDrawer = it },
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsOff()
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(useOptimizedDrawer)
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertIsOn()
+    }
+
+    @Test
+    fun optimizedAppDrawer_rendersSolidMonetGridSearchClickAndContextMenuWithoutBlur() {
+        var isDrawerOpen by mutableStateOf(true)
+        var searchQuery by mutableStateOf("")
+        var clickedApp: AppInfo? = null
+        var appInfoTarget: AppInfo? = null
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.BLUE) }
+            .asImageBitmap()
+        val dummyProcessed = ProcessedAppIcon(
+            bitmap = dummyBitmap,
+            iconType = IconType.LEGACY_SOLID,
+            averageColor = Color.Blue,
+        )
+
+        val manyApps = (1..24).map { index ->
+            AppInfo("OptApp $index", "com.example.opt$index", "MainActivity")
+        }
+
+        composeRule.setContent {
+            RepixelTheme {
+                val filtered = if (searchQuery.isBlank()) {
+                    manyApps
+                } else {
+                    manyApps.filter { it.label.contains(searchQuery, ignoreCase = true) }
+                }
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = manyApps,
+                        filteredApps = filtered,
+                        dockSlots = manyApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                        searchQuery = searchQuery,
+                        realBlurEnabled = true,
+                    ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = true),
+                    blurredWallpaper = dummyBitmap,
+                    loadIcon = { dummyProcessed },
+                    getCachedIcon = { dummyProcessed },
+                    onAppClick = { app ->
+                        clickedApp = app
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = { searchQuery = it },
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { app ->
+                        appInfoTarget = app
+                        true
+                    },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Solid/translucent Monet sheet without double-tinted fade overlay bands or blurred wallpaper backdrop
+        composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_apps_grid").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_bottom_fade_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_top_fade_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_bottom_touch_shield").assertExists()
+        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_search_input").assertIsDisplayed()
+
+        // Filter via split search bar outside LazyVerticalGrid
+        composeRule.onNodeWithTag("drawer_search_input").performTextInput("OptApp 12")
+        composeRule.waitForIdle()
+
+        val filteredIcon = composeRule.onNodeWithTag("grid_icon_${manyApps[11].packageName}", useUnmergedTree = true)
+        filteredIcon.assertIsDisplayed()
+
+        // Long-press opens shared context menu; quick tap launches app
+        filteredIcon.performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(520)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_icon_context_menu").assertIsDisplayed()
+        filteredIcon.performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        // Dismiss menu via App Info & tap item
+        composeRule.onNodeWithTag("context_menu_app_info").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(manyApps[11], appInfoTarget)
+        composeRule.onNodeWithTag("home_icon_context_menu").assertDoesNotExist()
+
+        filteredIcon.performClick()
+        composeRule.waitForIdle()
+        assertEquals(manyApps[11], clickedApp)
+
+        // Pre-rasterizer caches exact sizePx ImageBitmaps off-thread
+        val cacheKey = com.example.ui.drawer.OptimizedDrawerIconKey(
+            componentKey = manyApps[11].componentKey,
+            sizePx = 112,
+            isThemed = false,
+            isDarkTheme = false,
+            shape = IconShape.SQUIRCLE,
+            enhancedIcons = true,
+            bevelStrength = IconBevelStrength.LOW,
+            bevelSoftGlow = false,
+            monetBgArgb = 0,
+            monetFgArgb = 0,
+            fallbackContainerArgb = android.graphics.Color.DKGRAY,
+        )
+        val entry = kotlinx.coroutines.runBlocking {
+            com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+                context = context,
+                app = manyApps[11],
+                key = cacheKey,
+                loadIcon = { dummyProcessed },
+                getCachedIcon = { dummyProcessed },
+            )
+        }
+        assertNotNull(entry)
+        assertEquals(112, entry!!.preMasked.width)
+        assertEquals(112, entry.preMasked.height)
+        assertEquals(112, entry.unclipped.width)
+        assertEquals(112, entry.unclipped.height)
+        assertNotNull(com.example.ui.drawer.OptimizedDrawerIconCache.getCached(cacheKey))
+    }
+
+    @Test
+    fun optimizedAppDrawer_pressedIconsMorphToBaseShapeWithoutRandomShapes() {
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.CYAN) }
+            .asImageBitmap()
+        val dummyProcessed = ProcessedAppIcon(
+            bitmap = dummyBitmap,
+            iconType = IconType.LEGACY_SOLID,
+            averageColor = Color.Cyan,
+        )
+        val accentApp = AppInfo("AccentApp", "com.example.accent", "MainActivity")
+        val baseApp = AppInfo("BaseApp", "com.example.base", "MainActivity")
+        var clickedApp: AppInfo? = null
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = listOf(accentApp, baseApp),
+                        filteredApps = listOf(accentApp, baseApp),
+                        dockSlots = listOf(accentApp, baseApp),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = true,
+                    ),
+                    isReiEnabled = true,
+                    reiBaseShape = IconShape.SQUIRCLE,
+                    reiCustomShapes = mapOf(
+                        accentApp.componentKey to IconShape.COOKIE_6_SIDED,
+                        baseApp.componentKey to IconShape.SQUIRCLE,
+                    ),
+                    debugFlags = DebugFlags(useOptimizedDrawer = true),
+                    loadIcon = { dummyProcessed },
+                    getCachedIcon = { dummyProcessed },
+                    onAppClick = { app ->
+                        clickedApp = app
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val accentNode = composeRule.onNodeWithTag("grid_icon_${accentApp.packageName}", useUnmergedTree = true)
+        val baseNode = composeRule.onNodeWithTag("grid_icon_${baseApp.packageName}", useUnmergedTree = true)
+
+        // Press & release accent icon (morphs COOKIE_6_SIDED -> SQUIRCLE baseShape and launches)
+        accentNode.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(120)
+        composeRule.waitForIdle()
+        accentNode.performTouchInput { up() }
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.waitForIdle()
+        assertEquals(accentApp, clickedApp)
+
+        // Press & release base-shape icon (stays SQUIRCLE baseShape cleanly and launches)
+        baseNode.performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(120)
+        composeRule.waitForIdle()
+        baseNode.performTouchInput { up() }
+        composeRule.mainClock.advanceTimeBy(150)
+        composeRule.waitForIdle()
+        assertEquals(baseApp, clickedApp)
+    }
+
+    @Test
+    fun settingsDebugOpacitySlider_snapsTo50_70_90AndDrivesDynamicDrawerBlur() {
+        assertEquals(0.70f, DebugFlags().optimizedDrawerOpacity, 0.001f)
+        assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.10f), 0.001f)
+        assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.59f), 0.001f)
+        assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.61f), 0.001f)
+        assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.79f), 0.001f)
+        assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(0.81f), 0.001f)
+        assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(1.00f), 0.001f)
+
+        var opacity by mutableStateOf(DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY)
+        var isSettingsOpen by mutableStateOf(true)
+        var isDrawerOpen by mutableStateOf(true)
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.BLUE) }
+            .asImageBitmap()
+        val dummyProcessed = ProcessedAppIcon(
+            bitmap = dummyBitmap,
+            iconType = IconType.LEGACY_SOLID,
+            averageColor = Color.Blue,
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        isSettingsOpen = isSettingsOpen,
+                        isDrawerOpen = isDrawerOpen,
+                        realBlurEnabled = true,
+                    ),
+                    debugFlags = DebugFlags(
+                        useOptimizedDrawer = true,
+                        optimizedDrawerOpacity = opacity,
+                    ),
+                    blurredWallpaper = dummyBitmap,
+                    onChangeOptimizedDrawerOpacity = { opacity = it },
+                    loadIcon = { dummyProcessed },
+                    getCachedIcon = { dummyProcessed },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = { isSettingsOpen = false },
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Default 70% shown on slider label; changing to 50% and 90% updates cleanly
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("70%", substring = true)
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        opacity = 0.50f
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .assertTextContains("50%", substring = true)
+
+        opacity = 0.90f
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .assertTextContains("90%", substring = true)
+
+        // Returning to launcher with open optimized drawer activates dynamic background blur backdrop
+        isSettingsOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
     }
 }

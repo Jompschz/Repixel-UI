@@ -145,6 +145,14 @@ class LauncherViewModel(
             morphStartThreshold = uiShapePrefs
                 .getFloat(KEY_DEBUG_MORPH_START_THRESHOLD, DebugFlags.DEFAULT_MORPH_START_THRESHOLD)
                 .coerceIn(DebugFlags.MIN_MORPH_START_THRESHOLD, DebugFlags.MAX_MORPH_START_THRESHOLD),
+            useOptimizedDrawer = uiShapePrefs
+                .getBoolean(KEY_DEBUG_USE_OPTIMIZED_DRAWER, DebugFlags.DEFAULT_USE_OPTIMIZED_DRAWER),
+            optimizedDrawerOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(
+                uiShapePrefs.getFloat(
+                    KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY,
+                    DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY,
+                )
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
@@ -201,6 +209,23 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(morphStartThreshold = clamped)
         uiShapePrefs.edit()
             .putFloat(KEY_DEBUG_MORPH_START_THRESHOLD, clamped)
+            .apply()
+    }
+
+    fun setUseOptimizedDrawer(enabled: Boolean) {
+        if (_debugFlags.value.useOptimizedDrawer == enabled) return
+        _debugFlags.value = _debugFlags.value.copy(useOptimizedDrawer = enabled)
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DEBUG_USE_OPTIMIZED_DRAWER, enabled)
+            .apply()
+    }
+
+    fun setOptimizedDrawerOpacity(opacity: Float) {
+        val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(opacity)
+        if (_debugFlags.value.optimizedDrawerOpacity == normalized) return
+        _debugFlags.value = _debugFlags.value.copy(optimizedDrawerOpacity = normalized)
+        uiShapePrefs.edit()
+            .putFloat(KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY, normalized)
             .apply()
     }
 
@@ -1728,6 +1753,8 @@ class LauncherViewModel(
         const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
+        const val KEY_DEBUG_USE_OPTIMIZED_DRAWER = "debug_use_optimized_drawer"
+        const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
         const val INITIAL_WARMUP_CONCURRENCY = 4

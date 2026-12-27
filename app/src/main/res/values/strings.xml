@@ -252,6 +252,9 @@
     <string name="settings_debug_logs_copied_toast">Log copiado</string>
     <string name="settings_debug_logs_clear">Limpiar</string>
     <string name="settings_debug_logs_close">Cerrar</string>
+    <string name="settings_debug_optimized_drawer_title">Optimized app drawer</string>
+    <string name="settings_debug_optimized_drawer_desc">Use experimental high-FPS drawer with pre-rasterized icons and dynamic background blur.</string>
+    <string name="settings_debug_optimized_drawer_opacity_label">Optimized drawer opacity: %1$d%%</string>
 
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>

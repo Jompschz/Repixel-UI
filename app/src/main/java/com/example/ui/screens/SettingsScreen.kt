@@ -180,6 +180,8 @@ fun SettingsScreen(
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeMorphStartThreshold: (Float) -> Unit = {},
+    onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
+    onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -314,6 +316,19 @@ fun SettingsScreen(
                                     if (abs(debugFlags.morphStartThreshold - threshold) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeMorphStartThreshold(threshold)
+                                    }
+                                },
+                                onToggleUseOptimizedDrawer = { enabled ->
+                                    if (debugFlags.useOptimizedDrawer != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleUseOptimizedDrawer(enabled)
+                                    }
+                                },
+                                onChangeOptimizedDrawerOpacity = { opacity ->
+                                    val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(opacity)
+                                    if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeOptimizedDrawerOpacity(normalized)
                                     }
                                 },
                                 onNavigate = { target ->
@@ -595,6 +610,8 @@ private fun SettingsMainMenu(
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeMorphStartThreshold: (Float) -> Unit = {},
+    onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
+    onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
 ) {
     if (showOutdatedBlurBanner) {
@@ -711,6 +728,10 @@ private fun SettingsMainMenu(
         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
         morphStartThreshold = debugFlags.morphStartThreshold,
         onChangeMorphStartThreshold = onChangeMorphStartThreshold,
+        useOptimizedDrawer = debugFlags.useOptimizedDrawer,
+        onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
+        optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
+        onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
     )
     SettingsCategoryCard(
         title = stringResource(R.string.settings_debug_logs_title),
@@ -883,6 +904,10 @@ private fun ReiDebugSettingsCard(
     onChangeReiBaseShapeProbability: (Int) -> Unit,
     morphStartThreshold: Float,
     onChangeMorphStartThreshold: (Float) -> Unit,
+    useOptimizedDrawer: Boolean,
+    onToggleUseOptimizedDrawer: (Boolean) -> Unit,
+    optimizedDrawerOpacity: Float,
+    onChangeOptimizedDrawerOpacity: (Float) -> Unit,
 ) {
     val probabilityLabel = stringResource(
         R.string.settings_debug_rei_base_prob,
@@ -1051,6 +1076,100 @@ private fun ReiDebugSettingsCard(
                 )
                 Text(
                     text = "0.90",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            )
+
+            val optimizedDrawerTitle = stringResource(R.string.settings_debug_optimized_drawer_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("debug_use_optimized_drawer_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = optimizedDrawerTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_optimized_drawer_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = useOptimizedDrawer,
+                    onCheckedChange = onToggleUseOptimizedDrawer,
+                    modifier = Modifier
+                        .semantics { contentDescription = optimizedDrawerTitle }
+                        .testTag("debug_use_optimized_drawer_switch"),
+                )
+            }
+
+            val clampedOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(optimizedDrawerOpacity)
+            val opacityPercent = (clampedOpacity * 100f).roundToInt()
+            val opacityLabel = stringResource(
+                R.string.settings_debug_optimized_drawer_opacity_label,
+                opacityPercent,
+            )
+
+            Text(
+                text = opacityLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("debug_optimized_drawer_opacity_value"),
+            )
+
+            Slider(
+                value = clampedOpacity,
+                onValueChange = { rawValue ->
+                    val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(rawValue)
+                    if (abs(normalized - clampedOpacity) >= 0.001f) {
+                        onChangeOptimizedDrawerOpacity(normalized)
+                    }
+                },
+                valueRange = DebugFlags.MIN_OPTIMIZED_DRAWER_OPACITY..DebugFlags.MAX_OPTIMIZED_DRAWER_OPACITY,
+                steps = 1,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = opacityLabel }
+                    .testTag("debug_optimized_drawer_opacity_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 50),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 70),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 90),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

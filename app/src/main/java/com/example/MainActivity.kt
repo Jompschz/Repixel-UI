@@ -40,6 +40,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -97,14 +98,18 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -191,6 +196,8 @@ import com.example.ui.components.rememberInvocationHaloController
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.components.resolveReiIconShape
+import com.example.ui.drawer.OptimizedAppDrawer
+import com.example.ui.drawer.OptimizedAppList
 import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.CaptureWallpaperScreen
 import com.example.ui.screens.DRAWER_MAX_INITIAL_VELOCITY
@@ -209,6 +216,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
 
@@ -323,6 +331,8 @@ class MainActivity : ComponentActivity() {
                     onToggleDrawerIconMorph = viewModel::setDrawerIconMorphEnabled,
                     debugFlags = debugFlags,
                     onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
+                    onToggleUseOptimizedDrawer = viewModel::setUseOptimizedDrawer,
+                    onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
                     onCompleteInitialSetup = viewModel::completeInitialSetup,
@@ -482,6 +492,8 @@ fun RepixelLauncherRoot(
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeMorphStartThreshold: (Float) -> Unit = {},
+    onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
+    onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     initialSetupState: InitialSetupState = InitialSetupState.Completed,
@@ -693,6 +705,48 @@ fun RepixelLauncherRoot(
                     isLightStatusBars = isLightStatusBars,
                 )
             }
+    }
+
+    val maxWindowBlurPx = with(density) { 24.dp.toPx().roundToInt() }.coerceAtLeast(0)
+    val shouldApplyDynamicWindowBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        debugFlags.useOptimizedDrawer &&
+        !uiState.isSettingsOpen &&
+        !uiState.isCapturingBlurWallpaper &&
+        uiState.launcherMode == LauncherMode.APP_DRAWER
+
+    if (shouldApplyDynamicWindowBlur && hostActivity != null) {
+        LaunchedEffect(hostActivity, drawerProgress, maxWindowBlurPx) {
+            snapshotFlow {
+                val p = drawerProgress.value.coerceIn(0f, 1f)
+                if (p <= 0.005f) {
+                    0
+                } else {
+                    ((p * maxWindowBlurPx).roundToInt() / 2) * 2
+                }
+            }
+                .distinctUntilChanged()
+                .collect { radiusPx ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        runCatching {
+                            val wm = hostActivity.windowManager
+                            if (wm != null && wm.isCrossWindowBlurEnabled) {
+                                hostActivity.window.setBackgroundBlurRadius(radiusPx)
+                            }
+                        }
+                    }
+                }
+        }
+        DisposableEffect(hostActivity) {
+            onDispose {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    runCatching { hostActivity.window.setBackgroundBlurRadius(0) }
+                }
+            }
+        }
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hostActivity != null) {
+        LaunchedEffect(hostActivity, shouldApplyDynamicWindowBlur) {
+            runCatching { hostActivity.window.setBackgroundBlurRadius(0) }
+        }
     }
 
     val isOverviewVisible = !uiState.isSettingsOpen &&
@@ -1223,11 +1277,28 @@ fun RepixelLauncherRoot(
             uiState.isSettingsOpen -> 1
             else -> 0
         }
+        val dynamicDrawerBackdropWallpaper = if (
+            !uiState.isCapturingBlurWallpaper &&
+            !uiState.isSettingsOpen &&
+            debugFlags.useOptimizedDrawer &&
+            uiState.launcherMode == LauncherMode.APP_DRAWER &&
+            !shouldBlurGlobalWallpaper
+        ) {
+            effectiveBlurredWallpaper ?: if (uiState.blurEnabled) blurredWallpaper else null
+        } else {
+            null
+        }
         if (!uiState.isCapturingBlurWallpaper) {
             GlobalBlurredWallpaperBackdrop(
                 blurredWallpaper = effectiveBlurredWallpaper,
                 shouldBlurGlobalWallpaper = shouldBlurGlobalWallpaper,
             )
+            if (dynamicDrawerBackdropWallpaper != null) {
+                DrawerProgressBlurredWallpaperBackdrop(
+                    blurredWallpaper = dynamicDrawerBackdropWallpaper,
+                    drawerProgress = { drawerProgress.value },
+                )
+            }
         }
         AnimatedContent(
             targetState = activeRootLayer,
@@ -1323,6 +1394,8 @@ fun RepixelLauncherRoot(
                         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
                         debugFlags = debugFlags,
                         onChangeMorphStartThreshold = onChangeMorphStartThreshold,
+                        onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
+                        onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -1532,6 +1605,7 @@ fun RepixelLauncherRoot(
                             },
                             onRegisterResolvedGridIconSize = { size -> resolvedHomeGridIconSize = size },
                             onOpenSettings = onOpenSettings,
+                            blurWithDrawerProgress = debugFlags.useOptimizedDrawer,
                             overviewProgress = clampedOverview,
                             isOverviewActive = isOverviewVisible,
                         )
@@ -1684,84 +1758,169 @@ fun RepixelLauncherRoot(
             uiState.launcherMode == LauncherMode.APP_DRAWER
 
         if (keepDrawerOverlayMounted) {
-            AppDrawerOverlay(
-                apps = uiState.filteredApps,
-                gridSize = uiState.homeGridSize,
-                iconSizeOption = uiState.appIconSizeOption,
-                isLoading = uiState.isLoading,
-                searchQuery = uiState.searchQuery,
-                isDrawerOpen = uiState.isDrawerOpen,
-                showAppLabels = uiState.showDrawerAppLabels,
-                drawerProgress = drawerProgress,
-                containerHeightPx = rootHeightPx,
-                loadIcon = loadIcon,
-                getCachedIcon = getCachedIcon,
-                rootCoordinates = { rootCoords },
-                isSearchInputFocused = { isDrawerSearchFocused },
-                onAppClick = launchWithFeedback,
-                onAppLongClick = onAppLongClick,
-                onShowAppContextMenu = { app, anchorBounds ->
-                    if (!dragState.isDragging && landingOverlayState == null) {
-                        homeContextMenuState = HomeContextMenuState(
-                            app = app,
-                            placement = null,
-                            anchorBounds = anchorBounds,
-                        )
-                    }
-                },
-                onDismissAppContextMenu = { homeContextMenuState = null },
-                onStartAppDrag = { app, rootPos ->
-                    Snapshot.withMutableSnapshot {
-                        val baseline = committedOverrideItems ?: uiState.homeItems
-                        homeContextMenuState = null
-                        landingOverlayState = null
-                        committedOverrideItems = null
-                        dragInitialIconTopLeft = null
-                        activeDraggedIconAnchor = null
-                        activeDraggingItemId = java.util.UUID.randomUUID().toString()
-                        originalItems = baseline
-                        previewItems = baseline
-                        lastAppliedHoverCell = null
-                        dragState = DragState(
-                            isDragging = true,
-                            draggedApp = app,
-                            source = DragSource.DRAWER,
-                            fingerPosition = rootPos,
-                        )
-                        isDrawerInteractivelyDragging = false
-                    }
-                    onCloseDrawer()
-                },
-                onStartAppDragWithIcon = { app, rootPos, iconTopLeft ->
-                    Snapshot.withMutableSnapshot {
-                        val baseline = committedOverrideItems ?: uiState.homeItems
-                        homeContextMenuState = null
-                        landingOverlayState = null
-                        committedOverrideItems = null
-                        dragInitialIconTopLeft = iconTopLeft
-                        activeDraggedIconAnchor = null
-                        activeDraggingItemId = java.util.UUID.randomUUID().toString()
-                        originalItems = baseline
-                        previewItems = baseline
-                        lastAppliedHoverCell = null
-                        dragState = DragState(
-                            isDragging = true,
-                            draggedApp = app,
-                            source = DragSource.DRAWER,
-                            fingerPosition = rootPos,
-                        )
-                        isDrawerInteractivelyDragging = false
-                    }
-                    onCloseDrawer()
-                },
-                onInteractiveDrawerDraggingChanged = { isDragging ->
-                    isDrawerInteractivelyDragging = isDragging
-                },
-                onCloseDrawer = {
-                    invocationHaloController.retractAndCancel()
-                    onCloseDrawer()
-                },
-            )
+            if (debugFlags.useOptimizedDrawer) {
+                val immutableFilteredApps = remember(uiState.filteredApps) {
+                    OptimizedAppList(uiState.filteredApps)
+                }
+                OptimizedAppDrawer(
+                    apps = immutableFilteredApps,
+                    gridSize = uiState.homeGridSize,
+                    iconSizeOption = uiState.appIconSizeOption,
+                    isLoading = uiState.isLoading,
+                    searchQuery = uiState.searchQuery,
+                    isDrawerOpen = uiState.isDrawerOpen,
+                    showAppLabels = uiState.showDrawerAppLabels,
+                    backgroundOpacity = debugFlags.optimizedDrawerOpacity,
+                    drawerProgress = drawerProgress,
+                    containerHeightPx = rootHeightPx,
+                    loadIcon = loadIcon,
+                    getCachedIcon = getCachedIcon,
+                    rootCoordinates = { rootCoords },
+                    isSearchInputFocused = { isDrawerSearchFocused },
+                    onAppClick = launchWithFeedback,
+                    onAppLongClick = onAppLongClick,
+                    onShowAppContextMenu = { app, anchorBounds ->
+                        if (!dragState.isDragging && landingOverlayState == null) {
+                            homeContextMenuState = HomeContextMenuState(
+                                app = app,
+                                placement = null,
+                                anchorBounds = anchorBounds,
+                            )
+                        }
+                    },
+                    onDismissAppContextMenu = { homeContextMenuState = null },
+                    onStartAppDrag = { app, rootPos ->
+                        Snapshot.withMutableSnapshot {
+                            val baseline = committedOverrideItems ?: uiState.homeItems
+                            homeContextMenuState = null
+                            landingOverlayState = null
+                            committedOverrideItems = null
+                            dragInitialIconTopLeft = null
+                            activeDraggedIconAnchor = null
+                            activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                            originalItems = baseline
+                            previewItems = baseline
+                            lastAppliedHoverCell = null
+                            dragState = DragState(
+                                isDragging = true,
+                                draggedApp = app,
+                                source = DragSource.DRAWER,
+                                fingerPosition = rootPos,
+                            )
+                            isDrawerInteractivelyDragging = false
+                        }
+                        onCloseDrawer()
+                    },
+                    onStartAppDragWithIcon = { app, rootPos, iconTopLeft ->
+                        Snapshot.withMutableSnapshot {
+                            val baseline = committedOverrideItems ?: uiState.homeItems
+                            homeContextMenuState = null
+                            landingOverlayState = null
+                            committedOverrideItems = null
+                            dragInitialIconTopLeft = iconTopLeft
+                            activeDraggedIconAnchor = null
+                            activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                            originalItems = baseline
+                            previewItems = baseline
+                            lastAppliedHoverCell = null
+                            dragState = DragState(
+                                isDragging = true,
+                                draggedApp = app,
+                                source = DragSource.DRAWER,
+                                fingerPosition = rootPos,
+                            )
+                            isDrawerInteractivelyDragging = false
+                        }
+                        onCloseDrawer()
+                    },
+                    onInteractiveDrawerDraggingChanged = { isDragging ->
+                        isDrawerInteractivelyDragging = isDragging
+                    },
+                    onCloseDrawer = {
+                        invocationHaloController.retractAndCancel()
+                        onCloseDrawer()
+                    },
+                )
+            } else {
+                AppDrawerOverlay(
+                    apps = uiState.filteredApps,
+                    gridSize = uiState.homeGridSize,
+                    iconSizeOption = uiState.appIconSizeOption,
+                    isLoading = uiState.isLoading,
+                    searchQuery = uiState.searchQuery,
+                    isDrawerOpen = uiState.isDrawerOpen,
+                    showAppLabels = uiState.showDrawerAppLabels,
+                    drawerProgress = drawerProgress,
+                    containerHeightPx = rootHeightPx,
+                    loadIcon = loadIcon,
+                    getCachedIcon = getCachedIcon,
+                    rootCoordinates = { rootCoords },
+                    isSearchInputFocused = { isDrawerSearchFocused },
+                    onAppClick = launchWithFeedback,
+                    onAppLongClick = onAppLongClick,
+                    onShowAppContextMenu = { app, anchorBounds ->
+                        if (!dragState.isDragging && landingOverlayState == null) {
+                            homeContextMenuState = HomeContextMenuState(
+                                app = app,
+                                placement = null,
+                                anchorBounds = anchorBounds,
+                            )
+                        }
+                    },
+                    onDismissAppContextMenu = { homeContextMenuState = null },
+                    onStartAppDrag = { app, rootPos ->
+                        Snapshot.withMutableSnapshot {
+                            val baseline = committedOverrideItems ?: uiState.homeItems
+                            homeContextMenuState = null
+                            landingOverlayState = null
+                            committedOverrideItems = null
+                            dragInitialIconTopLeft = null
+                            activeDraggedIconAnchor = null
+                            activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                            originalItems = baseline
+                            previewItems = baseline
+                            lastAppliedHoverCell = null
+                            dragState = DragState(
+                                isDragging = true,
+                                draggedApp = app,
+                                source = DragSource.DRAWER,
+                                fingerPosition = rootPos,
+                            )
+                            isDrawerInteractivelyDragging = false
+                        }
+                        onCloseDrawer()
+                    },
+                    onStartAppDragWithIcon = { app, rootPos, iconTopLeft ->
+                        Snapshot.withMutableSnapshot {
+                            val baseline = committedOverrideItems ?: uiState.homeItems
+                            homeContextMenuState = null
+                            landingOverlayState = null
+                            committedOverrideItems = null
+                            dragInitialIconTopLeft = iconTopLeft
+                            activeDraggedIconAnchor = null
+                            activeDraggingItemId = java.util.UUID.randomUUID().toString()
+                            originalItems = baseline
+                            previewItems = baseline
+                            lastAppliedHoverCell = null
+                            dragState = DragState(
+                                isDragging = true,
+                                draggedApp = app,
+                                source = DragSource.DRAWER,
+                                fingerPosition = rootPos,
+                            )
+                            isDrawerInteractivelyDragging = false
+                        }
+                        onCloseDrawer()
+                    },
+                    onInteractiveDrawerDraggingChanged = { isDragging ->
+                        isDrawerInteractivelyDragging = isDragging
+                    },
+                    onCloseDrawer = {
+                        invocationHaloController.retractAndCancel()
+                        onCloseDrawer()
+                    },
+                )
+            }
         }
 
         val showUnifiedSearchBar = !uiState.isSettingsOpen && !uiState.isCapturingBlurWallpaper
@@ -2419,5 +2578,34 @@ private fun HomeBlurOutdatedPromptCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DrawerProgressBlurredWallpaperBackdrop(
+    blurredWallpaper: ImageBitmap,
+    drawerProgress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = drawerProgress().coerceIn(0f, 1f)
+            }
+            .testTag("optimized_drawer_dynamic_blur_backdrop"),
+    ) {
+        Image(
+            bitmap = blurredWallpaper,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Medium,
+            modifier = Modifier
+                .fillMaxSize()
+                .blur(
+                    radius = FrostedGlassTokens.GLOBAL_WALLPAPER_BLUR_RADIUS,
+                    edgeTreatment = BlurredEdgeTreatment.Rectangle,
+                ),
+        )
     }
 }
