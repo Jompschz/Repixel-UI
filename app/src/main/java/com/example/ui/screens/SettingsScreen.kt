@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
@@ -99,15 +99,18 @@ import com.example.R
 import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
-import com.example.model.AuraColorMode
+import com.example.model.AppInfo
 import com.example.model.AuraSettings
-import com.example.model.AuraStyle
+import com.example.model.AuraTimeBlock
 import com.example.model.DebugFlags
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
+import com.example.model.ProcessedAppIcon
+import com.example.model.ReiCategoryRule
+import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
@@ -195,6 +198,13 @@ fun SettingsScreen(
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     reiCategoryShapesEnabled: Boolean = false,
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
+    allApps: List<AppInfo> = emptyList(),
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon? = { null },
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon? = { null },
+    onSaveReiCategoryRule: (ReiCategoryRule) -> Unit = {},
+    onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
     reiBaseShapeProbability: Int = 80,
@@ -204,12 +214,13 @@ fun SettingsScreen(
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
+    auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
+    auraTotalTrackedLaunches: Int = 0,
+    auraUsageAccessGranted: Boolean = false,
     onToggleAuraEnabled: (Boolean) -> Unit = {},
-    onSelectAuraStyle: (AuraStyle) -> Unit = {},
-    onSelectAuraColorMode: (AuraColorMode) -> Unit = {},
-    onToggleAuraMediaPlayback: (Boolean) -> Unit = {},
-    onToggleAuraShowInDrawer: (Boolean) -> Unit = {},
-    onToggleAuraPulseEnabled: (Boolean) -> Unit = {},
+    onToggleAuraSmartTimeSuggestions: (Boolean) -> Unit = {},
+    onToggleAuraEnhancedAccuracy: (Boolean) -> Unit = {},
+    onResetAuraUsageHistory: () -> Unit = {},
     currentRouteOverride: SettingsRoute? = null,
     onRouteChange: ((SettingsRoute) -> Unit)? = null,
     modifier: Modifier = Modifier,
@@ -521,6 +532,16 @@ fun SettingsScreen(
                                         onToggleReiCategoryShapes(enabled)
                                     }
                                 },
+                                onToggleReiCategoryRuleEnabled = { ruleId, enabled ->
+                                    RepixelHaptics.performModeSwitch(view, haptic)
+                                    onToggleReiCategoryRuleEnabled(ruleId, enabled)
+                                },
+                                reiCategoryShapesConfig = reiCategoryShapesConfig,
+                                allApps = allApps,
+                                loadIcon = loadIcon,
+                                getCachedIcon = getCachedIcon,
+                                onSaveReiCategoryRule = onSaveReiCategoryRule,
+                                onDeleteReiCategoryRule = onDeleteReiCategoryRule,
                                 reiShapePhysicsEnabled = reiShapePhysicsEnabled,
                                 onToggleReiShapePhysics = { enabled ->
                                     if (reiShapePhysicsEnabled != enabled) {
@@ -572,43 +593,26 @@ fun SettingsScreen(
                         SettingsRoute.AURA -> {
                             AuraSettingsContent(
                                 auraSettings = auraSettings,
-                                previewShape = reiBaseShape,
+                                currentTimeBlock = auraTimeBlock,
+                                totalTrackedLaunches = auraTotalTrackedLaunches,
+                                usageAccessGranted = auraUsageAccessGranted,
                                 onToggleEnabled = { enabled ->
                                     if (auraSettings.enabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleAuraEnabled(enabled)
                                     }
                                 },
-                                onSelectStyle = { style ->
-                                    if (auraSettings.style != style) {
-                                        HapticsHelper.playSubtleTick(view, haptic)
-                                        onSelectAuraStyle(style)
-                                    }
-                                },
-                                onSelectColorMode = { mode ->
-                                    if (auraSettings.colorMode != mode) {
-                                        HapticsHelper.playSubtleTick(view, haptic)
-                                        onSelectAuraColorMode(mode)
-                                    }
-                                },
-                                onToggleMediaPlayback = { enabled ->
-                                    if (auraSettings.mediaPlaybackEnabled != enabled) {
+                                onToggleSmartTimeSuggestions = { enabled ->
+                                    if (auraSettings.smartTimeSuggestionsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleAuraMediaPlayback(enabled)
+                                        onToggleAuraSmartTimeSuggestions(enabled)
                                     }
                                 },
-                                onToggleShowInDrawer = { show ->
-                                    if (auraSettings.showInDrawer != show) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleAuraShowInDrawer(show)
-                                    }
+                                onToggleEnhancedAccuracy = { enabled ->
+                                    RepixelHaptics.performModeSwitch(view, haptic)
+                                    onToggleAuraEnhancedAccuracy(enabled)
                                 },
-                                onTogglePulseEnabled = { enabled ->
-                                    if (auraSettings.pulseEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleAuraPulseEnabled(enabled)
-                                    }
-                                },
+                                onResetUsageHistory = onResetAuraUsageHistory,
                             )
                         }
 
@@ -748,7 +752,7 @@ private fun SettingsMainMenu(
     SettingsCategoryCard(
         title = stringResource(R.string.settings_category_aura_title),
         subtitle = stringResource(R.string.settings_category_aura_desc),
-        icon = Icons.Rounded.NotificationsActive,
+        icon = Icons.Rounded.AutoAwesome,
         onClick = { onNavigate(SettingsRoute.AURA) },
         testTag = "settings_category_aura",
         badgeText = stringResource(R.string.experimental_badge),

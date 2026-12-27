@@ -49,7 +49,6 @@ import androidx.compose.material.icons.automirrored.rounded.Shortcut
 import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -57,7 +56,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +82,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -99,7 +96,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.core.graphics.drawable.toBitmap
 import com.example.R
-import com.example.model.AppAuraRecord
 import com.example.model.AppInfo
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeItemPlacement
@@ -237,9 +233,6 @@ fun HomeIconContextMenu(
     bottomSafeClearancePx: Float? = null,
     shortcutsOverride: List<AppShortcutItem>? = null,
     onLaunchShortcut: ((AppShortcutItem) -> Unit)? = null,
-    auraEnabled: Boolean = false,
-    auraRecord: AppAuraRecord? = null,
-    onClearAppNotifications: (AppInfo) -> Unit = {},
     shortcutsExpanded: Boolean = false,
     onShortcutsExpandedChanged: (Boolean) -> Unit = {},
 ) {
@@ -252,7 +245,6 @@ fun HomeIconContextMenu(
     val canShowRemoveFromHome = menuState.placement != null && showRemoveFromHome
     val canShowAddToHome = !menuState.isFromHome
     val hasMainActionCard = canShowRemoveFromHome || canShowAddToHome
-    val showNotificationPreview = auraEnabled && auraRecord != null && auraRecord.notificationCount > 0
 
     var loadedShortcuts by remember(menuState.app.packageName, shortcutsOverride) {
         mutableStateOf(shortcutsOverride ?: emptyList())
@@ -341,13 +333,12 @@ fun HomeIconContextMenu(
 
         val initialEstimatedHeightPx = with(density) {
             val baseHeight = ACTION_CAPSULE_HEIGHT
-            val auraPreviewExtra = if (showNotificationPreview) 92.dp else 0.dp
             val shortcutsExtra = when {
                 loadedShortcuts.isEmpty() -> 0.dp
                 isShortcutsExpanded -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
                 else -> 64.dp
             }
-            (baseHeight + auraPreviewExtra + shortcutsExtra + CARET_HEIGHT).toPx()
+            (baseHeight + shortcutsExtra + CARET_HEIGHT).toPx()
         }
 
         var measuredMenuSize by remember(menuState) { mutableStateOf(IntSize.Zero) }
@@ -537,19 +528,6 @@ fun HomeIconContextMenu(
             }
 
             if (placeAbove) {
-                if (showNotificationPreview && auraRecord != null) {
-                    AuraNotificationPreviewCard(
-                        record = auraRecord,
-                        containerColor = blockContainerColor,
-                        onClear = {
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            onClearAppNotifications(menuState.app)
-                            onDismiss()
-                        },
-                    )
-                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-                }
-
                 if (loadedShortcuts.isNotEmpty()) {
                     ShortcutsExpandableBlock(
                         shortcuts = loadedShortcuts,
@@ -578,19 +556,6 @@ fun HomeIconContextMenu(
                 ActionAndUtilityRow()
             } else {
                 ActionAndUtilityRow()
-
-                if (showNotificationPreview && auraRecord != null) {
-                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-                    AuraNotificationPreviewCard(
-                        record = auraRecord,
-                        containerColor = blockContainerColor,
-                        onClear = {
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            onClearAppNotifications(menuState.app)
-                            onDismiss()
-                        },
-                    )
-                }
 
                 if (loadedShortcuts.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
@@ -629,143 +594,6 @@ fun HomeIconContextMenu(
                         .offset(y = (-1.5).dp)
                         .zIndex(2f)
                         .testTag("context_menu_caret"),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AuraNotificationPreviewCard(
-    record: AppAuraRecord,
-    containerColor: Color,
-    onClear: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val badgeBg = if (record.isPriority) {
-        MaterialTheme.colorScheme.tertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
-    val badgeTint = if (record.isPriority) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
-    val countLabel = pluralStringResource(
-        R.plurals.context_menu_aura_count,
-        record.notificationCount,
-        record.notificationCount,
-    )
-    val previewTitle = record.latestTitle?.takeIf { it.isNotBlank() }
-    val previewBody = record.latestText?.takeIf { it.isNotBlank() }
-
-    Surface(
-        shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
-        color = containerColor,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("context_menu_aura_preview_card"),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = badgeBg,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Notifications,
-                            contentDescription = null,
-                            tint = badgeTint,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = countLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (record.isPriority) {
-                        Text(
-                            text = stringResource(R.string.context_menu_aura_priority_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.tertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable(
-                            role = Role.Button,
-                            onClick = onClear,
-                        )
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("context_menu_clear_aura"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stringResource(R.string.context_menu_aura_clear),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-
-            if (previewTitle != null || previewBody != null) {
-                if (previewTitle != null) {
-                    Text(
-                        text = previewTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (previewBody != null) {
-                    Text(
-                        text = previewBody,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.context_menu_aura_notification_fallback),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

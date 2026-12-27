@@ -3,46 +3,31 @@ package com.example
 import android.app.Application
 import android.content.Context
 import androidx.compose.animation.core.Animatable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.AuraSignalStore
+import com.example.data.AuraSuggestionsManager
 import com.example.data.LauncherPreferencesRepository
-import com.example.model.AppAuraRecord
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraColorMode
 import com.example.model.AuraSettings
-import com.example.model.AuraStyle
-import com.example.model.AuraSurface
-import com.example.model.AuraVisualState
-import com.example.model.HomeContextMenuState
+import com.example.model.AuraTimeBlock
 import com.example.model.HomeGridSize
-import com.example.model.HomeItemPlacement
-import com.example.model.IconShape
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
-import com.example.ui.components.AppIconGraphic
-import com.example.ui.components.HomeIconContextMenu
-import com.example.ui.components.LocalAppAuraMap
-import com.example.ui.components.LocalAuraSettings
-import com.example.ui.components.resolveAuraColor
 import com.example.ui.drawer.OptimizedAppDrawer
 import com.example.ui.drawer.OptimizedAppList
 import com.example.ui.screens.AppDrawerOverlay
@@ -53,7 +38,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,168 +48,284 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w412dp-h915dp-420dpi")
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-420dpi")
 class AuraFeatureTest {
 
     @get:Rule
     val composeRule = createComposeRule()
 
-    private val messagingApp = AppInfo(
+    private val appMail = AppInfo(
+        label = "Mail",
+        packageName = "com.example.mail",
+        activityName = "MainActivity",
+    )
+    private val appMessages = AppInfo(
         label = "Messages",
         packageName = "com.example.messages",
         activityName = "MainActivity",
     )
-
-    private val musicApp = AppInfo(
+    private val appMusic = AppInfo(
         label = "Music",
         packageName = "com.example.music",
         activityName = "PlayerActivity",
     )
+    private val appCalendar = AppInfo(
+        label = "Calendar",
+        packageName = "com.example.calendar",
+        activityName = "MainActivity",
+    )
+    private val appNotes = AppInfo(
+        label = "Notes",
+        packageName = "com.example.notes",
+        activityName = "MainActivity",
+    )
+    private val appCamera = AppInfo(
+        label = "Camera",
+        packageName = "com.example.camera",
+        activityName = "MainActivity",
+    )
 
-    private val samplePlacement = HomeItemPlacement(
-        packageName = messagingApp.packageName,
-        componentKey = messagingApp.componentKey,
-        page = 0,
-        column = 0,
-        row = 0,
+    private val installedApps = listOf(
+        appMail,
+        appMessages,
+        appMusic,
+        appCalendar,
+        appNotes,
+        appCamera,
     )
 
     @Before
     fun setUp() {
-        AuraSignalStore.clearAll()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences(AuraSuggestionsManager.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
     }
 
     @After
     fun tearDown() {
-        AuraSignalStore.clearAll()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        context.getSharedPreferences(AuraSuggestionsManager.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
     }
 
     @Test
-    fun auraSignalStore_updatesAndClearsNotificationsWhilePreservingActiveMedia() {
-        AuraSignalStore.updateRecord(
-            packageName = musicApp.packageName,
-            record = AppAuraRecord(
-                notificationCount = 2,
-                isPriority = false,
-                isMediaPlaying = true,
-                latestTitle = "Now Playing",
-                latestText = "Track 01",
-            ),
-        )
-
-        var stored = AuraSignalStore.records.value[musicApp.packageName]
-        assertEquals(2, stored?.notificationCount)
-        assertEquals(AuraVisualState.NOTIFICATION, stored?.resolveVisualState(mediaPlaybackEnabled = true))
-
-        // Clearing notifications removes notification metadata/count while keeping active media playback
-        AuraSignalStore.clearNotifications(musicApp.packageName)
-        stored = AuraSignalStore.records.value[musicApp.packageName]
-        assertEquals(0, stored?.notificationCount)
-        assertTrue(stored?.isMediaPlaying == true)
-        assertNull(stored?.latestTitle)
-        assertEquals(AuraVisualState.MEDIA, stored?.resolveVisualState(mediaPlaybackEnabled = true))
-        assertEquals(AuraVisualState.NONE, stored?.resolveVisualState(mediaPlaybackEnabled = false))
-
-        AuraSignalStore.clearAppAura(musicApp.packageName)
-        assertNull(AuraSignalStore.records.value[musicApp.packageName])
+    fun auraTimeBlock_mapsAll24HoursToExpectedBlocks() {
+        for (hour in 0..5) {
+            assertEquals("Hour $hour", AuraTimeBlock.LATE_NIGHT, AuraTimeBlock.fromHour(hour))
+        }
+        for (hour in 6..10) {
+            assertEquals("Hour $hour", AuraTimeBlock.MORNING, AuraTimeBlock.fromHour(hour))
+        }
+        for (hour in 11..14) {
+            assertEquals("Hour $hour", AuraTimeBlock.MIDDAY, AuraTimeBlock.fromHour(hour))
+        }
+        for (hour in 15..19) {
+            assertEquals("Hour $hour", AuraTimeBlock.AFTERNOON, AuraTimeBlock.fromHour(hour))
+        }
+        for (hour in 20..23) {
+            assertEquals("Hour $hour", AuraTimeBlock.NIGHT, AuraTimeBlock.fromHour(hour))
+        }
+        assertEquals(AuraTimeBlock.NIGHT, AuraTimeBlock.fromHour(-1))
+        assertEquals(AuraTimeBlock.LATE_NIGHT, AuraTimeBlock.fromHour(24))
     }
 
     @Test
-    fun resolveAuraColor_matchesMonetAppIconAndPriorityModes() {
-        val primary = Color(0xFF6750A4)
-        val secondary = Color(0xFF625B71)
-        val tertiary = Color(0xFF7D5260)
-        val appDominant = Color(0xFF00AAFF)
+    fun auraSuggestionsManager_ranksTop4ByTimeBlockFillsFromOverallPersistsAndResets() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val manager = AuraSuggestionsManager(context, hourProvider = { 8 }) // MORNING
 
-        assertEquals(
-            primary,
-            resolveAuraColor(
-                auraState = AuraVisualState.NOTIFICATION,
-                colorMode = AuraColorMode.MONET,
-                primaryColor = primary,
-                secondaryColor = secondary,
-                tertiaryColor = tertiary,
-                appIconDominantColor = appDominant,
-            ),
+        assertEquals(AuraTimeBlock.MORNING, manager.currentTimeBlock())
+
+        // Fewer than 4 tracked installed apps -> returns empty list so the 4-icon row never looks broken
+        manager.recordAppLaunch(appMail.packageName, hourOfDay = 8)
+        manager.recordAppLaunch(appMessages.packageName, hourOfDay = 8)
+        manager.recordAppLaunch(appMusic.packageName, hourOfDay = 21)
+        assertTrue(manager.computeSuggestedApps(installedApps, AuraTimeBlock.MORNING).isEmpty())
+
+        // Record launches in MORNING (2 apps) and NIGHT (3 apps, plus an uninstalled package)
+        repeat(4) { manager.recordAppLaunch(appMail.packageName, hourOfDay = 7) }     // Mail: 5 morning, 5 total
+        repeat(2) { manager.recordAppLaunch(appMessages.packageName, hourOfDay = 9) } // Messages: 3 morning, 3 total
+        repeat(6) { manager.recordAppLaunch(appMusic.packageName, hourOfDay = 22) }   // Music: 0 morning, 7 total
+        repeat(4) { manager.recordAppLaunch(appCalendar.packageName, hourOfDay = 12) } // Calendar: 0 morning, 4 total
+        repeat(2) { manager.recordAppLaunch(appNotes.packageName, hourOfDay = 16) }   // Notes: 0 morning, 2 total
+        repeat(10) { manager.recordAppLaunch("com.example.uninstalled", hourOfDay = 8) }
+
+        assertEquals(5, manager.getLaunchCount(appMail.packageName, AuraTimeBlock.MORNING))
+        assertEquals(7, manager.getLaunchCount(appMusic.packageName))
+        assertEquals(31, manager.totalTrackedLaunches.value)
+
+        // MORNING suggestions: Mail (5 in block), Messages (3 in block), then overall fill Music (7), Calendar (4)
+        // Uninstalled package is ignored; duplicate activity entry for Mail is deduplicated.
+        val appsWithDuplicateActivity = installedApps + appMail.copy(activityName = "ComposeActivity")
+        val morningSuggestions = manager.computeSuggestedApps(
+            installedApps = appsWithDuplicateActivity,
+            timeBlock = AuraTimeBlock.MORNING,
         )
         assertEquals(
-            appDominant,
-            resolveAuraColor(
-                auraState = AuraVisualState.PRIORITY,
-                colorMode = AuraColorMode.APP_ICON,
-                primaryColor = primary,
-                secondaryColor = secondary,
-                tertiaryColor = tertiary,
-                appIconDominantColor = appDominant,
+            listOf(
+                appMail.packageName,
+                appMessages.packageName,
+                appMusic.packageName,
+                appCalendar.packageName,
             ),
+            morningSuggestions.map { it.packageName },
+        )
+
+        // NIGHT suggestions: Music (7 in block), then overall fill Mail (5), Calendar (4), Messages (3)
+        val nightSuggestions = manager.computeSuggestedApps(
+            installedApps = installedApps,
+            timeBlock = AuraTimeBlock.NIGHT,
         )
         assertEquals(
-            tertiary,
-            resolveAuraColor(
-                auraState = AuraVisualState.PRIORITY,
-                colorMode = AuraColorMode.PRIORITY,
-                primaryColor = primary,
-                secondaryColor = secondary,
-                tertiaryColor = tertiary,
-                priorityAccentColor = tertiary,
-                appIconDominantColor = appDominant,
+            listOf(
+                appMusic.packageName,
+                appMail.packageName,
+                appCalendar.packageName,
+                appMessages.packageName,
             ),
+            nightSuggestions.map { it.packageName },
         )
-        assertEquals(
-            secondary,
-            resolveAuraColor(
-                auraState = AuraVisualState.MEDIA,
-                colorMode = AuraColorMode.PRIORITY,
-                primaryColor = primary,
-                secondaryColor = secondary,
-                tertiaryColor = tertiary,
-                appIconDominantColor = appDominant,
-            ),
-        )
+
+        // Persistence across instances
+        val reloadedManager = AuraSuggestionsManager(context, hourProvider = { 8 })
+        assertEquals(5, reloadedManager.getLaunchCount(appMail.packageName, AuraTimeBlock.MORNING))
+        assertEquals(31, reloadedManager.totalTrackedLaunches.value)
+
+        // Reset clears all history and persisted state
+        reloadedManager.resetUsageHistory()
+        assertEquals(0, reloadedManager.totalTrackedLaunches.value)
+        assertEquals(0, reloadedManager.getLaunchCount(appMail.packageName))
+        assertTrue(reloadedManager.computeSuggestedApps(installedApps, AuraTimeBlock.MORNING).isEmpty())
+
+        val afterResetManager = AuraSuggestionsManager(context, hourProvider = { 8 })
+        assertEquals(0, afterResetManager.totalTrackedLaunches.value)
     }
 
     @Test
-    fun preferencesRepository_persistsAllAuraSettingsWithExpectedDefaults() = runBlocking {
+    fun preferencesRepository_persistsAuraSettingsWithExpectedDefaults() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val repo = LauncherPreferencesRepository(context)
 
         val initial = repo.auraSettings.first()
-        assertEquals(false, initial.enabled)
-        assertEquals(AuraStyle.SOFT, initial.style)
-        assertEquals(AuraColorMode.MONET, initial.colorMode)
-        assertEquals(true, initial.mediaPlaybackEnabled)
-        assertEquals(true, initial.showInDrawer)
-        assertEquals(true, initial.pulseEnabled)
+        assertFalse(initial.enabled)
+        assertTrue(initial.smartTimeSuggestionsEnabled)
+        assertFalse(initial.enhancedAccuracyEnabled)
+        assertFalse(initial.isSmartTimeSuggestionsActive)
 
-        repo.setNotificationAuraEnabled(true)
-        repo.setAuraStyle(AuraStyle.CRISP)
-        repo.setAuraColorMode(AuraColorMode.PRIORITY)
-        repo.setAuraMediaPlayback(false)
-        repo.setAuraShowInDrawer(false)
-        repo.setAuraPulseEnabled(false)
+        repo.setAuraEnabled(true)
+        val enabledState = repo.auraSettings.first()
+        assertTrue(enabledState.enabled)
+        assertTrue(enabledState.smartTimeSuggestionsEnabled)
+        assertFalse(enabledState.enhancedAccuracyEnabled)
+        assertTrue(enabledState.isSmartTimeSuggestionsActive)
 
-        val updated = repo.auraSettings.first()
-        assertEquals(true, updated.enabled)
-        assertEquals(AuraStyle.CRISP, updated.style)
-        assertEquals(AuraColorMode.PRIORITY, updated.colorMode)
-        assertEquals(false, updated.mediaPlaybackEnabled)
-        assertEquals(false, updated.showInDrawer)
-        assertEquals(false, updated.pulseEnabled)
+        repo.setAuraEnhancedAccuracyEnabled(true)
+        assertTrue(repo.auraSettings.first().enhancedAccuracyEnabled)
 
-        // Reset to defaults so other tests in the process see clean defaults
-        repo.setNotificationAuraEnabled(false)
-        repo.setAuraStyle(AuraStyle.SOFT)
-        repo.setAuraColorMode(AuraColorMode.MONET)
-        repo.setAuraMediaPlayback(true)
-        repo.setAuraShowInDrawer(true)
-        repo.setAuraPulseEnabled(true)
+        repo.setAuraSmartTimeSuggestionsEnabled(false)
+        val moduleOffState = repo.auraSettings.first()
+        assertTrue(moduleOffState.enabled)
+        assertFalse(moduleOffState.smartTimeSuggestionsEnabled)
+        assertFalse(moduleOffState.isSmartTimeSuggestionsActive)
+
+        // Restore defaults so other tests in the process see clean defaults
+        repo.setAuraEnabled(false)
+        repo.setAuraSmartTimeSuggestionsEnabled(true)
+        repo.setAuraEnhancedAccuracyEnabled(false)
     }
 
     @Test
-    fun settingsMainMenu_displaysDedicatedAuraCategoryOutsideDebugAndNavigatesToAuraSettings() {
+    fun auraSuggestionsManager_hybridUsageComplementsLocalExcludesSelfAndFallsBackWhenRevoked() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        var permissionGranted = true
+        var systemQueryCount = 0
+
+        val manager = AuraSuggestionsManager(
+            context = context,
+            hourProvider = { 8 }, // MORNING
+            ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
+            usageAccessChecker = { permissionGranted },
+            systemUsageQueryProvider = {
+                systemQueryCount += 1
+                mapOf(
+                    // Self launcher package & non-launchable background package must be filtered out
+                    context.packageName to mapOf(AuraTimeBlock.MORNING to 99),
+                    "com.android.systemui" to mapOf(AuraTimeBlock.MORNING to 88),
+                    // Apps opened outside the launcher (notifications / recents)
+                    appNotes.packageName to mapOf(AuraTimeBlock.MORNING to 9),
+                    appCamera.packageName to mapOf(AuraTimeBlock.MORNING to 6),
+                    appCalendar.packageName to mapOf(AuraTimeBlock.MORNING to 4),
+                    appMail.packageName to mapOf(AuraTimeBlock.MORNING to 2),
+                )
+            },
+        )
+
+        // Local counts alone have only 2 apps + launcher itself (which recordAppLaunch ignores)
+        manager.recordAppLaunch(context.packageName, hourOfDay = 8)
+        repeat(5) { manager.recordAppLaunch(appMessages.packageName, hourOfDay = 8) }
+        repeat(3) { manager.recordAppLaunch(appMusic.packageName, hourOfDay = 8) }
+        assertEquals(0, manager.getLaunchCount(context.packageName))
+        assertTrue(manager.computeSuggestedApps(installedApps, AuraTimeBlock.MORNING, includeSystemUsage = false).isEmpty())
+
+        // Refreshing with Enhanced Accuracy enabled + permission granted queries system usage and merges cleanly
+        assertTrue(manager.refreshSystemUsageCache(enhancedAccuracyEnabled = true))
+        assertEquals(1, systemQueryCount)
+
+        val selfApp = AppInfo(label = "RepixelUI", packageName = context.packageName, activityName = "MainActivity")
+        val hybridSuggestions = manager.computeSuggestedApps(
+            installedApps = installedApps + selfApp,
+            timeBlock = AuraTimeBlock.MORNING,
+            includeSystemUsage = true,
+        )
+        // Top 4 in MORNING: Notes (9 sys), Camera (6 sys), Messages (5 local), Calendar (4 sys)
+        assertEquals(
+            listOf(
+                appNotes.packageName,
+                appCamera.packageName,
+                appMessages.packageName,
+                appCalendar.packageName,
+            ),
+            hybridSuggestions.map { it.packageName },
+        )
+
+        // Revoking Usage Access silently falls back to local counts without error
+        permissionGranted = false
+        assertFalse(manager.refreshSystemUsageCache(enhancedAccuracyEnabled = true))
+        assertFalse(manager.usageAccessGranted.value)
+        // Local counts still work (only 2 tracked locally -> empty; add 2 more locally -> pure local top 4)
+        assertTrue(manager.computeSuggestedApps(installedApps, AuraTimeBlock.MORNING, includeSystemUsage = true).isEmpty())
+        manager.recordAppLaunch(appMail.packageName, hourOfDay = 8)
+        manager.recordAppLaunch(appCalendar.packageName, hourOfDay = 8)
+        val fallbackLocal = manager.computeSuggestedApps(
+            installedApps = installedApps,
+            timeBlock = AuraTimeBlock.MORNING,
+            includeSystemUsage = true,
+        )
+        assertEquals(
+            listOf(
+                appMessages.packageName,
+                appMusic.packageName,
+                appCalendar.packageName,
+                appMail.packageName,
+            ),
+            fallbackLocal.map { it.packageName },
+        )
+    }
+
+    @Test
+    fun settingsMainMenu_displaysDedicatedAuraCategoryAndAllowsTogglingAndResettingHistory() {
+        var resetCalledCount = 0
+        var enhancedAccuracyToggleCalls = 0
+        val usageAccessGrantedState = mutableStateOf(false)
+
         composeRule.setContent {
             var route by remember { mutableStateOf(SettingsRoute.MAIN) }
             var auraSettings by remember { mutableStateOf(AuraSettings()) }
+            var trackedLaunches by remember { mutableIntStateOf(14) }
             RepixelTheme(darkTheme = true, dynamicColor = false) {
                 SettingsScreen(
                     currentMode = LauncherMode.APP_DRAWER,
@@ -253,12 +354,21 @@ class AuraFeatureTest {
                     onResetDock = {},
                     onBack = { route = SettingsRoute.MAIN },
                     auraSettings = auraSettings,
+                    auraTimeBlock = AuraTimeBlock.AFTERNOON,
+                    auraTotalTrackedLaunches = trackedLaunches,
+                    auraUsageAccessGranted = usageAccessGrantedState.value,
                     onToggleAuraEnabled = { auraSettings = auraSettings.copy(enabled = it) },
-                    onSelectAuraStyle = { auraSettings = auraSettings.copy(style = it) },
-                    onSelectAuraColorMode = { auraSettings = auraSettings.copy(colorMode = it) },
-                    onToggleAuraMediaPlayback = { auraSettings = auraSettings.copy(mediaPlaybackEnabled = it) },
-                    onToggleAuraShowInDrawer = { auraSettings = auraSettings.copy(showInDrawer = it) },
-                    onToggleAuraPulseEnabled = { auraSettings = auraSettings.copy(pulseEnabled = it) },
+                    onToggleAuraSmartTimeSuggestions = {
+                        auraSettings = auraSettings.copy(smartTimeSuggestionsEnabled = it)
+                    },
+                    onToggleAuraEnhancedAccuracy = { next ->
+                        enhancedAccuracyToggleCalls += 1
+                        auraSettings = auraSettings.copy(enhancedAccuracyEnabled = next)
+                    },
+                    onResetAuraUsageHistory = {
+                        resetCalledCount += 1
+                        trackedLaunches = 0
+                    },
                     currentRouteOverride = route,
                     onRouteChange = { route = it },
                 )
@@ -268,7 +378,6 @@ class AuraFeatureTest {
         val auraCard = composeRule.onNodeWithTag("settings_category_aura").assertIsDisplayed()
         composeRule.onNodeWithTag("aura_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
         val debugHeader = composeRule.onNodeWithTag("settings_debug_header").performScrollTo()
-        // Aura category appears in main menu above Debug section
         assertTrue(auraCard.getBoundsInRoot().bottom < debugHeader.getBoundsInRoot().top)
 
         composeRule.onNodeWithTag("settings_category_aura").performScrollTo().performClick()
@@ -279,280 +388,177 @@ class AuraFeatureTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("aura_enable_switch").assertIsOn()
 
-        composeRule.onNodeWithTag("aura_live_preview_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("aura_preview_chip_priority").performClick()
-        composeRule.onNodeWithTag("aura_preview_chip_media").performClick()
+        composeRule.onNodeWithTag("aura_smart_time_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_smart_time_switch").assertIsOn().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_smart_time_switch").assertIsOff()
 
-        composeRule.onNodeWithTag("aura_style_crisp_option").performScrollTo().performClick()
-        composeRule.onNodeWithTag("aura_color_priority_option").performScrollTo().performClick()
-        composeRule.onNodeWithTag("aura_media_playback_switch").performScrollTo().assertIsOn().performClick()
-        composeRule.onNodeWithTag("aura_media_playback_switch").assertIsOff()
-        composeRule.onNodeWithTag("aura_show_in_drawer_switch").performScrollTo().assertIsOn().performClick()
-        composeRule.onNodeWithTag("aura_show_in_drawer_switch").assertIsOff()
-        composeRule.onNodeWithTag("aura_pulse_enabled_switch").performScrollTo().assertIsOn().performClick()
-        composeRule.onNodeWithTag("aura_pulse_enabled_switch").assertIsOff()
-        composeRule.onNodeWithTag("aura_compliance_notice_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("aura_notification_access_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("aura_notification_access_button").performScrollTo().assertIsDisplayed()
-    }
+        // Enhanced Accuracy switch stays off without Usage Access permission, and turns on once granted
+        composeRule.onNodeWithTag("aura_enhanced_accuracy_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_enhanced_accuracy_switch").assertIsOff().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, enhancedAccuracyToggleCalls)
+        composeRule.onNodeWithTag("aura_enhanced_accuracy_switch").assertIsOff()
 
-    @Test
-    fun contextMenu_showsQuickPreviewAndClearsNotificationsOnlyWhenAuraEnabled() {
-        var clearedApp: AppInfo? = null
-        var dismissed = false
+        composeRule.runOnUiThread { usageAccessGrantedState.value = true }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_enhanced_accuracy_switch").assertIsOn()
 
-        // When Aura is disabled, preview card does not exist
-        composeRule.setContent {
-            var auraOn by remember { mutableStateOf(true) }
-            RepixelTheme(darkTheme = true, dynamicColor = false) {
-                HomeIconContextMenu(
-                    menuState = HomeContextMenuState(
-                        app = messagingApp,
-                        placement = samplePlacement,
-                        anchorBounds = Rect(200f, 520f, 340f, 660f),
-                    ),
-                    onAppInfo = {},
-                    onEditShape = {},
-                    onRemoveFromHome = {},
-                    onUninstall = {},
-                    onDismiss = { dismissed = true },
-                    shortcutsOverride = emptyList(),
-                    auraEnabled = auraOn,
-                    auraRecord = AppAuraRecord(
-                        notificationCount = 3,
-                        isPriority = true,
-                        isMediaPlaying = false,
-                        latestTitle = "Alex",
-                        latestText = "Are we still on for coffee?",
-                    ),
-                    onClearAppNotifications = { app ->
-                        clearedApp = app
-                        auraOn = false
-                    },
-                )
-            }
-        }
+        // Revoking Usage Access turns the switch back off automatically
+        composeRule.runOnUiThread { usageAccessGrantedState.value = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_enhanced_accuracy_switch").assertIsOff()
 
-        composeRule.onNodeWithTag("context_menu_aura_preview_card").assertIsDisplayed()
-        composeRule.onNodeWithText("Alex").assertIsDisplayed()
-        composeRule.onNodeWithText("Are we still on for coffee?").assertIsDisplayed()
-        composeRule.onNodeWithTag("context_menu_clear_aura").assertIsDisplayed().performClick()
+        // Legacy notification listener UI is completely gone
+        composeRule.onNodeWithTag("aura_notification_access_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_notification_access_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_live_preview_card").assertDoesNotExist()
+
+        // Local privacy card shows current Aura time block and supports resetting history
+        composeRule.onNodeWithTag("aura_local_data_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_settings_time_block_badge")
+            .assertIsDisplayed()
+            .assertTextEquals("Aura • Afternoon")
+        composeRule.onNodeWithTag("aura_tracked_launches_summary")
+            .assertIsDisplayed()
+            .assertTextEquals("14 local launches recorded")
+
+        composeRule.onNodeWithTag("aura_reset_history_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(messagingApp.packageName, clearedApp?.packageName)
-        assertTrue(dismissed)
+        composeRule.onNodeWithTag("aura_reset_history_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_reset_history_confirm_button").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, resetCalledCount)
+        composeRule.onNodeWithTag("aura_reset_history_dialog").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_tracked_launches_summary")
+            .assertTextEquals("No launches recorded yet. Open apps to start learning your routine.")
     }
 
     @Test
-    fun contextMenu_hidesAuraPreviewCardWhenAuraDisabled() {
+    fun optimizedAppDrawer_showsSmartTimeSuggestionsOnlyWhenActiveAnd4AppsAvailable() {
+        val suggested = listOf(appMail, appMessages, appMusic, appCalendar)
+        var clickedPackage: String? = null
+        val showAuraState = mutableStateOf(true)
+        val searchQueryState = mutableStateOf("")
+        val suggestedAppsState = mutableStateOf(suggested)
+
         composeRule.setContent {
             RepixelTheme(darkTheme = true, dynamicColor = false) {
-                HomeIconContextMenu(
-                    menuState = HomeContextMenuState(
-                        app = messagingApp,
-                        placement = samplePlacement,
-                        anchorBounds = Rect(200f, 520f, 340f, 660f),
-                    ),
-                    onAppInfo = {},
-                    onEditShape = {},
-                    onRemoveFromHome = {},
-                    onUninstall = {},
-                    onDismiss = {},
-                    shortcutsOverride = emptyList(),
-                    auraEnabled = false,
-                    auraRecord = AppAuraRecord(
-                        notificationCount = 2,
-                        isPriority = false,
-                        latestTitle = "Alex",
-                        latestText = "Ping",
-                    ),
+                OptimizedAppDrawer(
+                    apps = OptimizedAppList(installedApps),
+                    gridSize = HomeGridSize.GRID_4X6,
+                    iconSizeOption = AppIconSizeOption.MEDIUM,
+                    isLoading = false,
+                    searchQuery = searchQueryState.value,
+                    isDrawerOpen = true,
+                    drawerProgress = remember { Animatable(1f) },
+                    containerHeightPx = 1800f,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    rootCoordinates = { null },
+                    onAppClick = { clickedPackage = it.packageName },
+                    onAppLongClick = {},
+                    onStartAppDrag = { _, _ -> },
+                    onInteractiveDrawerDraggingChanged = {},
+                    onCloseDrawer = {},
+                    auraSuggestedApps = OptimizedAppList(suggestedAppsState.value),
+                    auraTimeBlock = AuraTimeBlock.MORNING,
+                    showAuraSuggestions = showAuraState.value,
                 )
             }
         }
 
-        composeRule.onNodeWithTag("context_menu_top_capsules").assertIsDisplayed()
-        composeRule.onNodeWithTag("context_menu_aura_preview_card").assertDoesNotExist()
-    }
-
-    @Test
-    fun homeAndDrawers_renderSafelyWithActiveMediaAndPriorityAuraWithoutCrash() {
-        val auraMap = mapOf(
-            messagingApp.packageName to AppAuraRecord(
-                notificationCount = 2,
-                isPriority = true,
-                latestTitle = "Alex",
-                latestText = "Hello",
-            ),
-            musicApp.packageName to AppAuraRecord(
-                notificationCount = 0,
-                isMediaPlaying = true,
-            ),
-        )
-        val settings = AuraSettings(
-            enabled = true,
-            style = AuraStyle.SOFT,
-            colorMode = AuraColorMode.PRIORITY,
-            mediaPlaybackEnabled = true,
-            showInDrawer = true,
-            pulseEnabled = true,
-        )
-
-        composeRule.setContent {
-            RepixelTheme(darkTheme = true, dynamicColor = false) {
-                CompositionLocalProvider(
-                    LocalAuraSettings provides settings,
-                    LocalAppAuraMap provides auraMap,
-                ) {
-                    AppIconGraphic(
-                        app = musicApp,
-                        loadIcon = { null },
-                        getCachedIcon = { null },
-                        size = 56.dp,
-                        auraSurface = AuraSurface.HOME_OR_DOCK,
-                    )
-                    OptimizedAppDrawer(
-                        apps = OptimizedAppList(listOf(messagingApp, musicApp)),
-                        gridSize = HomeGridSize.GRID_4X6,
-                        iconSizeOption = AppIconSizeOption.MEDIUM,
-                        isLoading = false,
-                        searchQuery = "",
-                        isDrawerOpen = true,
-                        drawerProgress = remember { Animatable(1f) },
-                        containerHeightPx = 1800f,
-                        loadIcon = { null },
-                        getCachedIcon = { null },
-                        rootCoordinates = { null },
-                        onAppClick = {},
-                        onAppLongClick = {},
-                        onStartAppDrag = { _, _ -> },
-                        onInteractiveDrawerDraggingChanged = {},
-                        onCloseDrawer = {},
-                    )
-                }
-            }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_suggestions_header")
+            .assertIsDisplayed()
+            .assertTextEquals("Aura • Morning")
+        composeRule.onNodeWithTag("aura_suggestions_row").assertIsDisplayed()
+        suggested.forEach { app ->
+            composeRule.onNodeWithTag("aura_suggestion_icon_${app.packageName}").assertIsDisplayed()
         }
 
-        composeRule.onNodeWithTag("grid_icon_${messagingApp.packageName}").assertIsDisplayed()
-        composeRule.onNodeWithTag("grid_icon_${musicApp.packageName}").assertIsDisplayed()
+        // Tapping a suggested icon launches that app
+        composeRule.onNodeWithTag("aura_suggestion_icon_${appMessages.packageName}").performClick()
+        composeRule.waitForIdle()
+        assertEquals(appMessages.packageName, clickedPackage)
+
+        // Turning Aura off hides the card completely
+        composeRule.runOnUiThread { showAuraState.value = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_row").assertDoesNotExist()
+
+        // Active search query hides the suggestions card
+        composeRule.runOnUiThread {
+            showAuraState.value = true
+            searchQueryState.value = "Mail"
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_row").assertDoesNotExist()
+
+        // Fewer than 4 suggested apps hides the card so it never looks broken
+        composeRule.runOnUiThread {
+            searchQueryState.value = ""
+            suggestedAppsState.value = listOf(appMail, appMessages)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_row").assertDoesNotExist()
     }
 
     @Test
-    fun classicDrawerOverlay_rendersCleanlyWithAuraSettingsEnabledAndShowInDrawerFalse() {
-        val auraMap = mapOf(
-            messagingApp.packageName to AppAuraRecord(notificationCount = 1, isPriority = true),
-        )
-        val settings = AuraSettings(
-            enabled = true,
-            style = AuraStyle.CRISP,
-            colorMode = AuraColorMode.MONET,
-            showInDrawer = false,
-        )
+    fun classicDrawerOverlay_showsSmartTimeSuggestionsWhenActiveAndHidesWhenDisabled() {
+        val suggested = listOf(appMusic, appMail, appCalendar, appMessages)
+        val showAuraState = mutableStateOf(true)
 
         composeRule.setContent {
             RepixelTheme(darkTheme = false, dynamicColor = false) {
-                CompositionLocalProvider(
-                    LocalAuraSettings provides settings,
-                    LocalAppAuraMap provides auraMap,
-                ) {
-                    AppDrawerOverlay(
-                        apps = listOf(messagingApp, musicApp),
-                        gridSize = HomeGridSize.GRID_4X6,
-                        iconSizeOption = AppIconSizeOption.MEDIUM,
-                        isLoading = false,
-                        searchQuery = "",
-                        isDrawerOpen = true,
-                        drawerProgress = remember { Animatable(1f) },
-                        containerHeightPx = 1800f,
-                        loadIcon = { null },
-                        getCachedIcon = { null },
-                        rootCoordinates = { null },
-                        onAppClick = {},
-                        onAppLongClick = {},
-                        onStartAppDrag = { _, _ -> },
-                        onInteractiveDrawerDraggingChanged = {},
-                        onCloseDrawer = {},
-                    )
-                }
+                AppDrawerOverlay(
+                    apps = installedApps,
+                    gridSize = HomeGridSize.GRID_4X6,
+                    iconSizeOption = AppIconSizeOption.MEDIUM,
+                    isLoading = false,
+                    searchQuery = "",
+                    isDrawerOpen = true,
+                    drawerProgress = remember { Animatable(1f) },
+                    containerHeightPx = 1800f,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    rootCoordinates = { null },
+                    onAppClick = {},
+                    onAppLongClick = {},
+                    onStartAppDrag = { _, _ -> },
+                    onInteractiveDrawerDraggingChanged = {},
+                    onCloseDrawer = {},
+                    auraSuggestedApps = suggested,
+                    auraTimeBlock = AuraTimeBlock.NIGHT,
+                    showAuraSuggestions = showAuraState.value,
+                )
             }
         }
 
-        composeRule.onNodeWithTag("grid_icon_${messagingApp.packageName}", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("grid_icon_${musicApp.packageName}", useUnmergedTree = true).assertIsDisplayed()
-    }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_suggestions_header")
+            .assertIsDisplayed()
+            .assertTextEquals("Aura • Night")
+        composeRule.onNodeWithTag("aura_suggestions_row").assertIsDisplayed()
+        suggested.forEach { app ->
+            composeRule.onNodeWithTag("aura_suggestion_icon_${app.packageName}", useUnmergedTree = true)
+                .assertIsDisplayed()
+        }
 
-    @Test
-    fun notificationListener_detectsPriorityMessagesAndActiveMediaPlayback() {
-        val context = ApplicationProvider.getApplicationContext<Application>()
-
-        val chatNotification = android.app.Notification.Builder(context)
-            .setContentTitle("Sam")
-            .setContentText("Meet at 6?")
-            .setCategory(android.app.Notification.CATEGORY_MESSAGE)
-            .build()
-        val summaryNotification = android.app.Notification.Builder(context)
-            .setContentTitle("2 messages")
-            .setGroupSummary(true)
-            .setGroup("chats")
-            .build()
-        val transportNotification = android.app.Notification.Builder(context)
-            .setContentTitle("Lofi Mix")
-            .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
-            .build()
-
-        val msgSbn = android.service.notification.StatusBarNotification(
-            messagingApp.packageName,
-            messagingApp.packageName,
-            1,
-            null,
-            0,
-            0,
-            0,
-            chatNotification,
-            android.os.Process.myUserHandle(),
-            1000L,
-        )
-        val summarySbn = android.service.notification.StatusBarNotification(
-            messagingApp.packageName,
-            messagingApp.packageName,
-            2,
-            null,
-            0,
-            0,
-            0,
-            summaryNotification,
-            android.os.Process.myUserHandle(),
-            1100L,
-        )
-        val mediaSbn = android.service.notification.StatusBarNotification(
-            musicApp.packageName,
-            musicApp.packageName,
-            3,
-            null,
-            0,
-            0,
-            0,
-            transportNotification,
-            android.os.Process.myUserHandle(),
-            1200L,
-        )
-
-        val records = com.example.service.AuraNotificationListenerService.computeAuraRecords(
-            selfPackageName = context.packageName,
-            notifications = listOf(msgSbn, summarySbn, mediaSbn),
-            mediaControllerStatesByPackage = mapOf(
-                musicApp.packageName to android.media.session.PlaybackState.STATE_PLAYING,
-            ),
-        )
-
-        val msgRecord = records[messagingApp.packageName]
-        assertEquals(1, msgRecord?.notificationCount)
-        assertTrue(msgRecord?.isPriority == true)
-        assertEquals("Sam", msgRecord?.latestTitle)
-        assertEquals("Meet at 6?", msgRecord?.latestText)
-
-        val mediaRecord = records[musicApp.packageName]
-        assertEquals(0, mediaRecord?.notificationCount)
-        assertTrue(mediaRecord?.isMediaPlaying == true)
-        assertEquals(AuraVisualState.MEDIA, mediaRecord?.resolveVisualState(mediaPlaybackEnabled = true))
+        composeRule.runOnUiThread { showAuraState.value = false }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_suggestions_row").assertDoesNotExist()
     }
 }

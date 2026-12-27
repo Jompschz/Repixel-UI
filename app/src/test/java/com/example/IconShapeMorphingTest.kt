@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,11 +36,13 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -50,6 +53,7 @@ import android.content.pm.ApplicationInfo
 import android.os.Build
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.ReiCategoryConfigCodec
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.AppShapeCategory
@@ -61,7 +65,10 @@ import com.example.model.HomeItemPlacement
 import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
+import com.example.model.ReiCategoryRule
+import com.example.model.ReiCategoryShapesConfig
 import com.example.model.ThemeMode
+import androidx.compose.ui.test.performTextInput
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.components.rei.DrawerShapePhysicsState
 import kotlinx.coroutines.CoroutineScope
@@ -2214,5 +2221,413 @@ class IconShapeMorphingTest {
         // Immediate settle resets cleanly to 0f
         state.triggerSpringSettle(immediate = true)
         assertEquals(0f, state.currentTiltDegrees, 0.0001f)
+    }
+
+    @Test
+    fun classifyAppShapeCategory_detectsMessagingAppsIncludingSystemSms() {
+        val whatsappInfo = ApplicationInfo().apply {
+            packageName = "com.whatsapp"
+        }
+        assertEquals(
+            AppShapeCategory.MESSAGING,
+            InstalledAppsRepository.classifyAppShapeCategory(whatsappInfo, "com.whatsapp"),
+        )
+
+        // System SMS app (e.g. Google Messages) classifies as MESSAGING even with FLAG_SYSTEM
+        val googleMessagesInfo = ApplicationInfo().apply {
+            packageName = "com.google.android.apps.messaging"
+            flags = ApplicationInfo.FLAG_SYSTEM
+        }
+        assertEquals(
+            AppShapeCategory.MESSAGING,
+            InstalledAppsRepository.classifyAppShapeCategory(
+                googleMessagesInfo,
+                "com.google.android.apps.messaging",
+            ),
+        )
+
+        val socialAppInfo = ApplicationInfo().apply {
+            packageName = "com.example.chatapp"
+            category = ApplicationInfo.CATEGORY_SOCIAL
+        }
+        assertEquals(
+            AppShapeCategory.MESSAGING,
+            InstalledAppsRepository.classifyAppShapeCategory(socialAppInfo, "com.example.chatapp"),
+        )
+    }
+
+    @Test
+    fun reiCategoryShapesConfig_persistsBuiltInAndCustomCategoriesAndResolvesPrecedence() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        assertEquals(3, vm.reiCategoryShapesConfig.value.rules.size)
+
+        val notesApp = AppInfo("Notes", "com.example.notes", "Main", AppShapeCategory.DEFAULT)
+        val chatApp = AppInfo("WhatsApp", "com.whatsapp", "Main", AppShapeCategory.MESSAGING)
+
+        // Default Messaging shape is SLANTED_PILL
+        assertEquals(
+            IconShape.SLANTED_PILL,
+            resolveEffectiveIconShape(
+                componentKey = chatApp.componentKey,
+                packageName = chatApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 123L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = chatApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+                reiCategoryShapesConfig = vm.reiCategoryShapesConfig.value,
+            ),
+        )
+
+        // Create custom category "Work" with ROUNDED_HEXAGON for notesApp and chatApp
+        val customRule = ReiCategoryRule(
+            id = "custom_work",
+            name = "Work",
+            builtInCategory = null,
+            shape = IconShape.ROUNDED_HEXAGON,
+            includedComponentKeys = setOf(notesApp.componentKey, chatApp.componentKey),
+        )
+        vm.saveReiCategoryRule(customRule)
+
+        // Persist & reload in a new ViewModel
+        val reloaded = LauncherViewModel(app)
+        val reloadedConfig = reloaded.reiCategoryShapesConfig.value
+        assertEquals(4, reloadedConfig.rules.size)
+        assertEquals("Work", reloadedConfig.rules.last().name)
+
+        // Custom category overrides both default and built-in auto-detected category
+        assertEquals(
+            IconShape.ROUNDED_HEXAGON,
+            resolveEffectiveIconShape(
+                componentKey = notesApp.componentKey,
+                packageName = notesApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 123L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = notesApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+                reiCategoryShapesConfig = reloadedConfig,
+            ),
+        )
+        assertEquals(
+            IconShape.ROUNDED_HEXAGON,
+            resolveEffectiveIconShape(
+                componentKey = chatApp.componentKey,
+                packageName = chatApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 123L,
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = chatApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+                reiCategoryShapesConfig = reloadedConfig,
+            ),
+        )
+
+        // Manual per-app override still wins over custom category
+        assertEquals(
+            IconShape.COOKIE_12_SIDED,
+            resolveEffectiveIconShape(
+                componentKey = notesApp.componentKey,
+                packageName = notesApp.packageName,
+                globalIconShape = IconShape.CIRCLE,
+                customIconShapes = emptyMap(),
+                isReiEnabled = true,
+                reiSeed = 123L,
+                reiCustomShapes = mapOf(notesApp.componentKey to IconShape.COOKIE_12_SIDED),
+                reiBaseShapeProbability = 100,
+                reiBaseShape = IconShape.CIRCLE,
+                appCategory = notesApp.shapeCategory,
+                reiCategoryShapesEnabled = true,
+                reiCategoryShapesConfig = reloadedConfig,
+            ),
+        )
+
+        // Deleting custom category succeeds, while built-in categories cannot be deleted
+        reloaded.deleteReiCategoryRule(ReiCategoryShapesConfig.ID_GAMES)
+        assertEquals(4, reloaded.reiCategoryShapesConfig.value.rules.size)
+        reloaded.deleteReiCategoryRule("custom_work")
+        assertEquals(3, LauncherViewModel(app).reiCategoryShapesConfig.value.rules.size)
+        assertEquals(3, ReiCategoryConfigCodec.decode("corrupt_json").rules.size)
+    }
+
+    @Test
+    fun reiCategoryShapesUi_expandsCategoriesAndCreatesCustomCategoryWithSelectedApps() {
+        val sampleApps = listOf(
+            AppInfo("Chess", "com.example.chess", "Main", AppShapeCategory.GAME),
+            AppInfo("Settings", "com.android.settings", "Main", AppShapeCategory.SYSTEM),
+            AppInfo("WhatsApp", "com.whatsapp", "Main", AppShapeCategory.MESSAGING),
+            AppInfo("Notes", "com.example.notes", "Main", AppShapeCategory.DEFAULT),
+        )
+        var categoryShapesEnabled by mutableStateOf(false)
+        var categoryConfig by mutableStateOf(ReiCategoryShapesConfig())
+
+        composeRule.setContent {
+            RepixelTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = false,
+                        enhancedIconsEnabled = true,
+                        currentBevelStrength = IconBevelStrength.BALANCED,
+                        bevelSoftGlowEnabled = false,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = false,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = true,
+                        reiCategoryShapesEnabled = categoryShapesEnabled,
+                        onToggleReiCategoryShapes = { categoryShapesEnabled = it },
+                        reiCategoryShapesConfig = categoryConfig,
+                        allApps = sampleApps,
+                        onSaveReiCategoryRule = { updated ->
+                            val existing = categoryConfig.rules.indexOfFirst { it.id == updated.id }
+                            categoryConfig = ReiCategoryShapesConfig(
+                                rules = if (existing >= 0) {
+                                    categoryConfig.rules.map { if (it.id == updated.id) updated else it }
+                                } else {
+                                    categoryConfig.rules + updated
+                                },
+                            )
+                        },
+                        onDeleteReiCategoryRule = { id ->
+                            categoryConfig = ReiCategoryShapesConfig(
+                                rules = categoryConfig.rules.filterNot { it.id == id },
+                            )
+                        },
+                    )
+                }
+            }
+        }
+
+        // Initially collapsed
+        composeRule.onNodeWithTag("rei_categories_list").assertDoesNotExist()
+
+        // Tapping the category card header expands Games, System, Messaging, and Create custom card
+        composeRule.onNodeWithTag("rei_category_shapes_row").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_card_builtin_games").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_category_card_builtin_system").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_category_card_builtin_messaging").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_category_create_card").performScrollTo().assertIsDisplayed()
+
+        // Tap the blank card to create a custom category, name it, pick shape, choose Notes, and save
+        composeRule.onNodeWithTag("rei_category_create_card").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_editor_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("rei_category_editor_save").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("rei_category_name_input").performTextInput("Work")
+        composeRule.onNodeWithTag("rei_category_apps_picker_list")
+            .performScrollToNode(hasTestTag("rei_category_shape_option_cookie_12_sided"))
+        composeRule.onNodeWithTag("rei_category_shape_option_cookie_12_sided").performClick()
+        composeRule.onNodeWithTag("rei_category_apps_picker_list")
+            .performScrollToNode(hasTestTag("rei_category_app_row_com.example.notes"))
+        composeRule.onNodeWithTag("rei_category_app_row_com.example.notes").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("rei_category_editor_save").assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+
+        // Custom rule saved and displayed in the expanded category list
+        assertEquals(4, categoryConfig.rules.size)
+        val created = categoryConfig.rules.last()
+        assertEquals("Work", created.name)
+        assertEquals(IconShape.COOKIE_12_SIDED, created.shape)
+        assertTrue("com.example.notes/Main" in created.includedComponentKeys)
+        composeRule.onNodeWithTag("rei_category_card_${created.id}").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun reiCategoryRuleSwitches_autoDisableMasterWhenAllOffAndPersistSelection() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        vm.setReiCategoryShapesEnabled(true)
+        assertTrue(vm.reiCategoryShapesEnabled.value)
+
+        // Disable System & Messaging -> only Games remains active, master stays ON
+        vm.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_SYSTEM, false)
+        vm.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_MESSAGING, false)
+        assertTrue(vm.reiCategoryShapesEnabled.value)
+
+        val partialConfig = vm.reiCategoryShapesConfig.value
+        assertEquals(
+            IconShape.SQUIRCLE,
+            partialConfig.resolveShapeFor("com.game/Main", "com.game", AppShapeCategory.GAME),
+        )
+        assertEquals(
+            null,
+            partialConfig.resolveShapeFor("com.android.settings/Main", "com.android.settings", AppShapeCategory.SYSTEM),
+        )
+        assertEquals(
+            null,
+            partialConfig.resolveShapeFor("com.whatsapp/Main", "com.whatsapp", AppShapeCategory.MESSAGING),
+        )
+
+        // Turning master OFF and back ON preserves only Games enabled
+        vm.setReiCategoryShapesEnabled(false)
+        assertFalse(vm.reiCategoryShapesEnabled.value)
+        vm.setReiCategoryShapesEnabled(true)
+        assertTrue(vm.reiCategoryShapesEnabled.value)
+        assertTrue(vm.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_GAMES }.enabled)
+        assertFalse(vm.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_SYSTEM }.enabled)
+        assertFalse(vm.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_MESSAGING }.enabled)
+
+        // Turning off the LAST enabled category (Games) automatically turns master OFF
+        vm.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_GAMES, false)
+        assertFalse(vm.reiCategoryShapesEnabled.value)
+        assertFalse(vm.reiCategoryShapesConfig.value.hasAnyEnabledRule)
+
+        // Persists across ViewModel reload
+        val reloaded = LauncherViewModel(app)
+        assertFalse(reloaded.reiCategoryShapesEnabled.value)
+        assertFalse(reloaded.reiCategoryShapesConfig.value.hasAnyEnabledRule)
+
+        // Turning on a single category while master is OFF enables only that category AND master
+        reloaded.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_MESSAGING, true)
+        assertTrue(reloaded.reiCategoryShapesEnabled.value)
+        assertTrue(reloaded.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_MESSAGING }.enabled)
+        assertFalse(reloaded.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_GAMES }.enabled)
+        assertFalse(reloaded.reiCategoryShapesConfig.value.rules.first { it.id == ReiCategoryShapesConfig.ID_SYSTEM }.enabled)
+
+        // Turning all off, then flipping master ON restores all categories so master isn't empty
+        reloaded.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_MESSAGING, false)
+        assertFalse(reloaded.reiCategoryShapesEnabled.value)
+        reloaded.setReiCategoryShapesEnabled(true)
+        assertTrue(reloaded.reiCategoryShapesEnabled.value)
+        assertTrue(reloaded.reiCategoryShapesConfig.value.rules.all { it.enabled })
+
+        // Deleting the only enabled custom category when built-ins are off also turns master OFF
+        reloaded.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_GAMES, false)
+        reloaded.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_SYSTEM, false)
+        reloaded.setReiCategoryRuleEnabled(ReiCategoryShapesConfig.ID_MESSAGING, false)
+        reloaded.saveReiCategoryRule(
+            ReiCategoryRule(
+                id = "custom_focus",
+                name = "Focus",
+                builtInCategory = null,
+                shape = IconShape.ROUNDED_HEXAGON,
+                enabled = true,
+            )
+        )
+        reloaded.setReiCategoryRuleEnabled("custom_focus", true)
+        assertTrue(reloaded.reiCategoryShapesEnabled.value)
+        reloaded.deleteReiCategoryRule("custom_focus")
+        assertFalse(reloaded.reiCategoryShapesEnabled.value)
+    }
+
+    @Test
+    fun reiCategoryShapesUi_togglesIndividualCategoriesAndAutoTurnsOffMasterSwitch() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        val vm = LauncherViewModel(app)
+        vm.setReiCategoryShapesEnabled(true)
+
+        val sampleApps = listOf(
+            AppInfo("Chess", "com.example.chess", "Main", AppShapeCategory.GAME),
+            AppInfo("Settings", "com.android.settings", "Main", AppShapeCategory.SYSTEM),
+            AppInfo("WhatsApp", "com.whatsapp", "Main", AppShapeCategory.MESSAGING),
+        )
+
+        composeRule.setContent {
+            val masterEnabled by vm.reiCategoryShapesEnabled.collectAsState()
+            val config by vm.reiCategoryShapesConfig.collectAsState()
+            RepixelTheme {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = false,
+                        enhancedIconsEnabled = true,
+                        currentBevelStrength = IconBevelStrength.BALANCED,
+                        bevelSoftGlowEnabled = false,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = false,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = {},
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = true,
+                        reiCategoryShapesEnabled = masterEnabled,
+                        onToggleReiCategoryShapes = vm::setReiCategoryShapesEnabled,
+                        onToggleReiCategoryRuleEnabled = vm::setReiCategoryRuleEnabled,
+                        reiCategoryShapesConfig = config,
+                        allApps = sampleApps,
+                        onSaveReiCategoryRule = vm::saveReiCategoryRule,
+                        onDeleteReiCategoryRule = vm::deleteReiCategoryRule,
+                    )
+                }
+            }
+        }
+
+        // Expand categories list
+        composeRule.onNodeWithTag("rei_category_shapes_row").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("rei_category_shapes_switch").assertIsOn()
+        composeRule.onNodeWithTag("rei_category_switch_builtin_games").performScrollTo().assertIsOn().performClick()
+        composeRule.onNodeWithTag("rei_category_switch_builtin_system").performScrollTo().assertIsOn().performClick()
+        composeRule.waitForIdle()
+
+        // Master still ON while Messaging is still ON
+        composeRule.onNodeWithTag("rei_category_shapes_switch").performScrollTo().assertIsOn()
+
+        // Turning off the last category (Messaging) automatically turns OFF the master switch
+        composeRule.onNodeWithTag("rei_category_switch_builtin_messaging").performScrollTo().assertIsOn().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_switch_builtin_messaging").assertIsOff()
+        composeRule.onNodeWithTag("rei_category_shapes_switch").performScrollTo().assertIsOff()
+
+        // Turning ON only Games turns both Games and Master ON
+        composeRule.onNodeWithTag("rei_category_switch_builtin_games").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_switch_builtin_games").assertIsOn()
+        composeRule.onNodeWithTag("rei_category_shapes_switch").performScrollTo().assertIsOn()
+
+        // Inside the category editor, toggling off the last enabled category and saving also turns Master OFF
+        composeRule.onNodeWithTag("rei_category_card_builtin_games").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_editor_enabled_switch").assertIsOn().performClick()
+        composeRule.onNodeWithTag("rei_category_editor_save").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("rei_category_switch_builtin_games").performScrollTo().assertIsOff()
+        composeRule.onNodeWithTag("rei_category_shapes_switch").performScrollTo().assertIsOff()
     }
 }

@@ -94,7 +94,10 @@ class InstalledAppsRepository(private val context: Context) {
                     label = label,
                     packageName = pkg,
                     activityName = cls,
-                    shapeCategory = classifyAppShapeCategory(activityInfo.applicationInfo),
+                    shapeCategory = classifyAppShapeCategory(
+                        applicationInfo = activityInfo.applicationInfo,
+                        packageName = pkg,
+                    ),
                 )
             }
             .distinctBy { it.componentKey }
@@ -533,7 +536,41 @@ class InstalledAppsRepository(private val context: Context) {
         private const val ICON_RENDER_SIZE_PX = 144
         private const val CORNER_ALPHA_THRESHOLD = 200
 
-        internal fun classifyAppShapeCategory(applicationInfo: ApplicationInfo?): AppShapeCategory {
+        private val KNOWN_MESSAGING_PACKAGES = setOf(
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "org.telegram.messenger",
+            "org.telegram.messenger.web",
+            "org.thunderdog.challegram",
+            "org.thoughtcrime.securesms",
+            "com.facebook.orca",
+            "com.facebook.mlite",
+            "com.google.android.apps.messaging",
+            "com.android.mms",
+            "com.samsung.android.messaging",
+            "com.sonyericsson.conversations",
+            "com.oneplus.mms",
+            "com.miui.mms",
+            "com.motorola.messaging",
+            "com.discord",
+            "com.viber.voip",
+            "jp.naver.line.android",
+            "com.tencent.mm",
+            "com.kakao.talk",
+            "com.Slack",
+            "com.microsoft.teams",
+            "com.google.android.apps.dynamite",
+            "com.skype.raider",
+            "com.snapchat.android",
+            "ch.threema.app",
+            "im.vector.app",
+            "com.wire",
+        )
+
+        internal fun classifyAppShapeCategory(
+            applicationInfo: ApplicationInfo?,
+            packageName: String? = applicationInfo?.packageName,
+        ): AppShapeCategory {
             if (applicationInfo == null) return AppShapeCategory.DEFAULT
             @Suppress("DEPRECATION")
             val isLegacyGame = (applicationInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
@@ -543,12 +580,23 @@ class InstalledAppsRepository(private val context: Context) {
                 return AppShapeCategory.GAME
             }
 
+            val resolvedPackage = packageName ?: applicationInfo.packageName
+            if (!resolvedPackage.isNullOrBlank() && resolvedPackage in KNOWN_MESSAGING_PACKAGES) {
+                return AppShapeCategory.MESSAGING
+            }
+
             val systemFlags = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
             val isSystemFlag = (applicationInfo.flags and systemFlags) != 0
             val isSystemUtilityCategory = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 applicationInfo.category == ApplicationInfo.CATEGORY_ACCESSIBILITY
             if (isSystemFlag || isSystemUtilityCategory) {
                 return AppShapeCategory.SYSTEM
+            }
+
+            val isApi26Social = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                applicationInfo.category == ApplicationInfo.CATEGORY_SOCIAL
+            if (isApi26Social) {
+                return AppShapeCategory.MESSAGING
             }
 
             return AppShapeCategory.DEFAULT

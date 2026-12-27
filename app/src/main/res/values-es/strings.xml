@@ -34,13 +34,6 @@
     <string name="context_menu_add_home">Agregar a inicio</string>
     <string name="context_menu_uninstall">Desinstalar</string>
     <string name="context_menu_shortcuts">Accesos directos</string>
-    <string name="context_menu_aura_clear">Descartar</string>
-    <string name="context_menu_aura_notification_fallback">Notificación reciente</string>
-    <string name="context_menu_aura_priority_badge">Prioridad</string>
-    <plurals name="context_menu_aura_count">
-        <item quantity="one">%1$d notificación</item>
-        <item quantity="other">%1$d notificaciones</item>
-    </plurals>
     <string name="cd_context_menu_expand_shortcuts">Expandir accesos directos</string>
     <string name="cd_context_menu_collapse_shortcuts">Contraer accesos directos</string>
     <string name="icon_shape_sheet_title">Forma del ícono</string>
@@ -69,7 +62,7 @@
     <string name="settings_category_pixel_edge_title">Pixel Edge</string>
     <string name="settings_category_pixel_edge_desc">Panel lateral de acceso rápido</string>
     <string name="settings_category_aura_title">Aura</string>
-    <string name="settings_category_aura_desc">Halos luminosos adaptados a la forma del ícono</string>
+    <string name="settings_category_aura_desc">Asistencia contextual local y sugerencias por hora</string>
     <string name="settings_category_system_title">Sistema</string>
     <string name="settings_category_system_desc">Vibración, launcher y acerca de</string>
 
@@ -141,6 +134,38 @@
     <string name="cd_rei_shape_disabled">%1$s desactivada como acento en REI</string>
     <string name="settings_drawer_icon_morph_title">Animación al abrir el cajón</string>
     <string name="settings_drawer_icon_morph_desc">Transforma los íconos desde un círculo hacia su forma asignada cada vez que se abre el cajón.</string>
+    <string name="settings_rei_category_shapes_title">Categorías de apps</string>
+    <string name="settings_rei_category_shapes_desc">Toca para gestionar Juegos, Sistema, Mensajería o crear categorías propias con formas fijas de REI.</string>
+    <string name="rei_category_games_title">Juegos</string>
+    <string name="rei_category_system_title">Sistema</string>
+    <string name="rei_category_messaging_title">Mensajería</string>
+    <string name="rei_category_create_title">Crear categoría propia</string>
+    <string name="rei_category_create_desc">Elige un nombre, forma y qué apps entran</string>
+    <plurals name="rei_category_apps_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <string name="rei_category_summary_format">%1$s · %2$s</string>
+    <string name="rei_category_auto_badge">Auto</string>
+    <string name="rei_category_custom_badge">Propia</string>
+    <string name="rei_category_editor_new_title">Nueva categoría</string>
+    <string name="rei_category_editor_edit_title">Editar categoría</string>
+    <string name="rei_category_name_label">Nombre de la categoría</string>
+    <string name="rei_category_name_placeholder">Ej. Social, Trabajo, Música</string>
+    <string name="rei_category_shape_section">Forma asignada</string>
+    <string name="rei_category_apps_section">Apps en esta categoría (%1$d)</string>
+    <string name="rei_category_apps_search_placeholder">Buscar apps…</string>
+    <string name="rei_category_apps_empty">No hay apps instaladas que coincidan con tu búsqueda.</string>
+    <string name="rei_category_save_action">Guardar</string>
+    <string name="rei_category_cancel_action">Cancelar</string>
+    <string name="rei_category_delete_action">Eliminar categoría</string>
+    <string name="rei_category_enabled_title">Usar esta categoría</string>
+    <string name="rei_category_enabled_desc">Aplica su forma fija de REI a las apps de esta categoría</string>
+    <string name="cd_rei_category_toggle">Activar o desactivar categoría %1$s</string>
+    <string name="cd_rei_categories_expand">Desplegar categorías de apps</string>
+    <string name="cd_rei_categories_collapse">Contraer categorías de apps</string>
+    <string name="settings_rei_shape_physics_title">Física de formas</string>
+    <string name="settings_rei_shape_physics_desc">Aplica inercia y rebote elástico sutil a las formas al hacer scroll en el cajón de apps.</string>
 
     <string name="settings_section_appearance">Apariencia</string>
     <string name="settings_theme_mode_title">Tema</string>
@@ -264,38 +289,36 @@
     <string name="initial_setup_continue">Continuar</string>
     <string name="initial_setup_progress_count">%1$d / %2$d</string>
 
-    <!-- Aura (Experimental) -->
-    <string name="aura_enable_title">Activar Aura (Experimental)</string>
-    <string name="aura_enable_desc">Reemplaza el punto clásico de notificaciones por un halo luminoso que sigue la forma del ícono.</string>
-    <string name="aura_section_style">Estilo del halo</string>
-    <string name="aura_style_soft_title">Soft</string>
-    <string name="aura_style_soft_desc">Trazos concéntricos suaves siguiendo la forma del Motor REI.</string>
-    <string name="aura_style_crisp_title">Crisp</string>
-    <string name="aura_style_crisp_desc">Borde único y nítido tipo anillo Material 3.</string>
-    <string name="aura_section_color_mode">Modo de color</string>
-    <string name="aura_color_monet_title">Monet</string>
-    <string name="aura_color_monet_desc">Tonos adaptativos primary / tertiary de Material You.</string>
-    <string name="aura_color_app_icon_title">Ícono de la app</string>
-    <string name="aura_color_app_icon_desc">Usa el color dominante del ícono de cada app.</string>
-    <string name="aura_color_priority_title">Prioridad</string>
-    <string name="aura_color_priority_desc">Color diferenciado para conversaciones y mensajes directos.</string>
-    <string name="aura_section_behavior">Comportamiento</string>
-    <string name="aura_media_playback_title">Aura en reproducción de medios</string>
-    <string name="aura_media_playback_desc">Activa un halo suave cuando una app reproduce audio o video en segundo plano.</string>
-    <string name="aura_drawer_behavior_title">Mostrar en el cajón de apps</string>
-    <string name="aura_drawer_behavior_desc">Muestra Aura estática en el cajón (sin animaciones infinitas al deslizar).</string>
-    <string name="aura_pulse_title">Animación de pulso (solo Inicio)</string>
-    <string name="aura_pulse_desc">Respiración sutil en opacidad durante reproducción multimedia en Inicio y Dock.</string>
-    <string name="aura_preview_title">Vista previa</string>
-    <string name="aura_preview_state_notification">Notificación</string>
-    <string name="aura_preview_state_priority">Prioridad</string>
-    <string name="aura_preview_state_media">Medios</string>
-    <string name="aura_notification_listener_label">RepixelUI Aura</string>
-    <string name="aura_notification_access_title">Acceso a notificaciones</string>
-    <string name="aura_notification_access_desc_granted">El servicio de escucha está activo. Aura puede detectar notificaciones, mensajes prioritarios y reproducción multimedia.</string>
-    <string name="aura_notification_access_desc_required">Otorga el permiso de acceso a notificaciones en Ajustes del sistema para activar Aura.</string>
-    <string name="aura_notification_access_status_granted">Activo</string>
-    <string name="aura_notification_access_status_required">Permiso requerido</string>
-    <string name="aura_notification_access_button_grant">Abrir Acceso a notificaciones</string>
-    <string name="aura_notification_access_button_manage">Administrar acceso</string>
+    <!-- Aura (Motor contextual local) -->
+    <string name="aura_enable_title">Activar Aura</string>
+    <string name="aura_enable_desc">Motor de ayuda y contexto 100% local que aprende de tus aperturas de apps sin permisos especiales.</string>
+    <string name="aura_section_modules">Módulos</string>
+    <string name="aura_smart_time_title">Apps recomendadas por hora</string>
+    <string name="aura_smart_time_desc">Muestra tus 4 apps más abiertas del bloque horario actual en la parte superior del cajón.</string>
+    <string name="aura_enhanced_accuracy_title">Precisión mejorada</string>
+    <string name="aura_enhanced_accuracy_desc">Incluye apps abiertas fuera del launcher (notificaciones o recientes). Requiere permiso de acceso de uso.</string>
+    <string name="aura_enhanced_accuracy_optional_badge">Opcional</string>
+    <string name="aura_enhanced_accuracy_active_badge">Activa</string>
+    <string name="aura_drawer_header_format">Aura • %1$s</string>
+    <string name="aura_time_block_late_night">Madrugada</string>
+    <string name="aura_time_block_morning">Mañana</string>
+    <string name="aura_time_block_midday">Día</string>
+    <string name="aura_time_block_afternoon">Tarde</string>
+    <string name="aura_time_block_night">Noche</string>
+    <string name="aura_section_data">Datos locales y privacidad</string>
+    <string name="aura_local_privacy_title">100% en el dispositivo</string>
+    <string name="aura_local_privacy_desc">Aura cuenta tus aperturas dentro de RepixelUI en tu dispositivo sin requerir permisos especiales.</string>
+    <string name="aura_enhanced_privacy_desc">Usando conteo local complementado en tu dispositivo con Acceso de uso. Ningún dato sale de tu teléfono.</string>
+    <string name="aura_tracked_launches_empty">Aún no hay aperturas registradas. Abre apps para que Aura aprenda tu rutina.</string>
+    <plurals name="aura_tracked_launches_count">
+        <item quantity="one">%1$d apertura local registrada</item>
+        <item quantity="other">%1$d aperturas locales registradas</item>
+    </plurals>
+    <string name="aura_reset_history_title">Reiniciar historial de uso</string>
+    <string name="aura_reset_history_desc">Borra todos los conteos locales de aperturas guardados por Aura.</string>
+    <string name="aura_reset_history_button">Reiniciar historial de uso</string>
+    <string name="aura_reset_history_dialog_title">¿Reiniciar historial de uso?</string>
+    <string name="aura_reset_history_dialog_message">Esto borrará todas las aperturas locales contadas en cada bloque horario. Aura volverá a aprender desde cero.</string>
+    <string name="aura_reset_history_confirm">Reiniciar</string>
+    <string name="aura_reset_history_cancel">Cancelar</string>
 </resources>

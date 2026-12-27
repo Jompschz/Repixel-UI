@@ -93,6 +93,7 @@ import com.example.model.DebugFlags
 import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
+import com.example.model.ReiCategoryShapesConfig
 import com.example.ui.util.RepixelHaptics
 import com.example.ui.util.UnclippedAppIconLoader
 import com.example.ui.util.UnclippedIconLayers
@@ -127,6 +128,8 @@ val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
 
 val LocalReiCategoryShapesEnabled = compositionLocalOf { false }
 
+val LocalReiCategoryShapesConfig = compositionLocalOf { ReiCategoryShapesConfig() }
+
 val LocalReiShapePhysicsEnabled = compositionLocalOf { false }
 
 val LocalThemedIconsEnabled = compositionLocalOf { false }
@@ -136,8 +139,8 @@ val LocalThemedIconsEnabled = compositionLocalOf { false }
  * (when the deterministic `0..99` bucket is `< baseShapeProbability`) or uniformly across
  * the active [enabledAccentShapes] pool (excluding [baseShape]).
  *
- * When [categoryShapesEnabled] is true, [AppShapeCategory.GAME] resolves to [IconShape.SQUIRCLE]
- * and [AppShapeCategory.SYSTEM] resolves to [IconShape.COOKIE_6_SIDED].
+ * When [categoryShapesEnabled] is true, resolves matching built-in (Games, System, Messaging)
+ * or user-created custom categories from [categoryShapesConfig].
  */
 fun resolveReiIconShape(
     packageName: String,
@@ -147,13 +150,15 @@ fun resolveReiIconShape(
     enabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape },
     appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
     categoryShapesEnabled: Boolean = false,
+    componentKey: String = packageName,
+    categoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
 ): IconShape {
     if (categoryShapesEnabled) {
-        when (appCategory) {
-            AppShapeCategory.GAME -> return IconShape.SQUIRCLE
-            AppShapeCategory.SYSTEM -> return IconShape.COOKIE_6_SIDED
-            AppShapeCategory.DEFAULT -> Unit
-        }
+        categoryShapesConfig.resolveShapeFor(
+            componentKey = componentKey,
+            packageName = packageName,
+            autoCategory = appCategory,
+        )?.let { return it }
     }
 
     val clampedProbability = baseShapeProbability.coerceIn(0, 100)
@@ -195,6 +200,7 @@ fun resolveEffectiveIconShape(
     reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
     appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
     reiCategoryShapesEnabled: Boolean = false,
+    reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
 ): IconShape {
     if (isReiEnabled) {
         (reiCustomShapes[componentKey] ?: reiCustomShapes[packageName])?.let { return it }
@@ -206,6 +212,8 @@ fun resolveEffectiveIconShape(
             enabledAccentShapes = reiEnabledAccentShapes,
             appCategory = appCategory,
             categoryShapesEnabled = reiCategoryShapesEnabled,
+            componentKey = componentKey,
+            categoryShapesConfig = reiCategoryShapesConfig,
         )
     }
     (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }

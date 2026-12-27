@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -55,6 +57,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,20 +114,15 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.R
-import com.example.model.AppAuraRecord
+import com.example.data.AuraSuggestionsManager
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraColorMode
-import com.example.model.AuraSettings
-import com.example.model.AuraStyle
-import com.example.model.AuraVisualState
+import com.example.model.AuraTimeBlock
 import com.example.model.DebugFlags
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ProcessedAppIcon
-import com.example.ui.components.LocalAppAuraMap
-import com.example.ui.components.LocalAuraSettings
 import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
@@ -133,6 +131,7 @@ import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
+import com.example.ui.components.LocalReiCategoryShapesConfig
 import com.example.ui.components.LocalReiCategoryShapesEnabled
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
@@ -142,16 +141,15 @@ import com.example.ui.components.LocalReiShapePhysicsEnabled
 import com.example.ui.components.LocalThemedIconsEnabled
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.getCachedIconMorph
-import com.example.ui.components.notificationAura
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.relativeOffsetTo
-import com.example.ui.components.resolveAuraColor
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.toComposeShape
+import com.example.ui.screens.labelRes
 import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
@@ -232,6 +230,9 @@ fun OptimizedAppDrawer(
     showAppLabels: Boolean = true,
     backgroundOpacity: Float = DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY,
     isSearchInputFocused: (() -> Boolean)? = null,
+    auraSuggestedApps: OptimizedAppList = OptimizedAppList(emptyList()),
+    auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
+    showAuraSuggestions: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -716,6 +717,7 @@ fun OptimizedAppDrawer(
                                     val reiBaseShape = LocalReiBaseShape.current
                                     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
                                     val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
+                                    val reiCategoryShapesConfig = LocalReiCategoryShapesConfig.current
                                     val isShapePhysicsEnabled = LocalReiShapePhysicsEnabled.current
                                     val shapePhysicsState = rememberDrawerShapePhysicsState(
                                         enabled = isShapePhysicsEnabled,
@@ -765,6 +767,7 @@ fun OptimizedAppDrawer(
                                         reiBaseShape,
                                         reiEnabledAccentShapes,
                                         reiCategoryShapesEnabled,
+                                        reiCategoryShapesConfig,
                                     ) {
                                         OptimizedDrawerIconCache.prewarmAll(
                                             context = context,
@@ -783,6 +786,7 @@ fun OptimizedAppDrawer(
                                                     reiEnabledAccentShapes = reiEnabledAccentShapes,
                                                     appCategory = app.shapeCategory,
                                                     reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
                                                 )
                                                 OptimizedDrawerIconKey(
                                                     componentKey = app.componentKey,
@@ -829,12 +833,10 @@ fun OptimizedAppDrawer(
                                     }
                                     val itemVerticalPadding = if (gridSize.rows >= 7) 5.dp else 8.dp
                                     val placeholderColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f)
-                                    val auraSettings = LocalAuraSettings.current
-                                    val appAuraMap = if (auraSettings.enabled && auraSettings.showInDrawer) {
-                                        LocalAppAuraMap.current
-                                    } else {
-                                        emptyMap()
-                                    }
+                                    val suggestedAppsList = auraSuggestedApps.apps
+                                    val shouldShowAuraSuggestions = showAuraSuggestions &&
+                                        searchQuery.isBlank() &&
+                                        suggestedAppsList.size == AuraSuggestionsManager.SUGGESTIONS_LIMIT
 
                                     LazyVerticalGrid(
                                         columns = GridCells.Fixed(gridSize.columns),
@@ -912,6 +914,214 @@ fun OptimizedAppDrawer(
                                             }
                                             .testTag("drawer_apps_grid"),
                                     ) {
+                                        if (shouldShowAuraSuggestions) {
+                                            item(
+                                                key = "aura_suggestions_card",
+                                                span = { GridItemSpan(maxLineSpan) },
+                                                contentType = "aura_card",
+                                            ) {
+                                                val blockLabel = stringResource(auraTimeBlock.labelRes())
+                                                val auraCardBaseColor = if (isDarkTheme) {
+                                                    MaterialTheme.colorScheme.surfaceContainerHighest
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceContainerLowest
+                                                }
+                                                val auraCardAlpha = remember(clampedBackgroundOpacity, isDarkTheme) {
+                                                    val minAlpha = if (isDarkTheme) 0.22f else 0.28f
+                                                    val maxAlpha = if (isDarkTheme) 0.44f else 0.56f
+                                                    (minAlpha + clampedBackgroundOpacity * (maxAlpha - minAlpha))
+                                                        .coerceIn(minAlpha, maxAlpha)
+                                                }
+                                                val auraCardColor = remember(auraCardBaseColor, auraCardAlpha) {
+                                                    auraCardBaseColor.copy(alpha = auraCardAlpha)
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(28.dp),
+                                                    color = auraCardColor,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(
+                                                            start = 2.dp,
+                                                            end = 2.dp,
+                                                            top = 2.dp,
+                                                            bottom = 6.dp,
+                                                        )
+                                                        .testTag("aura_suggestions_card"),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(
+                                                                horizontal = 6.dp,
+                                                                vertical = 10.dp,
+                                                            ),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(
+                                                                R.string.aura_drawer_header_format,
+                                                                blockLabel,
+                                                            ),
+                                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                                fontFamily = GoogleSansFlexFontFamily,
+                                                                fontWeight = FontWeight.Medium,
+                                                                letterSpacing = 0.2.sp,
+                                                            ),
+                                                            color = drawerSecondaryContentColor,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 10.dp)
+                                                                .testTag("aura_suggestions_header"),
+                                                        )
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("aura_suggestions_row"),
+                                                            horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                                                            verticalAlignment = Alignment.Top,
+                                                        ) {
+                                                    suggestedAppsList.forEach { app ->
+                                                        key("aura_suggestion_${app.componentKey}") {
+                                                            val manualOverride = customShapes[app.componentKey]
+                                                                ?: customShapes[app.packageName]
+                                                            val reiOverride = reiCustomShapes[app.componentKey]
+                                                                ?: reiCustomShapes[app.packageName]
+                                                            val effectiveShape = remember(
+                                                                app.componentKey,
+                                                                app.packageName,
+                                                                app.shapeCategory,
+                                                                globalShape,
+                                                                manualOverride,
+                                                                isReiEnabled,
+                                                                reiSeed,
+                                                                reiOverride,
+                                                                reiBaseShapeProbability,
+                                                                reiBaseShape,
+                                                                reiEnabledAccentShapes,
+                                                                reiCategoryShapesEnabled,
+                                                                reiCategoryShapesConfig,
+                                                            ) {
+                                                                resolveEffectiveIconShape(
+                                                                    componentKey = app.componentKey,
+                                                                    packageName = app.packageName,
+                                                                    globalIconShape = globalShape,
+                                                                    customIconShapes = customShapes,
+                                                                    isReiEnabled = isReiEnabled,
+                                                                    reiSeed = reiSeed,
+                                                                    reiCustomShapes = reiCustomShapes,
+                                                                    reiBaseShapeProbability = reiBaseShapeProbability,
+                                                                    reiBaseShape = reiBaseShape,
+                                                                    reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                                    appCategory = app.shapeCategory,
+                                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
+                                                                )
+                                                            }
+                                                            val iconKey = remember(
+                                                                app.componentKey,
+                                                                targetIconSizePx,
+                                                                themedIconsEnabled,
+                                                                isDarkTheme,
+                                                                effectiveShape,
+                                                                enhancedIcons,
+                                                                bevelStrength,
+                                                                bevelSoftGlow,
+                                                                monetBgArgb,
+                                                                monetFgArgb,
+                                                                fallbackContainerArgb,
+                                                            ) {
+                                                                OptimizedDrawerIconKey(
+                                                                    componentKey = app.componentKey,
+                                                                    sizePx = targetIconSizePx,
+                                                                    isThemed = themedIconsEnabled,
+                                                                    isDarkTheme = isDarkTheme,
+                                                                    shape = effectiveShape,
+                                                                    enhancedIcons = enhancedIcons,
+                                                                    bevelStrength = bevelStrength,
+                                                                    bevelSoftGlow = bevelSoftGlow,
+                                                                    monetBgArgb = monetBgArgb,
+                                                                    monetFgArgb = monetFgArgb,
+                                                                    fallbackContainerArgb = fallbackContainerArgb,
+                                                                )
+                                                            }
+                                                            val onItemClick = remember(app) {
+                                                                {
+                                                                    if (drawerProgress.value > 0.001f) {
+                                                                        currentOnAppClick(app)
+                                                                    }
+                                                                }
+                                                            }
+                                                            val onItemLongClick = remember(app) {
+                                                                {
+                                                                    if (drawerProgress.value > 0.001f) {
+                                                                        currentOnAppLongClick(app)
+                                                                    }
+                                                                }
+                                                            }
+                                                            val onItemDragStart = remember(app) {
+                                                                { rootPos: Offset -> currentOnStartAppDrag(app, rootPos) }
+                                                            }
+                                                            val onItemDragStartWithIcon = remember(app, hasDragWithIcon) {
+                                                                if (hasDragWithIcon) {
+                                                                    { rootPos: Offset, iconTopLeft: Offset? ->
+                                                                        currentOnStartAppDragWithIcon?.invoke(app, rootPos, iconTopLeft)
+                                                                        Unit
+                                                                    }
+                                                                } else {
+                                                                    null
+                                                                }
+                                                            }
+                                                            val onItemShowContextMenu = remember(app, hasContextMenu) {
+                                                                if (hasContextMenu) {
+                                                                    { anchorBounds: Rect ->
+                                                                        currentOnShowAppContextMenu?.invoke(app, anchorBounds)
+                                                                        Unit
+                                                                    }
+                                                                } else {
+                                                                    null
+                                                                }
+                                                            }
+                                                            Box(
+                                                                modifier = Modifier.weight(1f),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                OptimizedDrawerAppItem(
+                                                                    app = app,
+                                                                    iconKey = iconKey,
+                                                                    effectiveShape = effectiveShape,
+                                                                    baseShape = baseShape,
+                                                                    iconSize = drawerIconSize,
+                                                                    showLabel = showAppLabels,
+                                                                    labelColor = drawerContentColor,
+                                                                    placeholderColor = placeholderColor,
+                                                                    verticalPadding = itemVerticalPadding,
+                                                                    loadIcon = loadIcon,
+                                                                    getCachedIcon = getCachedIcon,
+                                                                    rootCoordinates = stableRootCoordinates,
+                                                                    onClick = onItemClick,
+                                                                    onLongClick = onItemLongClick,
+                                                                    onDragStart = onItemDragStart,
+                                                                    onDragStartWithIconPos = onItemDragStartWithIcon,
+                                                                    onShowContextMenu = onItemShowContextMenu,
+                                                                    onDismissContextMenu = stableDismissContextMenu,
+                                                                    scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                                                    iconTestTag = if (isDrawerInteractive) {
+                                                                        "aura_suggestion_icon_${app.packageName}"
+                                                                    } else {
+                                                                        "drawer_prewarm_aura_icon_${app.packageName}"
+                                                                    },
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                                }
+                                            }
+                                        }
+
                                         items(
                                             items = appList,
                                             key = { "${it.packageName}/${it.activityName}" },
@@ -934,6 +1144,7 @@ fun OptimizedAppDrawer(
                                                 reiBaseShape,
                                                 reiEnabledAccentShapes,
                                                 reiCategoryShapesEnabled,
+                                                reiCategoryShapesConfig,
                                             ) {
                                                 resolveEffectiveIconShape(
                                                     componentKey = app.componentKey,
@@ -948,6 +1159,7 @@ fun OptimizedAppDrawer(
                                                     reiEnabledAccentShapes = reiEnabledAccentShapes,
                                                     appCategory = app.shapeCategory,
                                                     reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
                                                 )
                                             }
                                             val iconKey = remember(
@@ -1035,8 +1247,6 @@ fun OptimizedAppDrawer(
                                                 onDragStartWithIconPos = onItemDragStartWithIcon,
                                                 onShowContextMenu = onItemShowContextMenu,
                                                 onDismissContextMenu = stableDismissContextMenu,
-                                                auraSettings = auraSettings,
-                                                auraRecord = appAuraMap[app.packageName],
                                                 scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
                                                 iconTestTag = if (isDrawerInteractive) {
                                                     "grid_icon_${app.packageName}"
@@ -1095,8 +1305,6 @@ private fun OptimizedDrawerAppItem(
     onDragStartWithIconPos: ((Offset, Offset?) -> Unit)?,
     onShowContextMenu: ((Rect) -> Unit)?,
     onDismissContextMenu: (() -> Unit)?,
-    auraSettings: AuraSettings = AuraSettings(),
-    auraRecord: AppAuraRecord? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
     iconTestTag: String,
 ) {
@@ -1327,33 +1535,6 @@ private fun OptimizedDrawerAppItem(
             }
         }
 
-    val auraState = if (auraSettings.enabled && auraSettings.showInDrawer) {
-        auraRecord?.resolveVisualState(auraSettings.mediaPlaybackEnabled) ?: AuraVisualState.NONE
-    } else {
-        AuraVisualState.NONE
-    }
-    val auraNotificationCount = auraRecord?.notificationCount ?: 0
-    val auraColor = if (auraState != AuraVisualState.NONE) {
-        val iconDominantColor = remember(app.componentKey, auraState, auraSettings.colorMode) {
-            if (auraSettings.colorMode == AuraColorMode.APP_ICON) {
-                getCachedIcon(app)?.averageColor
-            } else {
-                null
-            }
-        }
-        resolveAuraColor(
-            auraState = auraState,
-            colorMode = auraSettings.colorMode,
-            primaryColor = MaterialTheme.colorScheme.primary,
-            secondaryColor = MaterialTheme.colorScheme.secondary,
-            tertiaryColor = MaterialTheme.colorScheme.tertiary,
-            priorityAccentColor = MaterialTheme.colorScheme.tertiary,
-            appIconDominantColor = iconDominantColor,
-        )
-    } else {
-        Color.Transparent
-    }
-
     Column(
         modifier = Modifier
             .onPlaced { itemCoordsHolder.coords = it }
@@ -1371,10 +1552,6 @@ private fun OptimizedDrawerAppItem(
             placeholderColor = placeholderColor,
             isMorphRenderingActive = isMorphRenderingActive,
             touchMorphProgress = touchMorphProgress,
-            auraState = auraState,
-            auraNotificationCount = auraNotificationCount,
-            auraColor = auraColor,
-            auraStyle = auraSettings.style,
             scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
@@ -1407,26 +1584,10 @@ private fun OptimizedDrawerIconGraphic(
     placeholderColor: Color,
     isMorphRenderingActive: Boolean,
     touchMorphProgress: Animatable<Float, AnimationVector1D>,
-    auraState: AuraVisualState = AuraVisualState.NONE,
-    auraNotificationCount: Int = 0,
-    auraColor: Color = Color.Transparent,
-    auraStyle: AuraStyle = AuraStyle.SOFT,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
     modifier: Modifier = Modifier,
 ) {
     val contentDescriptionText = stringResource(R.string.cd_app_icon, appLabel)
-    val auraModifier = if (auraState != AuraVisualState.NONE) {
-        Modifier.notificationAura(
-            auraState = auraState,
-            notificationCount = auraNotificationCount,
-            shape = effectiveShape.toComposeShape(),
-            color = auraColor,
-            style = auraStyle,
-            animatePulse = false, // Always static in Drawer (never infinite pulse)
-        )
-    } else {
-        Modifier
-    }
 
     if (entry == null) {
         val opticalScale = effectiveShape.visualScale
@@ -1445,7 +1606,6 @@ private fun OptimizedDrawerIconGraphic(
                     rotationZ = physicsTilt
                     clip = false
                 }
-                .then(auraModifier)
                 .clip(effectiveShape.toComposeShape())
                 .background(placeholderColor),
         )
@@ -1472,11 +1632,8 @@ private fun OptimizedDrawerIconGraphic(
                     rotationZ = physicsTilt
                     clip = false
                 }
-                .then(auraModifier)
         } else {
-            modifier
-                .size(iconSize)
-                .then(auraModifier)
+            modifier.size(iconSize)
         }
         Image(
             bitmap = entry.preMasked,
@@ -1492,91 +1649,41 @@ private fun OptimizedDrawerIconGraphic(
         val morphPath = remember(effectiveShape, baseShape) { Path() }
         val morphMatrix = remember(effectiveShape, baseShape) { Matrix() }
 
-        if (auraState != AuraVisualState.NONE) {
-            Box(
-                modifier = modifier
-                    .size(iconSize)
-                    .graphicsLayer {
-                        val p = touchMorphProgress.value.coerceIn(0f, 1f)
-                        val baseScale = floatLerp(
-                            start = effectiveShape.visualScale,
-                            stop = baseShape.visualScale,
-                            fraction = p,
-                        )
-                        val pressScale = baseScale * floatLerp(1f, 0.93f, p)
-                        val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
-                        val physicsNorm = if (abs(physicsTilt) > 0.005f) {
-                            (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
-                        scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
-                        rotationZ = p * 10f + physicsTilt
-                        clip = false
+        Image(
+            bitmap = entry.unclipped,
+            contentDescription = contentDescriptionText,
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    val p = touchMorphProgress.value.coerceIn(0f, 1f)
+                    val baseScale = floatLerp(
+                        start = effectiveShape.visualScale,
+                        stop = baseShape.visualScale,
+                        fraction = p,
+                    )
+                    val pressScale = baseScale * floatLerp(1f, 0.93f, p)
+                    val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
+                    val physicsNorm = if (abs(physicsTilt) > 0.005f) {
+                        (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
+                    } else {
+                        0f
                     }
-                    .then(auraModifier),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    bitmap = entry.unclipped,
-                    contentDescription = contentDescriptionText,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = touchMorphProgress.value.coerceIn(0f, 1f)
-                            shape = if (activeMorph != null && p > 0.001f) {
-                                MorphPolygonShape(
-                                    morph = activeMorph,
-                                    percentage = p,
-                                    reusablePath = morphPath,
-                                    reusableMatrix = morphMatrix,
-                                )
-                            } else {
-                                effectiveShape.toComposeShape()
-                            }
-                            clip = true
-                        },
-                )
-            }
-        } else {
-            Image(
-                bitmap = entry.unclipped,
-                contentDescription = contentDescriptionText,
-                contentScale = ContentScale.Crop,
-                modifier = modifier
-                    .size(iconSize)
-                    .graphicsLayer {
-                        val p = touchMorphProgress.value.coerceIn(0f, 1f)
-                        val baseScale = floatLerp(
-                            start = effectiveShape.visualScale,
-                            stop = baseShape.visualScale,
-                            fraction = p,
+                    scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
+                    scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
+                    rotationZ = p * 10f + physicsTilt
+                    shape = if (activeMorph != null && p > 0.001f) {
+                        MorphPolygonShape(
+                            morph = activeMorph,
+                            percentage = p,
+                            reusablePath = morphPath,
+                            reusableMatrix = morphMatrix,
                         )
-                        val pressScale = baseScale * floatLerp(1f, 0.93f, p)
-                        val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
-                        val physicsNorm = if (abs(physicsTilt) > 0.005f) {
-                            (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                        scaleX = pressScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
-                        scaleY = pressScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
-                        rotationZ = p * 10f + physicsTilt
-                        shape = if (activeMorph != null && p > 0.001f) {
-                            MorphPolygonShape(
-                                morph = activeMorph,
-                                percentage = p,
-                                reusablePath = morphPath,
-                                reusableMatrix = morphMatrix,
-                            )
-                        } else {
-                            effectiveShape.toComposeShape()
-                        }
-                        clip = true
-                    },
-            )
-        }
+                    } else {
+                        effectiveShape.toComposeShape()
+                    }
+                    clip = true
+                },
+        )
     }
 }

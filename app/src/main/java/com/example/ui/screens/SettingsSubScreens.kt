@@ -93,11 +93,15 @@ import com.example.R
 import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
+import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
+import com.example.model.ProcessedAppIcon
+import com.example.model.ReiCategoryRule
+import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
@@ -105,6 +109,7 @@ import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
 import com.example.ui.components.rei.BaseShapePicker
 import com.example.ui.components.rei.ReiAccentShapesPicker
+import com.example.ui.components.rei.ReiCategoryShapesExpandableSection
 import com.example.ui.components.rei.ResetCustomShapesRow
 import com.example.ui.theme.HaloVibrantAzure
 import com.example.ui.theme.HaloVibrantCyan
@@ -210,6 +215,13 @@ internal fun IconsAppearanceSettingsContent(
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     reiCategoryShapesEnabled: Boolean = false,
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
+    allApps: List<AppInfo> = emptyList(),
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon? = { null },
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon? = { null },
+    onSaveReiCategoryRule: (ReiCategoryRule) -> Unit = {},
+    onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
 ) {
@@ -279,6 +291,13 @@ internal fun IconsAppearanceSettingsContent(
         onToggleReiAccentShape = onToggleReiAccentShape,
         reiCategoryShapesEnabled = reiCategoryShapesEnabled,
         onToggleReiCategoryShapes = onToggleReiCategoryShapes,
+        onToggleReiCategoryRuleEnabled = onToggleReiCategoryRuleEnabled,
+        reiCategoryShapesConfig = reiCategoryShapesConfig,
+        allApps = allApps,
+        loadIcon = loadIcon,
+        getCachedIcon = getCachedIcon,
+        onSaveReiCategoryRule = onSaveReiCategoryRule,
+        onDeleteReiCategoryRule = onDeleteReiCategoryRule,
         reiShapePhysicsEnabled = reiShapePhysicsEnabled,
         onToggleReiShapePhysics = onToggleReiShapePhysics,
     )
@@ -971,6 +990,13 @@ private fun ReiSettingsCard(
     onToggleReiAccentShape: (IconShape) -> Unit,
     reiCategoryShapesEnabled: Boolean = false,
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
+    allApps: List<AppInfo> = emptyList(),
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon? = { null },
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon? = { null },
+    onSaveReiCategoryRule: (ReiCategoryRule) -> Unit = {},
+    onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
 ) {
@@ -1115,15 +1141,16 @@ private fun ReiSettingsCard(
                     HorizontalDivider(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
-                    ReiFeatureSwitchRow(
-                        title = stringResource(R.string.settings_rei_category_shapes_title),
-                        description = stringResource(R.string.settings_rei_category_shapes_desc),
-                        icon = Icons.Rounded.SportsEsports,
-                        checked = reiCategoryShapesEnabled,
-                        onCheckedChange = onToggleReiCategoryShapes,
-                        rowTestTag = "rei_category_shapes_row",
-                        switchTestTag = "rei_category_shapes_switch",
-                        badgeTestTag = "rei_category_shapes_experimental_badge",
+                    ReiCategoryShapesExpandableSection(
+                        enabled = reiCategoryShapesEnabled,
+                        onToggleEnabled = onToggleReiCategoryShapes,
+                        onToggleCategoryRuleEnabled = onToggleReiCategoryRuleEnabled,
+                        config = reiCategoryShapesConfig,
+                        allApps = allApps,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        onSaveCategoryRule = onSaveReiCategoryRule,
+                        onDeleteCategoryRule = onDeleteReiCategoryRule,
                     )
 
                     HorizontalDivider(

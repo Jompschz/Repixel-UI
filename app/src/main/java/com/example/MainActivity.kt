@@ -132,9 +132,6 @@ import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraColorMode
-import com.example.model.AuraStyle
-import com.example.model.AuraSurface
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.DragState
@@ -153,6 +150,8 @@ import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
+import com.example.model.ReiCategoryRule
+import com.example.model.ReiCategoryShapesConfig
 import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
@@ -169,8 +168,6 @@ import com.example.ui.components.HomePageSnapshotCache
 import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
-import com.example.ui.components.LocalAppAuraMap
-import com.example.ui.components.LocalAuraSettings
 import com.example.ui.components.LocalBlurredWallpaper
 import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalDrawerIconMorphEnabled
@@ -183,6 +180,7 @@ import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.DEFAULT_REI_BASE_SHAPE_PROBABILITY
 import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
+import com.example.ui.components.LocalReiCategoryShapesConfig
 import com.example.ui.components.LocalReiCategoryShapesEnabled
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
@@ -252,6 +250,7 @@ class MainActivity : ComponentActivity() {
             val reiEnabledAccentShapes by viewModel.reiEnabledAccentShapes.collectAsStateWithLifecycle()
             val isDrawerIconMorphEnabled by viewModel.isDrawerIconMorphEnabled.collectAsStateWithLifecycle()
             val reiCategoryShapesEnabled by viewModel.reiCategoryShapesEnabled.collectAsStateWithLifecycle()
+            val reiCategoryShapesConfig by viewModel.reiCategoryShapesConfig.collectAsStateWithLifecycle()
             val reiShapePhysicsEnabled by viewModel.reiShapePhysicsEnabled.collectAsStateWithLifecycle()
             val debugFlags by viewModel.debugFlags.collectAsStateWithLifecycle()
             val darkTheme = when (uiState.themeMode) {
@@ -334,6 +333,7 @@ class MainActivity : ComponentActivity() {
                     reiEnabledAccentShapes = reiEnabledAccentShapes,
                     isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
                     reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                    reiCategoryShapesConfig = reiCategoryShapesConfig,
                     reiShapePhysicsEnabled = reiShapePhysicsEnabled,
                     onToggleRei = viewModel::setReiEnabled,
                     onShuffleReiSeed = viewModel::shuffleReiSeed,
@@ -342,18 +342,18 @@ class MainActivity : ComponentActivity() {
                     onToggleReiAccentShape = viewModel::toggleReiAccentShape,
                     onToggleDrawerIconMorph = viewModel::setDrawerIconMorphEnabled,
                     onToggleReiCategoryShapes = viewModel::setReiCategoryShapesEnabled,
+                    onToggleReiCategoryRuleEnabled = viewModel::setReiCategoryRuleEnabled,
+                    onSaveReiCategoryRule = viewModel::saveReiCategoryRule,
+                    onDeleteReiCategoryRule = viewModel::deleteReiCategoryRule,
                     onToggleReiShapePhysics = viewModel::setReiShapePhysicsEnabled,
                     debugFlags = debugFlags,
                     onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
                     onToggleUseOptimizedDrawer = viewModel::setUseOptimizedDrawer,
                     onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
-                    onToggleNotificationAura = viewModel::setNotificationAuraEnabled,
-                    onSelectAuraStyle = viewModel::setAuraStyle,
-                    onSelectAuraColorMode = viewModel::setAuraColorMode,
-                    onToggleAuraMediaPlayback = viewModel::setAuraMediaPlayback,
-                    onToggleAuraShowInDrawer = viewModel::setAuraShowInDrawer,
-                    onToggleAuraPulseEnabled = viewModel::setAuraPulseEnabled,
-                    onClearAppAura = viewModel::clearAppAura,
+                    onToggleAuraEnabled = viewModel::setAuraEnabled,
+                    onToggleAuraSmartTimeSuggestions = viewModel::setAuraSmartTimeSuggestionsEnabled,
+                    onToggleAuraEnhancedAccuracy = viewModel::setAuraEnhancedAccuracyEnabled,
+                    onResetAuraUsageHistory = viewModel::resetAuraUsageHistory,
                     onSetContextMenuShortcutsExpanded = viewModel::setContextMenuShortcutsExpanded,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
@@ -388,6 +388,7 @@ class MainActivity : ComponentActivity() {
         applyTransparentWallpaperWindow()
         viewModel.refreshDefaultLauncherStatus()
         viewModel.refreshWallpaperBlur()
+        viewModel.refreshAuraTimeBlock()
     }
 
 }
@@ -508,6 +509,7 @@ fun RepixelLauncherRoot(
     reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
     isDrawerIconMorphEnabled: Boolean = true,
     reiCategoryShapesEnabled: Boolean = false,
+    reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
     reiShapePhysicsEnabled: Boolean = false,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
@@ -516,18 +518,18 @@ fun RepixelLauncherRoot(
     onToggleReiAccentShape: (IconShape) -> Unit = {},
     onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
+    onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
+    onSaveReiCategoryRule: (ReiCategoryRule) -> Unit = {},
+    onDeleteReiCategoryRule: (String) -> Unit = {},
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
-    onToggleNotificationAura: (Boolean) -> Unit = {},
-    onSelectAuraStyle: (AuraStyle) -> Unit = {},
-    onSelectAuraColorMode: (AuraColorMode) -> Unit = {},
-    onToggleAuraMediaPlayback: (Boolean) -> Unit = {},
-    onToggleAuraShowInDrawer: (Boolean) -> Unit = {},
-    onToggleAuraPulseEnabled: (Boolean) -> Unit = {},
-    onClearAppAura: (String) -> Unit = {},
+    onToggleAuraEnabled: (Boolean) -> Unit = {},
+    onToggleAuraSmartTimeSuggestions: (Boolean) -> Unit = {},
+    onToggleAuraEnhancedAccuracy: (Boolean) -> Unit = {},
+    onResetAuraUsageHistory: () -> Unit = {},
     onSetContextMenuShortcutsExpanded: (Boolean) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
@@ -1233,14 +1235,13 @@ fun RepixelLauncherRoot(
         LocalReiEnabledAccentShapes provides reiEnabledAccentShapes,
         LocalDrawerIconMorphEnabled provides isDrawerIconMorphEnabled,
         LocalReiCategoryShapesEnabled provides reiCategoryShapesEnabled,
+        LocalReiCategoryShapesConfig provides reiCategoryShapesConfig,
         LocalReiShapePhysicsEnabled provides reiShapePhysicsEnabled,
         LocalDebugFlags provides debugFlags,
         LocalBlurredWallpaper provides effectiveBlurredWallpaper,
         LocalUseBlurredSurfaces provides useBlurredSurfaces,
         LocalGlobalWallpaperBlurActive provides shouldBlurGlobalWallpaper,
         LocalRootLayoutSize provides rootLayoutSize,
-        LocalAuraSettings provides uiState.auraSettings,
-        LocalAppAuraMap provides uiState.appAuraMap,
     ) {
     Surface(
         modifier = modifier
@@ -1431,6 +1432,13 @@ fun RepixelLauncherRoot(
                         onToggleDrawerIconMorph = onToggleDrawerIconMorph,
                         reiCategoryShapesEnabled = reiCategoryShapesEnabled,
                         onToggleReiCategoryShapes = onToggleReiCategoryShapes,
+                        onToggleReiCategoryRuleEnabled = onToggleReiCategoryRuleEnabled,
+                        reiCategoryShapesConfig = reiCategoryShapesConfig,
+                        allApps = uiState.allApps,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        onSaveReiCategoryRule = onSaveReiCategoryRule,
+                        onDeleteReiCategoryRule = onDeleteReiCategoryRule,
                         reiShapePhysicsEnabled = reiShapePhysicsEnabled,
                         onToggleReiShapePhysics = onToggleReiShapePhysics,
                         reiBaseShapeProbability = reiBaseShapeProbability,
@@ -1440,12 +1448,13 @@ fun RepixelLauncherRoot(
                         onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
                         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
                         auraSettings = uiState.auraSettings,
-                        onToggleAuraEnabled = onToggleNotificationAura,
-                        onSelectAuraStyle = onSelectAuraStyle,
-                        onSelectAuraColorMode = onSelectAuraColorMode,
-                        onToggleAuraMediaPlayback = onToggleAuraMediaPlayback,
-                        onToggleAuraShowInDrawer = onToggleAuraShowInDrawer,
-                        onToggleAuraPulseEnabled = onToggleAuraPulseEnabled,
+                        auraTimeBlock = uiState.auraTimeBlock,
+                        auraTotalTrackedLaunches = uiState.auraTotalTrackedLaunches,
+                        auraUsageAccessGranted = uiState.auraUsageAccessGranted,
+                        onToggleAuraEnabled = onToggleAuraEnabled,
+                        onToggleAuraSmartTimeSuggestions = onToggleAuraSmartTimeSuggestions,
+                        onToggleAuraEnhancedAccuracy = onToggleAuraEnhancedAccuracy,
+                        onResetAuraUsageHistory = onResetAuraUsageHistory,
                         currentRouteOverride = activeSettingsRoute,
                         onRouteChange = { activeSettingsRoute = it },
                     )
@@ -1812,6 +1821,9 @@ fun RepixelLauncherRoot(
                 val immutableFilteredApps = remember(uiState.filteredApps) {
                     OptimizedAppList(uiState.filteredApps)
                 }
+                val immutableAuraSuggestedApps = remember(uiState.auraSuggestedApps) {
+                    OptimizedAppList(uiState.auraSuggestedApps)
+                }
                 OptimizedAppDrawer(
                     apps = immutableFilteredApps,
                     gridSize = uiState.homeGridSize,
@@ -1827,6 +1839,9 @@ fun RepixelLauncherRoot(
                     getCachedIcon = getCachedIcon,
                     rootCoordinates = { rootCoords },
                     isSearchInputFocused = { isDrawerSearchFocused },
+                    auraSuggestedApps = immutableAuraSuggestedApps,
+                    auraTimeBlock = uiState.auraTimeBlock,
+                    showAuraSuggestions = uiState.auraSettings.isSmartTimeSuggestionsActive,
                     onAppClick = launchWithFeedback,
                     onAppLongClick = onAppLongClick,
                     onShowAppContextMenu = { app, anchorBounds ->
@@ -1906,6 +1921,9 @@ fun RepixelLauncherRoot(
                     getCachedIcon = getCachedIcon,
                     rootCoordinates = { rootCoords },
                     isSearchInputFocused = { isDrawerSearchFocused },
+                    auraSuggestedApps = uiState.auraSuggestedApps,
+                    auraTimeBlock = uiState.auraTimeBlock,
+                    showAuraSuggestions = uiState.auraSettings.isSmartTimeSuggestionsActive,
                     onAppClick = launchWithFeedback,
                     onAppLongClick = onAppLongClick,
                     onShowAppContextMenu = { app, anchorBounds ->
@@ -2055,7 +2073,6 @@ fun RepixelLauncherRoot(
                                     iconSize = 52.dp,
                                     showLabel = true,
                                     verticalPadding = 4.dp,
-                                    auraSurface = AuraSurface.DRAWER,
                                 )
                             }
                         }
@@ -2280,9 +2297,6 @@ fun RepixelLauncherRoot(
                 onUninstall = { app -> onUninstallApp(app) },
                 onDismiss = { homeContextMenuState = null },
                 bottomSafeClearancePx = menuBottomSafeClearancePx,
-                auraEnabled = uiState.auraSettings.enabled,
-                auraRecord = uiState.appAuraMap[activeContextMenu.app.packageName],
-                onClearAppNotifications = { app -> onClearAppAura(app.packageName) },
                 shortcutsExpanded = uiState.contextMenuShortcutsExpanded,
                 onShortcutsExpandedChanged = onSetContextMenuShortcutsExpanded,
             )
@@ -2428,6 +2442,8 @@ fun RepixelLauncherRoot(
                     enabledAccentShapes = reiEnabledAccentShapes,
                     appCategory = activeShapePickerApp.shapeCategory,
                     categoryShapesEnabled = reiCategoryShapesEnabled,
+                    componentKey = activeShapePickerApp.componentKey,
+                    categoryShapesConfig = reiCategoryShapesConfig,
                 )
             } else {
                 globalIconShape

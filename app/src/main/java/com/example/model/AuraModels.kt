@@ -2,74 +2,42 @@ package com.example.model
 
 import androidx.compose.runtime.Immutable
 
-enum class AuraStyle {
-    SOFT,
-    CRISP,
+/**
+ * Local time-of-day blocks used by Aura's Smart Time Suggestions module:
+ * - [LATE_NIGHT]: 00:00 – 05:59
+ * - [MORNING]: 06:00 – 10:59
+ * - [MIDDAY]: 11:00 – 14:59
+ * - [AFTERNOON]: 15:00 – 19:59
+ * - [NIGHT]: 20:00 – 23:59
+ */
+enum class AuraTimeBlock {
+    LATE_NIGHT,
+    MORNING,
+    MIDDAY,
+    AFTERNOON,
+    NIGHT,
     ;
 
     companion object {
-        fun fromPersistedName(rawName: String?): AuraStyle = when (rawName) {
-            "CRISP" -> CRISP
-            "SOFT" -> SOFT
-            else -> SOFT
+        fun fromHour(hourOfDay: Int): AuraTimeBlock {
+            val normalized = ((hourOfDay % 24) + 24) % 24
+            return when (normalized) {
+                in 0..5 -> LATE_NIGHT
+                in 6..10 -> MORNING
+                in 11..14 -> MIDDAY
+                in 15..19 -> AFTERNOON
+                else -> NIGHT
+            }
         }
     }
-}
-
-enum class AuraColorMode {
-    MONET,
-    APP_ICON,
-    PRIORITY,
-    ;
-
-    companion object {
-        fun fromPersistedName(rawName: String?): AuraColorMode = when (rawName) {
-            "APP_ICON" -> APP_ICON
-            "PRIORITY" -> PRIORITY
-            "MONET" -> MONET
-            else -> MONET
-        }
-    }
-}
-
-enum class AuraVisualState {
-    NONE,
-    NOTIFICATION,
-    PRIORITY,
-    MEDIA,
-}
-
-enum class AuraSurface {
-    NONE,
-    HOME_OR_DOCK,
-    DRAWER,
 }
 
 @Immutable
 data class AuraSettings(
     val enabled: Boolean = false,
-    val style: AuraStyle = AuraStyle.SOFT,
-    val colorMode: AuraColorMode = AuraColorMode.MONET,
-    val mediaPlaybackEnabled: Boolean = true,
-    val showInDrawer: Boolean = true,
-    val pulseEnabled: Boolean = true,
-)
-
-@Immutable
-data class AppAuraRecord(
-    val notificationCount: Int = 0,
-    val isPriority: Boolean = false,
-    val isMediaPlaying: Boolean = false,
-    val latestTitle: String? = null,
-    val latestText: String? = null,
+    val smartTimeSuggestionsEnabled: Boolean = true,
+    val enhancedAccuracyEnabled: Boolean = false,
 ) {
-    fun resolveVisualState(mediaPlaybackEnabled: Boolean): AuraVisualState = when {
-        notificationCount > 0 && isPriority -> AuraVisualState.PRIORITY
-        notificationCount > 0 -> AuraVisualState.NOTIFICATION
-        mediaPlaybackEnabled && isMediaPlaying -> AuraVisualState.MEDIA
-        else -> AuraVisualState.NONE
-    }
-
-    val hasNotifications: Boolean
-        get() = notificationCount > 0
+    val isSmartTimeSuggestionsActive: Boolean
+        get() = enabled && smartTimeSuggestionsEnabled
 }

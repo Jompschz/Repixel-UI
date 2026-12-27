@@ -159,8 +159,6 @@ import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraSurface
-import com.example.model.AuraVisualState
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
@@ -1087,7 +1085,6 @@ fun AppIconGraphic(
     shapeOverride: Shape? = null,
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
-    auraSurface: AuraSurface = AuraSurface.NONE,
 ) {
     // Fast synchronous cache read: when the icon is already in LRU cache, we skip
     // launching any coroutine or animation so scrolling/re-entering composition is instant.
@@ -1117,6 +1114,7 @@ fun AppIconGraphic(
     val reiBaseShape = LocalReiBaseShape.current
     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
     val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
+    val reiCategoryShapesConfig = LocalReiCategoryShapesConfig.current
     val manualOverride = customShapes[app.componentKey] ?: customShapes[app.packageName]
     val reiOverride = reiCustomShapes[app.componentKey] ?: reiCustomShapes[app.packageName]
     val activeOverride = if (isReiEnabled) reiOverride else manualOverride
@@ -1133,6 +1131,7 @@ fun AppIconGraphic(
         reiBaseShape,
         reiEnabledAccentShapes,
         reiCategoryShapesEnabled,
+        reiCategoryShapesConfig,
     ) {
         resolveEffectiveIconShape(
             componentKey = app.componentKey,
@@ -1147,6 +1146,7 @@ fun AppIconGraphic(
             reiEnabledAccentShapes = reiEnabledAccentShapes,
             appCategory = app.shapeCategory,
             reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+            reiCategoryShapesConfig = reiCategoryShapesConfig,
         )
     }
     val startShape = if (isReiEnabled) reiBaseShape else globalShape
@@ -1160,45 +1160,6 @@ fun AppIconGraphic(
         }
     }
     val resolvedShape: Shape = shapeOverride ?: endShape.toComposeShape()
-    val auraSettings = LocalAuraSettings.current
-    val isAuraSurfaceEligible = auraSettings.enabled && (
-        auraSurface == AuraSurface.HOME_OR_DOCK ||
-            (auraSurface == AuraSurface.DRAWER && auraSettings.showInDrawer)
-        )
-    val auraRecord = if (isAuraSurfaceEligible) {
-        LocalAppAuraMap.current[app.packageName]
-    } else {
-        null
-    }
-    val auraState = auraRecord?.resolveVisualState(auraSettings.mediaPlaybackEnabled)
-        ?: AuraVisualState.NONE
-    val auraNotificationCount = auraRecord?.notificationCount ?: 0
-    val auraAnimatePulse = (auraSurface == AuraSurface.HOME_OR_DOCK) && auraSettings.pulseEnabled
-    val auraColor = if (auraState != AuraVisualState.NONE) {
-        resolveAuraColor(
-            auraState = auraState,
-            colorMode = auraSettings.colorMode,
-            primaryColor = MaterialTheme.colorScheme.primary,
-            secondaryColor = MaterialTheme.colorScheme.secondary,
-            tertiaryColor = MaterialTheme.colorScheme.tertiary,
-            priorityAccentColor = MaterialTheme.colorScheme.tertiary,
-            appIconDominantColor = loaded?.averageColor,
-        )
-    } else {
-        Color.Transparent
-    }
-    val auraModifier = if (auraState != AuraVisualState.NONE) {
-        Modifier.notificationAura(
-            auraState = auraState,
-            notificationCount = auraNotificationCount,
-            shape = resolvedShape,
-            color = auraColor,
-            style = auraSettings.style,
-            animatePulse = auraAnimatePulse,
-        )
-    } else {
-        Modifier
-    }
     val useUnclippedOrThemedLayer = themedIconsEnabled ||
         shapeOverride != null ||
         activeOverride != null ||
@@ -1239,88 +1200,6 @@ fun AppIconGraphic(
             val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
             val morphClipPath = remember(startShape, endShape) { android.graphics.Path() }
             val morphClipMatrix = remember(startShape, endShape) { android.graphics.Matrix() }
-            if (auraState != AuraVisualState.NONE) {
-                Box(
-                    modifier = modifier
-                        .size(size)
-                        .graphicsLayer {
-                            val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
-                            val currentOpticalScale = floatLerp(
-                                start = startShape.visualScale,
-                                stop = endShape.visualScale,
-                                fraction = frameProgress,
-                            )
-                            val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
-                            val physicsNorm = if (abs(physicsTilt) > 0.005f) {
-                                (abs(physicsTilt) / DrawerShapePhysicsDefaults.MAX_TILT_DEGREES).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                            scaleX = currentOpticalScale * (1f - physicsNorm * DrawerShapePhysicsDefaults.MAX_SQUASH_X)
-                            scaleY = currentOpticalScale * (1f + physicsNorm * DrawerShapePhysicsDefaults.MAX_STRETCH_Y)
-                            val morphRotation = if (frameProgress >= 0.999f) {
-                                0f
-                            } else {
-                                floatLerp(
-                                    start = endShape.morphRotationImpulseDegrees(),
-                                    stop = 0f,
-                                    fraction = frameProgress,
-                                )
-                            }
-                            rotationZ = morphRotation + physicsTilt
-                            clip = false
-                        }
-                        .then(auraModifier),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val frameProgress = morphFromCircleProgress().coerceIn(0f, 1f)
-                                shadowElevation = if (enhancedIcons && (frameProgress <= 0.001f || frameProgress >= 0.999f)) {
-                                    iconShadowPx
-                                } else {
-                                    0f
-                                }
-                                ambientShadowColor = scrimColor.copy(alpha = 0.18f)
-                                spotShadowColor = scrimColor.copy(alpha = 0.24f)
-                                shape = when {
-                                    frameProgress <= 0.001f -> startShape.toComposeShape()
-                                    frameProgress >= 0.999f -> endShape.toComposeShape()
-                                    else -> MorphPolygonShape(
-                                        morph = liveMorph,
-                                        percentage = frameProgress,
-                                        reusablePath = morphClipPath,
-                                        reusableMatrix = morphClipMatrix,
-                                    )
-                                }
-                                clip = true
-                            }
-                            .morphingIconBevelOverlay(
-                                enabled = bevelEnabled,
-                                startShape = startShape,
-                                endShape = endShape,
-                                activeMorph = liveMorph,
-                                progressProvider = morphFromCircleProgress,
-                                isDarkTheme = isDarkTheme,
-                                strength = bevelStrength,
-                                softGlowEnabled = bevelSoftGlowEnabled,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        UnclippedIconLayerStack(
-                            app = app,
-                            layers = unclippedLayers,
-                            fallbackIcon = loaded,
-                            themedIconsEnabled = themedIconsEnabled,
-                            isDarkTheme = isDarkTheme,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                return
-            }
             val morphContainerModifier = modifier
                 .size(size)
                 .graphicsLayer {
@@ -1418,7 +1297,6 @@ fun AppIconGraphic(
                 rotationZ = physicsTilt
                 clip = false
             }
-            .then(auraModifier)
             .then(shadowModifier)
             .clip(resolvedShape)
             .iconBevelOverlay(
@@ -1475,8 +1353,7 @@ fun AppIconGraphic(
         Box(
             modifier = modifier
                 .size(size)
-                .then(scrollPhysicsModifier)
-                .then(auraModifier),
+                .then(scrollPhysicsModifier),
             contentAlignment = Alignment.Center,
         ) {
             if (loaded != null) {
@@ -1505,7 +1382,6 @@ fun AppIconGraphic(
         modifier = modifier
             .size(size)
             .then(scrollPhysicsModifier)
-            .then(auraModifier)
             .shadow(
                 elevation = 3.dp,
                 shape = CircleShape,
@@ -1600,7 +1476,6 @@ fun AppGridItem(
     onDismissContextMenu: (() -> Unit)? = null,
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
-    auraSurface: AuraSurface = AuraSurface.NONE,
     iconTestTag: String = "grid_icon_${app.packageName}",
 ) {
     val view = LocalView.current
@@ -1946,7 +1821,6 @@ fun AppGridItem(
             size = iconSize,
             morphFromCircleProgress = morphFromCircleProgress,
             scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
-            auraSurface = auraSurface,
             modifier = Modifier
                 .then(iconPositionedModifier)
                 .testTag(iconTestTag),
@@ -2157,7 +2031,6 @@ fun DockBar(
                                     loadIcon = loadIcon,
                                     getCachedIcon = getCachedIcon,
                                     size = iconSize,
-                                    auraSurface = AuraSurface.HOME_OR_DOCK,
                                     modifier = Modifier
                                         .alpha(if (isDragged) 0.18f else 1f)
                                         .testTag("dock_icon_${app.packageName}"),
@@ -2932,6 +2805,7 @@ fun ActiveDragIconOverlay(
     val reiBaseShape = LocalReiBaseShape.current
     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
     val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
+    val reiCategoryShapesConfig = LocalReiCategoryShapesConfig.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
 
@@ -2948,6 +2822,7 @@ fun ActiveDragIconOverlay(
         reiBaseShape,
         reiEnabledAccentShapes,
         reiCategoryShapesEnabled,
+        reiCategoryShapesConfig,
     ) {
         resolveEffectiveIconShape(
             componentKey = app.componentKey,
@@ -2962,6 +2837,7 @@ fun ActiveDragIconOverlay(
             reiEnabledAccentShapes = reiEnabledAccentShapes,
             appCategory = app.shapeCategory,
             reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+            reiCategoryShapesConfig = reiCategoryShapesConfig,
         )
     }
     val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE

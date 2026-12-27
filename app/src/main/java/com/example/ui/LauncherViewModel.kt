@@ -8,20 +8,18 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.data.AuraSignalStore
-import com.example.service.AuraNotificationListenerService
+import com.example.data.AuraSuggestionsManager
 import com.example.data.IconDiskCache
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
 import com.example.data.LauncherPreferencesRepository
+import com.example.data.ReiCategoryConfigCodec
 import com.example.data.WallpaperBlurCache
 import com.example.data.WallpaperBlurSnapshot
-import com.example.model.AppAuraRecord
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraColorMode
 import com.example.model.AuraSettings
-import com.example.model.AuraStyle
+import com.example.model.AuraTimeBlock
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
@@ -34,6 +32,8 @@ import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.model.ProcessedAppIcon
+import com.example.model.ReiCategoryRule
+import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.util.AppDebugLog
@@ -63,6 +63,8 @@ class LauncherViewModel(
     private val appsRepository = InstalledAppsRepository(application)
     private val preferencesRepository = LauncherPreferencesRepository(application)
     private val wallpaperBlurCache = WallpaperBlurCache(application)
+    internal val auraSuggestionsManager = AuraSuggestionsManager(application)
+    private val auraTimeBlockFlow = MutableStateFlow(auraSuggestionsManager.currentTimeBlock())
 
     private val _initialSetupState = MutableStateFlow(
         if (IconDiskCache.hasWarmCache(application)) {
@@ -153,8 +155,17 @@ class LauncherViewModel(
     )
     val isDrawerIconMorphEnabled: StateFlow<Boolean> = _isDrawerIconMorphEnabled.asStateFlow()
 
+    private val _reiCategoryShapesConfig = MutableStateFlow(
+        ReiCategoryConfigCodec.decode(
+            uiShapePrefs.getString(KEY_REI_CATEGORY_SHAPES_CONFIG, null)
+        )
+    )
+    val reiCategoryShapesConfig: StateFlow<ReiCategoryShapesConfig> =
+        _reiCategoryShapesConfig.asStateFlow()
+
     private val _reiCategoryShapesEnabled = MutableStateFlow(
-        uiShapePrefs.getBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, false)
+        uiShapePrefs.getBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, false) &&
+            _reiCategoryShapesConfig.value.hasAnyEnabledRule
     )
     val reiCategoryShapesEnabled: StateFlow<Boolean> = _reiCategoryShapesEnabled.asStateFlow()
 
@@ -215,11 +226,106 @@ class LauncherViewModel(
     }
 
     fun setReiCategoryShapesEnabled(enabled: Boolean) {
-        if (_reiCategoryShapesEnabled.value == enabled) return
+        val currentConfig = _reiCategoryShapesConfig.value
+        val needsRuleRestore = enabled && !currentConfig.hasAnyEnabledRule
+        if (_reiCategoryShapesEnabled.value == enabled && !needsRuleRestore) return
+        val editor = uiShapePrefs.edit()
+        if (needsRuleRestore) {
+            val restoredConfig = ReiCategoryShapesConfig(
+                rules = currentConfig.rules.map { it.copy(enabled = true) },
+            )
+            _reiCategoryShapesConfig.value = restoredConfig
+            editor.putString(
+                KEY_REI_CATEGORY_SHAPES_CONFIG,
+                ReiCategoryConfigCodec.encode(restoredConfig),
+            )
+        }
         _reiCategoryShapesEnabled.value = enabled
-        uiShapePrefs.edit()
-            .putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, enabled)
-            .apply()
+        editor.putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, enabled).apply()
+    }
+
+    fun setReiCategoryRuleEnabled(ruleId: String, enabled: Boolean) {
+        val currentRules = _reiCategoryShapesConfig.value.rules
+        val target = currentRules.firstOrNull { it.id == ruleId } ?: return
+        if (target.enabled == enabled && (!enabled || _reiCategoryShapesEnabled.value)) return
+        val nextConfig = ReiCategoryShapesConfig(
+            rules = currentRules.map { rule ->
+                if (rule.id == ruleId) rule.copy(enabled = enabled) else rule
+            },
+        )
+        _reiCategoryShapesConfig.value = nextConfig
+        val editor = uiShapePrefs.edit()
+            .putString(KEY_REI_CATEGORY_SHAPES_CONFIG, ReiCategoryConfigCodec.encode(nextConfig))
+        val nextMasterEnabled = when {
+            !nextConfig.hasAnyEnabledRule -> false
+            enabled && !_reiCategoryShapesEnabled.value -> true
+            else -> _reiCategoryShapesEnabled.value
+        }
+        if (_reiCategoryShapesEnabled.value != nextMasterEnabled) {
+            _reiCategoryShapesEnabled.value = nextMasterEnabled
+            editor.putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, nextMasterEnabled)
+        }
+        editor.apply()
+    }
+
+    fun saveReiCategoryRule(rule: ReiCategoryRule) {
+        val sanitizedName = rule.name.trim()
+        if (!rule.isBuiltIn && sanitizedName.isEmpty()) return
+        val normalizedRule = rule.copy(
+            name = if (rule.isBuiltIn) "" else sanitizedName,
+            includedComponentKeys = rule.includedComponentKeys.filterTo(LinkedHashSet()) { it.isNotBlank() },
+            excludedComponentKeys = rule.excludedComponentKeys.filterTo(LinkedHashSet()) {
+                it.isNotBlank() && it !in rule.includedComponentKeys
+            },
+        )
+        val currentRules = _reiCategoryShapesConfig.value.rules
+        val existingIndex = currentRules.indexOfFirst { it.id == normalizedRule.id }
+        val previousRule = if (existingIndex >= 0) currentRules[existingIndex] else null
+        val newlyIncluded = normalizedRule.includedComponentKeys
+        val updatedRules = currentRules.map { existing ->
+            if (existing.id == normalizedRule.id) {
+                normalizedRule
+            } else if (newlyIncluded.isNotEmpty()) {
+                existing.copy(
+                    includedComponentKeys = existing.includedComponentKeys - newlyIncluded,
+                )
+            } else {
+                existing
+            }
+        }.let { list ->
+            if (existingIndex >= 0) list else list + normalizedRule
+        }
+        val nextConfig = ReiCategoryShapesConfig(rules = updatedRules)
+        _reiCategoryShapesConfig.value = nextConfig
+        val editor = uiShapePrefs.edit()
+            .putString(KEY_REI_CATEGORY_SHAPES_CONFIG, ReiCategoryConfigCodec.encode(nextConfig))
+        val nextMasterEnabled = when {
+            !nextConfig.hasAnyEnabledRule -> false
+            normalizedRule.enabled && previousRule?.enabled == false && !_reiCategoryShapesEnabled.value -> true
+            else -> _reiCategoryShapesEnabled.value
+        }
+        if (_reiCategoryShapesEnabled.value != nextMasterEnabled) {
+            _reiCategoryShapesEnabled.value = nextMasterEnabled
+            editor.putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, nextMasterEnabled)
+        }
+        editor.apply()
+    }
+
+    fun deleteReiCategoryRule(ruleId: String) {
+        val currentRules = _reiCategoryShapesConfig.value.rules
+        val target = currentRules.firstOrNull { it.id == ruleId } ?: return
+        if (target.isBuiltIn) return
+        val nextConfig = ReiCategoryShapesConfig(
+            rules = currentRules.filterNot { it.id == ruleId },
+        )
+        _reiCategoryShapesConfig.value = nextConfig
+        val editor = uiShapePrefs.edit()
+            .putString(KEY_REI_CATEGORY_SHAPES_CONFIG, ReiCategoryConfigCodec.encode(nextConfig))
+        if (!nextConfig.hasAnyEnabledRule && _reiCategoryShapesEnabled.value) {
+            _reiCategoryShapesEnabled.value = false
+            editor.putBoolean(KEY_REI_CATEGORY_SHAPES_ENABLED, false)
+        }
+        editor.apply()
     }
 
     fun setReiShapePhysicsEnabled(enabled: Boolean) {
@@ -721,6 +827,31 @@ class LauncherViewModel(
         )
     }
 
+    private data class AuraRuntimeState(
+        val usageVersion: Long,
+        val totalTrackedLaunches: Int,
+        val timeBlock: AuraTimeBlock,
+        val usageAccessGranted: Boolean,
+    )
+
+    @Volatile
+    private var latestAuraSettings: AuraSettings = AuraSettings()
+    private var auraSystemUsageRefreshJob: Job? = null
+
+    private val auraRuntimeStateFlow = combine(
+        auraSuggestionsManager.usageVersion,
+        auraSuggestionsManager.totalTrackedLaunches,
+        auraTimeBlockFlow,
+        auraSuggestionsManager.usageAccessGranted,
+    ) { version, totalLaunches, timeBlock, usageAccessGranted ->
+        AuraRuntimeState(
+            usageVersion = version,
+            totalTrackedLaunches = totalLaunches,
+            timeBlock = timeBlock,
+            usageAccessGranted = usageAccessGranted,
+        )
+    }
+
     val uiState: StateFlow<LauncherUiState> = combine(
         allAppsFlow,
         defaultDockAppsFlow,
@@ -729,7 +860,7 @@ class LauncherViewModel(
         preferencesSnapshotFlow,
         navigationFlagsFlow,
         pendingHomePlacementsFlow,
-        AuraSignalStore.records,
+        auraRuntimeStateFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -741,8 +872,19 @@ class LauncherViewModel(
         val nav = values[5] as NavigationFlags
         @Suppress("UNCHECKED_CAST")
         val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
-        @Suppress("UNCHECKED_CAST")
-        val appAuraMap = values[7] as Map<String, AppAuraRecord>
+        val auraRuntime = values[7] as AuraRuntimeState
+        val auraTotalTrackedLaunches = auraRuntime.totalTrackedLaunches
+        val auraTimeBlock = auraRuntime.timeBlock
+        val auraUsageAccessGranted = auraRuntime.usageAccessGranted
+        val auraSuggestedApps = if (prefs.auraSettings.isSmartTimeSuggestionsActive) {
+            auraSuggestionsManager.computeSuggestedApps(
+                installedApps = allApps,
+                timeBlock = auraTimeBlock,
+                includeSystemUsage = prefs.auraSettings.enhancedAccuracyEnabled && auraUsageAccessGranted,
+            )
+        } else {
+            emptyList()
+        }
 
         val filtered = if (query.isBlank()) {
             allApps
@@ -829,7 +971,10 @@ class LauncherViewModel(
             isBlurWallpaperOutdated = prefs.isBlurWallpaperOutdated,
             showHomeBlurPrompt = prefs.showHomeBlurPrompt,
             auraSettings = prefs.auraSettings,
-            appAuraMap = appAuraMap,
+            auraSuggestedApps = auraSuggestedApps,
+            auraTimeBlock = auraTimeBlock,
+            auraTotalTrackedLaunches = auraTotalTrackedLaunches,
+            auraUsageAccessGranted = auraUsageAccessGranted,
             contextMenuShortcutsExpanded = prefs.contextMenuShortcutsExpanded,
         )
     }.stateIn(
@@ -841,6 +986,17 @@ class LauncherViewModel(
     init {
         refreshInstalledApps()
         refreshDefaultLauncherStatus()
+        viewModelScope.launch {
+            preferencesRepository.auraSettings.collect { settings ->
+                val previous = latestAuraSettings
+                latestAuraSettings = settings
+                val shouldUseSystem = settings.isSmartTimeSuggestionsActive && settings.enhancedAccuracyEnabled
+                val wasUsingSystem = previous.isSmartTimeSuggestionsActive && previous.enhancedAccuracyEnabled
+                if (shouldUseSystem || wasUsingSystem) {
+                    refreshAuraSystemUsageAsync(settings)
+                }
+            }
+        }
         viewModelScope.launch {
             preferencesRepository.realBlurEnabled.collect { enabled ->
                 realBlurEnabledFlow.value = enabled
@@ -1310,6 +1466,8 @@ class LauncherViewModel(
     fun launchApp(app: AppInfo): Boolean {
         val launched = appsRepository.launchApp(app)
         if (launched) {
+            auraTimeBlockFlow.value = auraSuggestionsManager.currentTimeBlock()
+            auraSuggestionsManager.recordAppLaunch(app.packageName)
             selectedAppForMenuFlow.value = null
             isDrawerOpenFlow.value = false
             searchQueryFlow.value = ""
@@ -1323,9 +1481,36 @@ class LauncherViewModel(
 
     fun openDrawer() {
         if (!isSettingsOpenFlow.value) {
+            refreshAuraTimeBlock(forceSystemUsageRefresh = true)
             homeNavigationStateFlow.value = HomeNavigationState.Home
             explicitEmptyPagesFlow.value = emptySet()
             isDrawerOpenFlow.value = true
+        }
+    }
+
+    fun refreshAuraTimeBlock(forceSystemUsageRefresh: Boolean = false) {
+        val latestBlock = auraSuggestionsManager.currentTimeBlock()
+        val blockChanged = auraTimeBlockFlow.value != latestBlock
+        if (blockChanged) {
+            auraTimeBlockFlow.value = latestBlock
+        }
+        val previousGranted = auraSuggestionsManager.usageAccessGranted.value
+        val currentGranted = auraSuggestionsManager.hasUsageAccessPermission()
+        val permissionChanged = previousGranted != currentGranted
+        val settings = latestAuraSettings
+        val enhancedActive = settings.isSmartTimeSuggestionsActive && settings.enhancedAccuracyEnabled
+        if (permissionChanged || (enhancedActive && (forceSystemUsageRefresh || blockChanged))) {
+            refreshAuraSystemUsageAsync(settings)
+        }
+    }
+
+    private fun refreshAuraSystemUsageAsync(settings: AuraSettings = latestAuraSettings) {
+        val shouldUseSystem = settings.isSmartTimeSuggestionsActive && settings.enhancedAccuracyEnabled
+        auraSystemUsageRefreshJob?.cancel()
+        auraSystemUsageRefreshJob = viewModelScope.launch {
+            auraSuggestionsManager.refreshSystemUsageCache(
+                enhancedAccuracyEnabled = shouldUseSystem,
+            )
         }
     }
 
@@ -1423,6 +1608,7 @@ class LauncherViewModel(
         selectedAppForMenuFlow.value = null
         isDrawerOpenFlow.value = false
         refreshDefaultLauncherStatus()
+        refreshAuraTimeBlock()
         isSettingsOpenFlow.value = true
     }
 
@@ -1554,45 +1740,46 @@ class LauncherViewModel(
         }
     }
 
-    fun setNotificationAuraEnabled(enabled: Boolean) {
+    fun setAuraEnabled(enabled: Boolean) {
+        if (enabled) {
+            refreshAuraTimeBlock()
+        }
         viewModelScope.launch {
-            preferencesRepository.setNotificationAuraEnabled(enabled)
+            preferencesRepository.setAuraEnabled(enabled)
         }
     }
 
-    fun setAuraStyle(style: AuraStyle) {
+    fun setAuraSmartTimeSuggestionsEnabled(enabled: Boolean) {
+        if (enabled) {
+            refreshAuraTimeBlock(forceSystemUsageRefresh = true)
+        }
         viewModelScope.launch {
-            preferencesRepository.setAuraStyle(style)
+            preferencesRepository.setAuraSmartTimeSuggestionsEnabled(enabled)
         }
     }
 
-    fun setAuraColorMode(colorMode: AuraColorMode) {
+    fun setAuraEnhancedAccuracyEnabled(enabled: Boolean) {
+        if (!enabled) {
+            viewModelScope.launch {
+                preferencesRepository.setAuraEnhancedAccuracyEnabled(false)
+            }
+            refreshAuraSystemUsageAsync(latestAuraSettings.copy(enhancedAccuracyEnabled = false))
+            return
+        }
+
+        val hasPermission = auraSuggestionsManager.hasUsageAccessPermission()
         viewModelScope.launch {
-            preferencesRepository.setAuraColorMode(colorMode)
+            preferencesRepository.setAuraEnhancedAccuracyEnabled(true)
+        }
+        if (hasPermission) {
+            refreshAuraSystemUsageAsync(latestAuraSettings.copy(enhancedAccuracyEnabled = true))
+        } else {
+            auraSuggestionsManager.openUsageAccessSettings()
         }
     }
 
-    fun setAuraMediaPlayback(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setAuraMediaPlayback(enabled)
-        }
-    }
-
-    fun setAuraShowInDrawer(show: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setAuraShowInDrawer(show)
-        }
-    }
-
-    fun setAuraPulseEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            preferencesRepository.setAuraPulseEnabled(enabled)
-        }
-    }
-
-    fun clearAppAura(packageName: String) {
-        AuraSignalStore.clearNotifications(packageName)
-        AuraNotificationListenerService.cancelNotificationsForPackage(packageName)
+    fun resetAuraUsageHistory() {
+        auraSuggestionsManager.resetUsageHistory()
     }
 
     fun setContextMenuShortcutsExpanded(expanded: Boolean) {
@@ -1914,6 +2101,7 @@ class LauncherViewModel(
         const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
         const val KEY_REI_CATEGORY_SHAPES_ENABLED = "rei_category_shapes_enabled"
+        const val KEY_REI_CATEGORY_SHAPES_CONFIG = "rei_category_shapes_config"
         const val KEY_REI_SHAPE_PHYSICS_ENABLED = "rei_shape_physics_enabled"
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val KEY_DEBUG_USE_OPTIMIZED_DRAWER = "debug_use_optimized_drawer"

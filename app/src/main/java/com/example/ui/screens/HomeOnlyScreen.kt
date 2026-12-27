@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraSurface
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
@@ -572,7 +571,6 @@ fun HomeOnlyScreen(
                                                                     onShowHomeContextMenu(item, anchorBounds)
                                                                 },
                                                                 onDismissContextMenu = onDismissHomeContextMenu,
-                                                                auraSurface = AuraSurface.HOME_OR_DOCK,
                                                                 modifier = Modifier
                                                                     .homeGridItemMotion(
                                                                         itemId = item.id,

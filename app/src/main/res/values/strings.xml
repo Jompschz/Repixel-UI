@@ -34,13 +34,6 @@
     <string name="context_menu_add_home">Add to Home</string>
     <string name="context_menu_uninstall">Uninstall</string>
     <string name="context_menu_shortcuts">Shortcuts</string>
-    <string name="context_menu_aura_clear">Clear</string>
-    <string name="context_menu_aura_notification_fallback">New notification</string>
-    <string name="context_menu_aura_priority_badge">Priority</string>
-    <plurals name="context_menu_aura_count">
-        <item quantity="one">%1$d notification</item>
-        <item quantity="other">%1$d notifications</item>
-    </plurals>
     <string name="cd_context_menu_expand_shortcuts">Expand app shortcuts</string>
     <string name="cd_context_menu_collapse_shortcuts">Collapse app shortcuts</string>
     <string name="icon_shape_sheet_title">Icon shape</string>
@@ -69,7 +62,7 @@
     <string name="settings_category_pixel_edge_title">Pixel Edge</string>
     <string name="settings_category_pixel_edge_desc">Quick-access edge panel</string>
     <string name="settings_category_aura_title">Aura</string>
-    <string name="settings_category_aura_desc">Shape-matched notification &amp; media halos</string>
+    <string name="settings_category_aura_desc">Local contextual assistance &amp; smart suggestions</string>
     <string name="settings_category_system_title">System</string>
     <string name="settings_category_system_desc">Haptics, default launcher, and about</string>
 
@@ -144,7 +137,35 @@
     <string name="settings_drawer_icon_morph_title">Drawer open animation</string>
     <string name="settings_drawer_icon_morph_desc">Morph icons from a circle into their target shape whenever the app drawer opens.</string>
     <string name="settings_rei_category_shapes_title">App category shapes</string>
-    <string name="settings_rei_category_shapes_desc">Assign fixed REI shapes by app type: squircle for games and cookie for system apps.</string>
+    <string name="settings_rei_category_shapes_desc">Tap to manage Games, System, Messaging, or create your own categories with fixed REI shapes.</string>
+    <string name="rei_category_games_title">Games</string>
+    <string name="rei_category_system_title">System</string>
+    <string name="rei_category_messaging_title">Messaging</string>
+    <string name="rei_category_create_title">Create custom category</string>
+    <string name="rei_category_create_desc">Pick a name, shape, and choose which apps belong</string>
+    <plurals name="rei_category_apps_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <string name="rei_category_summary_format">%1$s · %2$s</string>
+    <string name="rei_category_auto_badge">Auto</string>
+    <string name="rei_category_custom_badge">Custom</string>
+    <string name="rei_category_editor_new_title">New category</string>
+    <string name="rei_category_editor_edit_title">Edit category</string>
+    <string name="rei_category_name_label">Category name</string>
+    <string name="rei_category_name_placeholder">e.g. Social, Work, Music</string>
+    <string name="rei_category_shape_section">Assigned shape</string>
+    <string name="rei_category_apps_section">Apps in this category (%1$d)</string>
+    <string name="rei_category_apps_search_placeholder">Search apps…</string>
+    <string name="rei_category_apps_empty">No installed apps match your search.</string>
+    <string name="rei_category_save_action">Save</string>
+    <string name="rei_category_cancel_action">Cancel</string>
+    <string name="rei_category_delete_action">Delete category</string>
+    <string name="rei_category_enabled_title">Use this category</string>
+    <string name="rei_category_enabled_desc">Apply its fixed REI shape to matching apps</string>
+    <string name="cd_rei_category_toggle">Toggle %1$s category</string>
+    <string name="cd_rei_categories_expand">Expand app categories</string>
+    <string name="cd_rei_categories_collapse">Collapse app categories</string>
     <string name="settings_rei_shape_physics_title">Shape physics</string>
     <string name="settings_rei_shape_physics_desc">Apply subtle scroll inertia tilt and elastic spring bounce to icon shapes in the app drawer.</string>
 
@@ -280,38 +301,36 @@
     <string name="initial_setup_continue">Continue</string>
     <string name="initial_setup_progress_count">%1$d / %2$d</string>
 
-    <!-- Aura (Experimental) -->
-    <string name="aura_enable_title">Enable Aura (Experimental)</string>
-    <string name="aura_enable_desc">Replace classic notification dots with shape-matched luminous halos around app icons.</string>
-    <string name="aura_section_style">Halo style</string>
-    <string name="aura_style_soft_title">Soft</string>
-    <string name="aura_style_soft_desc">Concentric soft strokes following your REI icon shape.</string>
-    <string name="aura_style_crisp_title">Crisp</string>
-    <string name="aura_style_crisp_desc">Single sharp Material 3 outline ring.</string>
-    <string name="aura_section_color_mode">Color mode</string>
-    <string name="aura_color_monet_title">Monet</string>
-    <string name="aura_color_monet_desc">Adaptive primary &amp; tertiary Material You tones.</string>
-    <string name="aura_color_app_icon_title">App icon</string>
-    <string name="aura_color_app_icon_desc">Matches each app icon dominant color.</string>
-    <string name="aura_color_priority_title">Priority</string>
-    <string name="aura_color_priority_desc">Distinct highlight color for direct messages &amp; calls.</string>
-    <string name="aura_section_behavior">Behavior</string>
-    <string name="aura_media_playback_title">Media playback aura</string>
-    <string name="aura_media_playback_desc">Show a gentle halo when an app is playing media in the background.</string>
-    <string name="aura_drawer_behavior_title">Show in app drawer</string>
-    <string name="aura_drawer_behavior_desc">Display static Aura halos in the app drawer (never animated while scrolling).</string>
-    <string name="aura_pulse_title">Pulse animation (Home only)</string>
-    <string name="aura_pulse_desc">Subtle alpha breathing during active media playback on Home and Dock.</string>
-    <string name="aura_preview_title">Live preview</string>
-    <string name="aura_preview_state_notification">Notification</string>
-    <string name="aura_preview_state_priority">Priority</string>
-    <string name="aura_preview_state_media">Media</string>
-    <string name="aura_notification_listener_label">RepixelUI Aura</string>
-    <string name="aura_notification_access_title">Notification access</string>
-    <string name="aura_notification_access_desc_granted">Notification listener is active. Aura can read unread badges, priority chats, and media playback.</string>
-    <string name="aura_notification_access_desc_required">Allow notification access in Android Settings so Aura can detect notifications and background media.</string>
-    <string name="aura_notification_access_status_granted">Active</string>
-    <string name="aura_notification_access_status_required">Permission needed</string>
-    <string name="aura_notification_access_button_grant">Open Notification Access</string>
-    <string name="aura_notification_access_button_manage">Manage Notification Access</string>
+    <!-- Aura (Local Context Engine) -->
+    <string name="aura_enable_title">Enable Aura</string>
+    <string name="aura_enable_desc">Local contextual engine that learns from your app launches on this device with zero special permissions.</string>
+    <string name="aura_section_modules">Modules</string>
+    <string name="aura_smart_time_title">Smart Time Suggestions</string>
+    <string name="aura_smart_time_desc">Show your 4 most-opened apps for the current time block at the top of the app drawer.</string>
+    <string name="aura_enhanced_accuracy_title">Enhanced accuracy</string>
+    <string name="aura_enhanced_accuracy_desc">Includes apps opened outside the launcher (notifications or recents). Requires Usage Access permission.</string>
+    <string name="aura_enhanced_accuracy_optional_badge">Optional</string>
+    <string name="aura_enhanced_accuracy_active_badge">Active</string>
+    <string name="aura_drawer_header_format">Aura • %1$s</string>
+    <string name="aura_time_block_late_night">Late night</string>
+    <string name="aura_time_block_morning">Morning</string>
+    <string name="aura_time_block_midday">Midday</string>
+    <string name="aura_time_block_afternoon">Afternoon</string>
+    <string name="aura_time_block_night">Night</string>
+    <string name="aura_section_data">Local data &amp; privacy</string>
+    <string name="aura_local_privacy_title">100% on-device</string>
+    <string name="aura_local_privacy_desc">Aura counts app opens inside RepixelUI on your device with zero special permissions required.</string>
+    <string name="aura_enhanced_privacy_desc">Using local counts complemented on-device by Usage Access. No data ever leaves your phone.</string>
+    <string name="aura_tracked_launches_empty">No launches recorded yet. Open apps to start learning your routine.</string>
+    <plurals name="aura_tracked_launches_count">
+        <item quantity="one">%1$d local launch recorded</item>
+        <item quantity="other">%1$d local launches recorded</item>
+    </plurals>
+    <string name="aura_reset_history_title">Reset usage history</string>
+    <string name="aura_reset_history_desc">Clear all local app launch counts stored by Aura.</string>
+    <string name="aura_reset_history_button">Reset usage history</string>
+    <string name="aura_reset_history_dialog_title">Reset usage history?</string>
+    <string name="aura_reset_history_dialog_message">This clears all locally counted app launches across every time block. Aura will start learning from scratch.</string>
+    <string name="aura_reset_history_confirm">Reset</string>
+    <string name="aura_reset_history_cancel">Cancel</string>
 </resources>

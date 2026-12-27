@@ -101,6 +101,100 @@ enum class AppShapeCategory {
     DEFAULT,
     GAME,
     SYSTEM,
+    MESSAGING,
+}
+
+@Immutable
+data class ReiCategoryRule(
+    val id: String,
+    val name: String = "",
+    val builtInCategory: AppShapeCategory? = null,
+    val shape: IconShape,
+    val enabled: Boolean = true,
+    val includedComponentKeys: Set<String> = emptySet(),
+    val excludedComponentKeys: Set<String> = emptySet(),
+) {
+    val isBuiltIn: Boolean get() = builtInCategory != null
+
+    fun matches(
+        componentKey: String,
+        packageName: String,
+        autoCategory: AppShapeCategory,
+    ): Boolean {
+        val explicitlyExcluded = componentKey in excludedComponentKeys ||
+            packageName in excludedComponentKeys
+        if (explicitlyExcluded) return false
+        val explicitlyIncluded = componentKey in includedComponentKeys ||
+            packageName in includedComponentKeys
+        if (explicitlyIncluded) return true
+        return builtInCategory != null && autoCategory == builtInCategory
+    }
+
+    fun matches(app: AppInfo): Boolean = matches(
+        componentKey = app.componentKey,
+        packageName = app.packageName,
+        autoCategory = app.shapeCategory,
+    )
+}
+
+@Immutable
+data class ReiCategoryShapesConfig(
+    val rules: List<ReiCategoryRule> = defaultRules(),
+) {
+    val hasAnyEnabledRule: Boolean
+        get() = rules.any { it.enabled }
+
+    fun resolveShapeFor(
+        componentKey: String,
+        packageName: String,
+        autoCategory: AppShapeCategory,
+    ): IconShape? {
+        for (rule in rules) {
+            if (rule.enabled && !rule.isBuiltIn && rule.matches(componentKey, packageName, autoCategory)) {
+                return rule.shape
+            }
+        }
+        for (rule in rules) {
+            if (rule.enabled &&
+                rule.isBuiltIn &&
+                (componentKey in rule.includedComponentKeys || packageName in rule.includedComponentKeys) &&
+                componentKey !in rule.excludedComponentKeys &&
+                packageName !in rule.excludedComponentKeys
+            ) {
+                return rule.shape
+            }
+        }
+        for (rule in rules) {
+            if (rule.enabled && rule.isBuiltIn && rule.matches(componentKey, packageName, autoCategory)) {
+                return rule.shape
+            }
+        }
+        return null
+    }
+
+    companion object {
+        const val ID_GAMES = "builtin_games"
+        const val ID_SYSTEM = "builtin_system"
+        const val ID_MESSAGING = "builtin_messaging"
+
+        fun defaultRules(): List<ReiCategoryRule> = listOf(
+            ReiCategoryRule(
+                id = ID_GAMES,
+                builtInCategory = AppShapeCategory.GAME,
+                shape = IconShape.SQUIRCLE,
+            ),
+            ReiCategoryRule(
+                id = ID_SYSTEM,
+                builtInCategory = AppShapeCategory.SYSTEM,
+                shape = IconShape.COOKIE_6_SIDED,
+            ),
+            ReiCategoryRule(
+                id = ID_MESSAGING,
+                builtInCategory = AppShapeCategory.MESSAGING,
+                shape = IconShape.SLANTED_PILL,
+            ),
+        )
+    }
 }
 
 enum class IconType {
@@ -247,7 +341,10 @@ data class LauncherUiState(
     val isBlurWallpaperOutdated: Boolean = false,
     val showHomeBlurPrompt: Boolean = false,
     val auraSettings: AuraSettings = AuraSettings(),
-    val appAuraMap: Map<String, AppAuraRecord> = emptyMap(),
+    val auraSuggestedApps: List<AppInfo> = emptyList(),
+    val auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
+    val auraTotalTrackedLaunches: Int = 0,
+    val auraUsageAccessGranted: Boolean = false,
     val contextMenuShortcutsExpanded: Boolean = false,
 ) {
     val blurEnabled: Boolean
@@ -255,9 +352,6 @@ data class LauncherUiState(
 
     val useBlurredSurfaces: Boolean
         get() = realBlurEnabled && hasBlurWallpaper
-
-    val useNotificationAura: Boolean
-        get() = auraSettings.enabled
 }
 
 @Immutable

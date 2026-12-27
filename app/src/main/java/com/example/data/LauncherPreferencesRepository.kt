@@ -10,9 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraColorMode
 import com.example.model.AuraSettings
-import com.example.model.AuraStyle
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.IconBevelStrength
@@ -61,12 +59,9 @@ class LauncherPreferencesRepository(private val context: Context) {
         val IS_BLUR_WALLPAPER_OUTDATED = booleanPreferencesKey("is_blur_wallpaper_outdated")
         val SHOW_HOME_BLUR_PROMPT = booleanPreferencesKey("show_home_blur_prompt")
         val BLUR_WALLPAPER_COLOR_SIGNATURE = stringPreferencesKey("blur_wallpaper_color_signature")
-        val USE_NOTIFICATION_AURA = booleanPreferencesKey("use_notification_aura")
-        val AURA_STYLE = stringPreferencesKey("aura_style")
-        val AURA_COLOR_MODE = stringPreferencesKey("aura_color_mode")
-        val AURA_MEDIA_PLAYBACK = booleanPreferencesKey("aura_media_playback")
-        val AURA_SHOW_IN_DRAWER = booleanPreferencesKey("aura_show_in_drawer")
-        val AURA_PULSE_ENABLED = booleanPreferencesKey("aura_pulse_enabled")
+        val AURA_ENABLED = booleanPreferencesKey("aura_enabled")
+        val AURA_SMART_TIME_SUGGESTIONS = booleanPreferencesKey("aura_smart_time_suggestions")
+        val AURA_ENHANCED_ACCURACY = booleanPreferencesKey("aura_enhanced_accuracy")
         val CONTEXT_MENU_SHORTCUTS_EXPANDED = booleanPreferencesKey("context_menu_shortcuts_expanded")
     }
 
@@ -200,12 +195,9 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val auraSettings: Flow<AuraSettings> = context.repixelDataStore.data.map { prefs ->
         AuraSettings(
-            enabled = prefs[Keys.USE_NOTIFICATION_AURA] ?: false,
-            style = AuraStyle.fromPersistedName(prefs[Keys.AURA_STYLE]),
-            colorMode = AuraColorMode.fromPersistedName(prefs[Keys.AURA_COLOR_MODE]),
-            mediaPlaybackEnabled = prefs[Keys.AURA_MEDIA_PLAYBACK] ?: true,
-            showInDrawer = prefs[Keys.AURA_SHOW_IN_DRAWER] ?: true,
-            pulseEnabled = prefs[Keys.AURA_PULSE_ENABLED] ?: true,
+            enabled = prefs[Keys.AURA_ENABLED] ?: false,
+            smartTimeSuggestionsEnabled = prefs[Keys.AURA_SMART_TIME_SUGGESTIONS] ?: true,
+            enhancedAccuracyEnabled = prefs[Keys.AURA_ENHANCED_ACCURACY] ?: false,
         )
     }
 
@@ -449,39 +441,21 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setNotificationAuraEnabled(enabled: Boolean) {
+    suspend fun setAuraEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
-            prefs[Keys.USE_NOTIFICATION_AURA] = enabled
+            prefs[Keys.AURA_ENABLED] = enabled
         }
     }
 
-    suspend fun setAuraStyle(style: AuraStyle) {
+    suspend fun setAuraSmartTimeSuggestionsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
-            prefs[Keys.AURA_STYLE] = style.name
+            prefs[Keys.AURA_SMART_TIME_SUGGESTIONS] = enabled
         }
     }
 
-    suspend fun setAuraColorMode(colorMode: AuraColorMode) {
+    suspend fun setAuraEnhancedAccuracyEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
-            prefs[Keys.AURA_COLOR_MODE] = colorMode.name
-        }
-    }
-
-    suspend fun setAuraMediaPlayback(enabled: Boolean) {
-        context.repixelDataStore.edit { prefs ->
-            prefs[Keys.AURA_MEDIA_PLAYBACK] = enabled
-        }
-    }
-
-    suspend fun setAuraShowInDrawer(show: Boolean) {
-        context.repixelDataStore.edit { prefs ->
-            prefs[Keys.AURA_SHOW_IN_DRAWER] = show
-        }
-    }
-
-    suspend fun setAuraPulseEnabled(enabled: Boolean) {
-        context.repixelDataStore.edit { prefs ->
-            prefs[Keys.AURA_PULSE_ENABLED] = enabled
+            prefs[Keys.AURA_ENHANCED_ACCURACY] = enabled
         }
     }
 

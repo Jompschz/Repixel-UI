@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,16 +85,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.example.R
+import com.example.data.AuraSuggestionsManager
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
-import com.example.model.AuraSurface
+import com.example.model.AuraTimeBlock
 import com.example.model.HomeGridSize
 import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
@@ -108,6 +114,7 @@ import com.example.ui.components.computeDrawerIconMorphProgress
 import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveGridIconSize
+import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.util.HapticsHelper
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -172,6 +179,9 @@ fun AppDrawerOverlay(
     onCloseDrawer: () -> Unit,
     showAppLabels: Boolean = true,
     isSearchInputFocused: (() -> Boolean)? = null,
+    auraSuggestedApps: List<AppInfo> = emptyList(),
+    auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
+    showAuraSuggestions: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = isDrawerOpen) {
@@ -763,6 +773,10 @@ fun AppDrawerOverlay(
                                 }
                             }
 
+                            val shouldShowAuraSuggestions = showAuraSuggestions &&
+                                searchQuery.isBlank() &&
+                                auraSuggestedApps.size == AuraSuggestionsManager.SUGGESTIONS_LIMIT
+
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridSize.columns),
                                 state = gridState,
@@ -779,6 +793,150 @@ fun AppDrawerOverlay(
                                     }
                                     .testTag("drawer_apps_grid"),
                             ) {
+                                if (shouldShowAuraSuggestions) {
+                                    item(
+                                        key = "aura_suggestions_card",
+                                        span = { GridItemSpan(maxLineSpan) },
+                                        contentType = "aura_card",
+                                    ) {
+                                        val blockLabel = stringResource(auraTimeBlock.labelRes())
+                                        val auraCardBaseColor = if (isDarkTheme) {
+                                            MaterialTheme.colorScheme.surfaceContainerHighest
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceContainerLowest
+                                        }
+                                        val auraCardAlpha = if (useBlurredSurfaces) {
+                                            if (isDarkTheme) 0.32f else 0.42f
+                                        } else {
+                                            if (isDarkTheme) 0.44f else 0.56f
+                                        }
+                                        val auraCardColor = remember(auraCardBaseColor, auraCardAlpha) {
+                                            auraCardBaseColor.copy(alpha = auraCardAlpha)
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(28.dp),
+                                            color = auraCardColor,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    start = 2.dp,
+                                                    end = 2.dp,
+                                                    top = 2.dp,
+                                                    bottom = 6.dp,
+                                                )
+                                                .testTag("aura_suggestions_card"),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        horizontal = 6.dp,
+                                                        vertical = 10.dp,
+                                                    ),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.aura_drawer_header_format,
+                                                        blockLabel,
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = GoogleSansFlexFontFamily,
+                                                        fontWeight = FontWeight.Medium,
+                                                        letterSpacing = 0.2.sp,
+                                                    ),
+                                                    color = drawerContentColor.copy(alpha = 0.78f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp)
+                                                        .testTag("aura_suggestions_header"),
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("aura_suggestions_row"),
+                                                    horizontalArrangement = Arrangement.spacedBy(horizontalSpacing),
+                                                    verticalAlignment = Alignment.Top,
+                                                ) {
+                                            auraSuggestedApps.forEach { app ->
+                                                key("aura_suggestion_${app.componentKey}") {
+                                                    val onItemClick = remember(app) {
+                                                        {
+                                                            if (drawerProgress.value > 0.001f) {
+                                                                currentOnAppClick(app)
+                                                            }
+                                                        }
+                                                    }
+                                                    val onItemLongClick = remember(app) {
+                                                        {
+                                                            if (drawerProgress.value > 0.001f) {
+                                                                currentOnAppLongClick(app)
+                                                            }
+                                                        }
+                                                    }
+                                                    val onItemDragStart = remember(app) {
+                                                        { rootPos: Offset -> currentOnStartAppDrag(app, rootPos) }
+                                                    }
+                                                    val onItemDragStartWithIcon = remember(app, hasDragWithIcon) {
+                                                        if (hasDragWithIcon) {
+                                                            { rootPos: Offset, iconTopLeft: Offset? ->
+                                                                currentOnStartAppDragWithIcon?.invoke(app, rootPos, iconTopLeft)
+                                                                Unit
+                                                            }
+                                                        } else {
+                                                            null
+                                                        }
+                                                    }
+                                                    val onItemShowContextMenu = remember(app, hasContextMenu) {
+                                                        if (hasContextMenu) {
+                                                            { anchorBounds: Rect ->
+                                                                currentOnShowAppContextMenu?.invoke(app, anchorBounds)
+                                                                Unit
+                                                            }
+                                                        } else {
+                                                            null
+                                                        }
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier.weight(1f),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        AppGridItem(
+                                                            app = app,
+                                                            loadIcon = loadIcon,
+                                                            getCachedIcon = getCachedIcon,
+                                                            onClick = onItemClick,
+                                                            onLongClick = onItemLongClick,
+                                                            iconSize = drawerIconSize,
+                                                            showLabel = showAppLabels,
+                                                            labelColor = drawerContentColor,
+                                                            useWallpaperTextShadow = useItemWallpaperShadow,
+                                                            verticalPadding = itemVerticalPadding,
+                                                            requireDragMovement = true,
+                                                            rootCoordinates = stableRootCoordinates,
+                                                            onDragStart = onItemDragStart,
+                                                            onDragStartWithIconPos = onItemDragStartWithIcon,
+                                                            onShowContextMenu = onItemShowContextMenu,
+                                                            onDismissContextMenu = stableDismissContextMenu,
+                                                            morphFromCircleProgress = activeMorphProgressProvider,
+                                                            scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
+                                                            iconTestTag = if (isDrawerInteractive) {
+                                                                "aura_suggestion_icon_${app.packageName}"
+                                                            } else {
+                                                                "drawer_prewarm_aura_icon_${app.packageName}"
+                                                            },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 items(
                                     items = apps,
                                     key = { it.componentKey },
@@ -840,7 +998,6 @@ fun AppDrawerOverlay(
                                         onDismissContextMenu = stableDismissContextMenu,
                                         morphFromCircleProgress = activeMorphProgressProvider,
                                         scrollPhysicsTiltProvider = scrollPhysicsTiltProvider,
-                                        auraSurface = AuraSurface.DRAWER,
                                         iconTestTag = if (isDrawerInteractive) {
                                             "grid_icon_${app.packageName}"
                                         } else {
