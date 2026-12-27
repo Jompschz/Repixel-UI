@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -155,26 +154,17 @@ private fun ReiAccentShapeTile(
 
     val containerColor by animateColorAsState(
         targetValue = when {
-            isBase -> MaterialTheme.colorScheme.tertiaryContainer
+            isBase -> MaterialTheme.colorScheme.surfaceContainerHighest
             isAccentSelected -> MaterialTheme.colorScheme.primaryContainer
-            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            else -> MaterialTheme.colorScheme.surfaceContainer
         },
         animationSpec = tween(durationMillis = 180),
         label = "rei_accent_container_color",
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isBase -> MaterialTheme.colorScheme.tertiary
-            isAccentSelected -> MaterialTheme.colorScheme.primary
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "rei_accent_border_color",
-    )
     val glyphColor by animateColorAsState(
         targetValue = when {
-            isBase -> MaterialTheme.colorScheme.tertiary
-            isAccentSelected -> MaterialTheme.colorScheme.primary
+            isBase -> MaterialTheme.colorScheme.onSurfaceVariant
+            isAccentSelected -> MaterialTheme.colorScheme.onPrimaryContainer
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = tween(durationMillis = 180),
@@ -182,7 +172,7 @@ private fun ReiAccentShapeTile(
     )
     val textColor by animateColorAsState(
         targetValue = when {
-            isBase -> MaterialTheme.colorScheme.onTertiaryContainer
+            isBase -> MaterialTheme.colorScheme.onSurface
             isAccentSelected -> MaterialTheme.colorScheme.onPrimaryContainer
             else -> MaterialTheme.colorScheme.onSurfaceVariant
         },
@@ -216,10 +206,6 @@ private fun ReiAccentShapeTile(
         enabled = !isBase,
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
-        border = BorderStroke(
-            width = if (isBase) 1.5.dp else if (isAccentSelected) 2.dp else 1.dp,
-            color = borderColor,
-        ),
         modifier = modifier
             .defaultMinSize(minHeight = 84.dp)
             .graphicsLayer {
@@ -244,7 +230,7 @@ private fun ReiAccentShapeTile(
             if (isBase) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.tertiary,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .testTag("rei_accent_shape_base_badge_${shape.name.lowercase()}"),
@@ -253,7 +239,7 @@ private fun ReiAccentShapeTile(
                         text = stringResource(R.string.rei_shape_base_badge),
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onTertiary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }

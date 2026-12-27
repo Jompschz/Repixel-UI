@@ -446,8 +446,8 @@ fun OptimizedAppDrawer(
     val drawerBackgroundColor = remember(drawerSolidColor, clampedBackgroundOpacity) {
         drawerSolidColor.copy(alpha = clampedBackgroundOpacity)
     }
-    val drawerContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-    val drawerSecondaryContentColor = drawerContentColor.copy(alpha = 0.78f)
+    val drawerContentColor = MaterialTheme.colorScheme.onSurface
+    val drawerSecondaryContentColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var gridContainerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -622,7 +622,7 @@ fun OptimizedAppDrawer(
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     CircularProgressIndicator(
-                                        color = drawerContentColor,
+                                        color = MaterialTheme.colorScheme.primary,
                                         strokeWidth = 3.dp,
                                     )
                                     Text(
@@ -643,18 +643,14 @@ fun OptimizedAppDrawer(
                                 ) {
                                     Surface(
                                         shape = RoundedCornerShape(24.dp),
-                                        color = if (isDarkTheme) {
-                                            MaterialTheme.colorScheme.surfaceContainerLow
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerLowest
-                                        },
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
                                         modifier = Modifier.size(64.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Rounded.SearchOff,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurface,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(30.dp),
                                             )
                                         }
@@ -927,10 +923,10 @@ fun OptimizedAppDrawer(
                                                 contentType = "aura_card",
                                             ) {
                                                 val blockLabel = stringResource(auraTimeBlock.labelRes())
-                                                val auraCardBaseColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                                val auraCardBaseColor = MaterialTheme.colorScheme.surfaceContainerLowest
                                                 val auraCardAlpha = remember(clampedBackgroundOpacity) {
-                                                    val minAlpha = 0.08f
-                                                    val maxAlpha = 0.14f
+                                                    val minAlpha = 0.45f
+                                                    val maxAlpha = 0.88f
                                                     (minAlpha + clampedBackgroundOpacity * (maxAlpha - minAlpha))
                                                         .coerceIn(minAlpha, maxAlpha)
                                                 }

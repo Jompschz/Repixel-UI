@@ -73,17 +73,17 @@ fun ResetCustomShapesRow(
     }
 
     val containerColor = if (isEnabled) {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f)
     }
     val badgeBgColor = if (isEnabled) {
-        MaterialTheme.colorScheme.secondaryContainer
+        MaterialTheme.colorScheme.surfaceContainerHighest
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f)
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
     }
     val badgeTintColor = if (isEnabled) {
-        MaterialTheme.colorScheme.onSecondaryContainer
+        MaterialTheme.colorScheme.onSurfaceVariant
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
     }
@@ -188,7 +188,7 @@ fun ResetCustomShapesRow(
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
             shape = RoundedCornerShape(28.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.testTag("reset_custom_shapes_dialog"),
             icon = {
                 Box(

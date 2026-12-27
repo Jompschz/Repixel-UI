@@ -45,7 +45,7 @@ import androidx.graphics.shapes.toPath
 fun ExpressiveMorphBadge(
     modifier: Modifier = Modifier,
     size: Dp = 12.dp,
-    color: Color = MaterialTheme.colorScheme.tertiary,
+    color: Color = MaterialTheme.colorScheme.primary,
     contentDescription: String? = null,
 ) {
     val morph = remember {
@@ -122,7 +122,7 @@ fun AnimatedExpressiveMorphBadge(
     modifier: Modifier = Modifier,
     badgeModifier: Modifier = Modifier,
     size: Dp = 12.dp,
-    color: Color = MaterialTheme.colorScheme.tertiary,
+    color: Color = MaterialTheme.colorScheme.primary,
     contentDescription: String? = null,
 ) {
     AnimatedVisibility(

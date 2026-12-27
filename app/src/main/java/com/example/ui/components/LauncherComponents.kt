@@ -205,7 +205,7 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 fun resolveDrawerContainerColor(
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
 ): Color {
-    return MaterialTheme.colorScheme.secondaryContainer.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
+    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
 }
 
 @Composable
@@ -1919,7 +1919,7 @@ fun DockBar(
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
-    val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
     Surface(
@@ -2217,15 +2217,17 @@ fun UnifiedSearchBar(
     val useBlurredSurfaces = LocalUseBlurredSurfaces.current
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
-    val isDarkTheme = LocalIconBevelDarkTheme.current ||
-        MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val pressedContainerColor = MaterialTheme.colorScheme.primary
+    val webSphereTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val webSphereContentColor = MaterialTheme.colorScheme.onSurface
+    val webSpherePressedColor = MaterialTheme.colorScheme.primaryContainer
+    val webSpherePressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
-    val homeBarTintColor = MaterialTheme.colorScheme.primaryContainer
-    val expandedBarTintColor = MaterialTheme.colorScheme.primaryContainer
-    val drawerSearchContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val pressedContentColor = MaterialTheme.colorScheme.onPrimary
-    val searchCursorColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val searchPillTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val searchPillInputColor = MaterialTheme.colorScheme.onSurface
+    val searchPillHintColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val searchPillPressedColor = MaterialTheme.colorScheme.primaryContainer
+    val searchPillPressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val searchCursorColor = MaterialTheme.colorScheme.primary
     val homeBlurTintAlpha = FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
     val homeFallbackTintAlpha = if (useBlurredSurfaces) {
         FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
@@ -2287,15 +2289,15 @@ fun UnifiedSearchBar(
                 blurredWallpaper = blurredWallpaper,
                 boundsInRoot = sphereBoundsInRoot,
                 rootSize = rootLayoutSize,
-                tintColor = homeBarTintColor,
+                tintColor = webSphereTintColor,
                 tintAlphaWhenBlurred = homeBlurTintAlpha,
                 tintAlphaFallback = homeFallbackTintAlpha,
-                expandedTintColor = expandedBarTintColor,
+                expandedTintColor = webSphereTintColor,
                 expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
                 expandedTintAlphaFallback = expandedFallbackTintAlpha,
                 surfaceProgress = searchSurfaceProgress,
                 isPressed = isWebPressed,
-                pressedColor = pressedContainerColor,
+                pressedColor = webSpherePressedColor,
                 blurRadius = activeBarBlurRadius,
                 modifier = Modifier.matchParentSize(),
             )
@@ -2303,9 +2305,9 @@ fun UnifiedSearchBar(
                 painter = painterResource(R.drawable.ic_google_g),
                 contentDescription = "Google",
                 tint = if (isWebPressed) {
-                    pressedContentColor
+                    webSpherePressedContentColor
                 } else {
-                    drawerSearchContentColor
+                    webSphereContentColor
                 },
                 modifier = Modifier
                     .size(28.dp)
@@ -2359,15 +2361,15 @@ fun UnifiedSearchBar(
                 blurredWallpaper = blurredWallpaper,
                 boundsInRoot = pillBoundsInRoot,
                 rootSize = rootLayoutSize,
-                tintColor = homeBarTintColor,
+                tintColor = searchPillTintColor,
                 tintAlphaWhenBlurred = homeBlurTintAlpha,
                 tintAlphaFallback = homeFallbackTintAlpha,
-                expandedTintColor = expandedBarTintColor,
+                expandedTintColor = searchPillTintColor,
                 expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
                 expandedTintAlphaFallback = expandedFallbackTintAlpha,
                 surfaceProgress = searchSurfaceProgress,
                 isPressed = !isDrawerOpen && isPillPressed,
-                pressedColor = pressedContainerColor,
+                pressedColor = searchPillPressedColor,
                 blurRadius = activeBarBlurRadius,
                 modifier = Modifier.matchParentSize(),
             )
@@ -2407,7 +2409,7 @@ fun UnifiedSearchBar(
                             enabled = !isDragging,
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = drawerSearchContentColor,
+                                color = searchPillInputColor,
                                 fontSize = 16.sp,
                                 lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -2435,9 +2437,9 @@ fun UnifiedSearchBar(
 
                     if (!isDrawerOpen || searchQuery.isEmpty()) {
                         val hintColor = if (!isDrawerOpen && isPillPressed) {
-                            pressedContentColor
+                            searchPillPressedContentColor
                         } else {
-                            drawerSearchContentColor
+                            searchPillHintColor
                         }
                         Text(
                             text = stringResource(R.string.search_bar_short_placeholder),
@@ -2467,7 +2469,7 @@ fun UnifiedSearchBar(
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.cd_clear_search),
-                            tint = drawerSearchContentColor.copy(alpha = 0.78f),
+                            tint = searchPillHintColor,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -3234,7 +3236,7 @@ fun RemoveFromHomeDropZone(
     val containerColor = if (isHighlighted) {
         MaterialTheme.colorScheme.errorContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val contentColor = if (isHighlighted) {
         MaterialTheme.colorScheme.onErrorContainer
@@ -3356,7 +3358,7 @@ fun PixelClockHeader(
             onClick = onOpenSettings,
             modifier = Modifier.testTag("settings_button"),
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
         ) {
@@ -3387,7 +3389,7 @@ fun AppActionsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
             Box(
@@ -3395,7 +3397,7 @@ fun AppActionsSheet(
                     .padding(top = 12.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)),
             )
         },
     ) {
@@ -3473,7 +3475,7 @@ private fun SheetActionButton(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(testTag),

@@ -2055,7 +2055,7 @@ fun RepixelLauncherRoot(
                             Text(
                                 text = androidx.compose.ui.res.stringResource(R.string.empty_search_title),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     } else {
@@ -2082,7 +2082,7 @@ fun RepixelLauncherRoot(
                                     onLongClick = { onAppLongClick(app) },
                                     iconSize = 52.dp,
                                     showLabel = true,
-                                    labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    labelColor = MaterialTheme.colorScheme.onSurface,
                                     verticalPadding = 4.dp,
                                 )
                             }

@@ -74,8 +74,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -402,11 +400,8 @@ fun HomeIconContextMenu(
             ).coerceIn(0.12f, 0.88f)
         val pivotY = if (placeAbove) 1f else 0f
 
-        val isDarkTheme = LocalIconBevelDarkTheme.current ||
-            MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val blockContainerColor = resolveContextMenuContainerColor(
             colorScheme = MaterialTheme.colorScheme,
-            isDarkTheme = isDarkTheme,
             highLuminosity = highLuminosity,
         )
         val placement = menuState.placement
@@ -730,18 +725,18 @@ private fun ShortcutsExpandableBlock(
 ) {
     val toggleButtonColor by animateColorAsState(
         targetValue = if (expanded) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.secondaryContainer
+            MaterialTheme.colorScheme.surfaceContainerLow
         },
         animationSpec = tween(durationMillis = 180),
         label = "shortcuts_toggle_bg",
     )
     val toggleIconTint by animateColorAsState(
         targetValue = if (expanded) {
-            MaterialTheme.colorScheme.onPrimary
+            MaterialTheme.colorScheme.onPrimaryContainer
         } else {
-            MaterialTheme.colorScheme.onSecondaryContainer
+            MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = tween(durationMillis = 180),
         label = "shortcuts_toggle_tint",
@@ -833,11 +828,7 @@ private fun ShortcutsExpandableBlock(
                     text = stringResource(R.string.context_menu_shortcuts),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium,
-                    color = if (highLuminosity) {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f)
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -903,7 +894,7 @@ private fun ShortcutItemRow(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                .background(MaterialTheme.colorScheme.surfaceContainerLow),
             contentAlignment = Alignment.Center,
         ) {
             if (shortcut.icon != null) {
@@ -919,7 +910,7 @@ private fun ShortcutItemRow(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.Shortcut,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -974,15 +965,9 @@ private fun MenuCaretPointer(
 
 internal fun resolveContextMenuContainerColor(
     colorScheme: ColorScheme,
-    isDarkTheme: Boolean,
     highLuminosity: Boolean = false,
-): Color {
-    if (!highLuminosity) {
-        return colorScheme.surfaceContainerHigh
-    }
-    return if (isDarkTheme) {
-        lerp(colorScheme.surfaceContainerHighest, colorScheme.onSurface, 0.15f)
-    } else {
-        lerp(colorScheme.surfaceContainerLow, colorScheme.surfaceContainerLowest, 0.80f)
-    }
+): Color = if (highLuminosity) {
+    colorScheme.surfaceContainerLowest
+} else {
+    colorScheme.surfaceContainerHighest
 }

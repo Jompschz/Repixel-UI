@@ -11,7 +11,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -881,7 +880,7 @@ fun IconShapePickerBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = {
             Box(
@@ -889,7 +888,7 @@ fun IconShapePickerBottomSheet(
                     .padding(top = 12.dp, bottom = 4.dp)
                     .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
+                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)),
             )
         },
         modifier = Modifier.testTag("icon_shape_picker_sheet"),
@@ -952,11 +951,7 @@ fun IconShapePickerBottomSheet(
             // Large live morphing icon preview stage with synchronized Expressive rotation
             Surface(
                 shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                ),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("icon_shape_preview_stage"),
@@ -1097,23 +1092,14 @@ private fun IconShapeGridOption(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
         animationSpec = tween(180),
         label = "shape_option_container",
     )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        },
-        animationSpec = tween(180),
-        label = "shape_option_border",
-    )
     val glyphColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onPrimaryContainer
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
         },
@@ -1134,10 +1120,6 @@ private fun IconShapeGridOption(
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
-        border = BorderStroke(
-            width = if (selected) 2.dp else 1.dp,
-            color = borderColor,
-        ),
         modifier = modifier
             .defaultMinSize(minHeight = 88.dp)
             .semantics {

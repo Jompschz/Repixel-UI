@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,12 +52,12 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -289,7 +288,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .statusBarsPadding()
             .navigationBarsPadding()
             .testTag("settings_screen"),
@@ -687,7 +686,7 @@ private fun SettingsTopBar(
             onClick = onBack,
             modifier = Modifier.testTag("settings_back_button"),
             colors = IconButtonDefaults.iconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             ),
         ) {
@@ -834,10 +833,7 @@ private fun SettingsMainMenu(
     var showDebugLogsDialog by rememberSaveable { mutableStateOf(false) }
     val debugLogs by AppDebugLog.entries.collectAsStateWithLifecycle()
 
-    Spacer(modifier = Modifier.height(6.dp))
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-    )
+    Spacer(modifier = Modifier.height(10.dp))
     Text(
         text = stringResource(R.string.settings_section_debug),
         style = MaterialTheme.typography.labelLarge,
@@ -894,8 +890,8 @@ private fun DebugLogsDialog(
     ) {
         Surface(
             shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            tonalElevation = 0.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
@@ -980,11 +976,15 @@ private fun DebugLogsDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             RepixelHaptics.performSubtleTick(view, haptic)
                             AppDebugLog.clear()
                         },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -1053,7 +1053,7 @@ private fun ReiDebugSettingsCard(
     )
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("settings_debug_section"),
@@ -1070,14 +1070,14 @@ private fun ReiDebugSettingsCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     modifier = Modifier.size(44.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.BugReport,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                     }
@@ -1150,9 +1150,7 @@ private fun ReiDebugSettingsCard(
                 )
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = morphThresholdLabel,
@@ -1210,9 +1208,7 @@ private fun ReiDebugSettingsCard(
                 )
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
+            Spacer(modifier = Modifier.height(4.dp))
 
             val optimizedDrawerTitle = stringResource(R.string.settings_debug_optimized_drawer_title)
             Row(
@@ -1304,9 +1300,7 @@ private fun ReiDebugSettingsCard(
                 )
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
+            Spacer(modifier = Modifier.height(4.dp))
 
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -1377,7 +1371,7 @@ private fun DebugBevelOptionCard(
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (selected) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1391,11 +1385,6 @@ private fun DebugBevelOptionCard(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
         modifier = modifier
             .heightIn(min = 84.dp)
             .semantics {
@@ -1470,7 +1459,7 @@ private fun SettingsCategoryCard(
     badgeText: String? = null,
     badgeTestTag: String? = null,
     showAttentionBadge: Boolean = false,
-    attentionBadgeColor: Color = MaterialTheme.colorScheme.tertiary,
+    attentionBadgeColor: Color = MaterialTheme.colorScheme.primary,
     attentionBadgeTestTag: String? = null,
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
@@ -1478,7 +1467,7 @@ private fun SettingsCategoryCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .semantics { contentDescription = openCd }
@@ -1493,14 +1482,14 @@ private fun SettingsCategoryCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainer,
                 modifier = Modifier.size(46.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurface,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -1522,7 +1511,7 @@ private fun SettingsCategoryCard(
                     if (badgeText != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = if (badgeTestTag != null) {
                                 Modifier.testTag(badgeTestTag)
                             } else {
@@ -1532,7 +1521,7 @@ private fun SettingsCategoryCard(
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }

@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,10 +61,8 @@ import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -387,7 +384,7 @@ internal fun BlurWallpaperOutdatedBanner(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
         modifier = modifier
@@ -406,14 +403,14 @@ internal fun BlurWallpaperOutdatedBanner(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.size(36.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Wallpaper,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -425,12 +422,12 @@ internal fun BlurWallpaperOutdatedBanner(
                     Text(
                         text = stringResource(R.string.blur_outdated_settings_title),
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.blur_outdated_settings_message),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
@@ -450,7 +447,7 @@ internal fun BlurWallpaperOutdatedBanner(
                     Text(
                         text = stringResource(R.string.blur_outdated_dismiss_action),
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
@@ -525,7 +522,7 @@ private fun WallpaperBlurFallbackCard(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("wallpaper_blur_fallback_card"),
@@ -640,9 +637,7 @@ private fun WallpaperBlurFallbackCard(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     val globalDrawerBlurTitle = stringResource(R.string.settings_blur_global_drawer_title)
                     Row(
                         modifier = Modifier
@@ -687,10 +682,13 @@ private fun WallpaperBlurFallbackCard(
                 }
             }
 
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = launchCaptureFlow,
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -757,7 +755,7 @@ private fun EnhancedIconsCard(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("enhanced_icons_card"),
@@ -793,13 +791,13 @@ private fun EnhancedIconsCard(
                         )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.testTag("enhanced_icons_experimental_badge"),
                         ) {
                             Text(
                                 text = stringResource(R.string.experimental_badge),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -827,10 +825,7 @@ private fun EnhancedIconsCard(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.settings_bevel_strength_title),
                         style = MaterialTheme.typography.labelLarge,
@@ -859,12 +854,7 @@ private fun EnhancedIconsCard(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     val softGlowTitle = stringResource(R.string.settings_bevel_soft_glow_title)
                     Row(
                         modifier = Modifier
@@ -892,13 +882,13 @@ private fun EnhancedIconsCard(
                                 )
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                     modifier = Modifier.testTag("bevel_soft_glow_experimental_badge"),
                                 ) {
                                     Text(
                                         text = stringResource(R.string.experimental_badge),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     )
                                 }
@@ -933,7 +923,7 @@ private fun BaseShapeSettingsCard(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("base_shape_settings_card"),
@@ -970,9 +960,7 @@ private fun BaseShapeSettingsCard(
                 baseShape = baseShape,
                 onSelectBaseShape = onSelectBaseShape,
             )
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-            )
+            Spacer(modifier = Modifier.height(4.dp))
             ResetCustomShapesRow(
                 customShapesCount = customShapesCount,
                 isReiEnabled = isReiEnabled,
@@ -1005,7 +993,7 @@ private fun ReiSettingsCard(
     val reiTitle = stringResource(R.string.settings_rei_title)
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("rei_settings_card"),
@@ -1057,9 +1045,7 @@ private fun ReiSettingsCard(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = stringResource(R.string.settings_rei_shuffle_desc),
                         style = MaterialTheme.typography.bodySmall,
@@ -1069,6 +1055,10 @@ private fun ReiSettingsCard(
                         onClick = onShuffleReiSeed,
                         enabled = isReiEnabled,
                         shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -1089,9 +1079,7 @@ private fun ReiSettingsCard(
                             )
                         }
                     }
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Column(
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -1119,7 +1107,7 @@ private fun ReiSettingsCard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("rei_min_shapes_warning"),
@@ -1127,15 +1115,13 @@ private fun ReiSettingsCard(
                             Text(
                                 text = stringResource(R.string.settings_rei_min_one_shape_warning),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             )
                         }
                     }
 
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     ReiCategoryShapesExpandableSection(
                         enabled = reiCategoryShapesEnabled,
                         onToggleEnabled = onToggleReiCategoryShapes,
@@ -1148,9 +1134,7 @@ private fun ReiSettingsCard(
                         onDeleteCategoryRule = onDeleteReiCategoryRule,
                     )
 
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                     ReiFeatureSwitchRow(
                         title = stringResource(R.string.settings_rei_shape_physics_title),
                         description = stringResource(R.string.settings_rei_shape_physics_desc),
@@ -1206,13 +1190,13 @@ private fun ReiFeatureSwitchRow(
                 )
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.testTag(badgeTestTag),
                 ) {
                     Text(
                         text = stringResource(R.string.experimental_badge),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
@@ -1247,7 +1231,7 @@ private fun BevelStyleOptionCard(
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     }
     val contentColor = if (selected) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -1262,11 +1246,6 @@ private fun BevelStyleOptionCard(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
-        border = if (selected) {
-            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
         modifier = modifier
             .heightIn(min = 98.dp)
             .semantics { this.selected = selected }
@@ -1381,7 +1360,7 @@ internal fun DockSearchSettingsContent(
     Spacer(modifier = Modifier.height(4.dp))
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1393,10 +1372,13 @@ internal fun DockSearchSettingsContent(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            OutlinedButton(
+            FilledTonalButton(
                 onClick = onResetDock,
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -1437,7 +1419,7 @@ internal fun PixelEdgeSettingsContent(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("pixel_edge_placeholder_card"),
@@ -1452,12 +1434,12 @@ internal fun PixelEdgeSettingsContent(
             ) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
                     Text(
                         text = stringResource(R.string.pixel_edge_preview_badge),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
@@ -1476,7 +1458,7 @@ internal fun PixelEdgeSettingsContent(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(2.dp))
 
             PlaceholderInfoRow(
                 icon = Icons.Rounded.Tune,
@@ -1526,7 +1508,7 @@ internal fun SystemSettingsContent(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("about_repixel_card"),
@@ -1576,14 +1558,14 @@ internal fun SettingsSectionLabel(text: String) {
 internal fun SettingsIconBadge(icon: ImageVector) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.size(44.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp),
             )
         }
@@ -1603,14 +1585,14 @@ internal fun SettingsToggleCard(
     badgeText: String? = null,
     badgeTestTag: String? = null,
     showAttentionBadge: Boolean = false,
-    attentionBadgeColor: Color = MaterialTheme.colorScheme.tertiary,
+    attentionBadgeColor: Color = MaterialTheme.colorScheme.primary,
     attentionBadgeTestTag: String? = null,
 ) {
     Surface(
         onClick = { if (enabled) onCheckedChange(!checked) },
         enabled = enabled,
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(cardTestTag),
@@ -1655,7 +1637,7 @@ internal fun SettingsToggleCard(
                     if (badgeText != null) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = if (badgeTestTag != null) {
                                 Modifier.testTag(badgeTestTag)
                             } else {
@@ -1665,7 +1647,7 @@ internal fun SettingsToggleCard(
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -1694,7 +1676,7 @@ private fun HomeGridSelectorCard(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1730,9 +1712,9 @@ private fun HomeGridSelectorCard(
                         onClick = { onSelectGridSize(grid) },
                         shape = RoundedCornerShape(22.dp),
                         color = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainer
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -1747,7 +1729,7 @@ private fun HomeGridSelectorCard(
                                 text = label,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -1777,7 +1759,7 @@ private fun IconSizeSelectorCard(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1878,7 +1860,7 @@ private fun ThemeModeSelectorCard(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1919,9 +1901,9 @@ private fun ThemeModeSelectorCard(
                         onClick = { onSelectThemeMode(mode) },
                         shape = RoundedCornerShape(22.dp),
                         color = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainer
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -1936,7 +1918,7 @@ private fun ThemeModeSelectorCard(
                                 text = label,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -1958,7 +1940,7 @@ private fun SearchSpherePositionSelectorCard(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -1998,9 +1980,9 @@ private fun SearchSpherePositionSelectorCard(
                         onClick = { onSelectPosition(position) },
                         shape = RoundedCornerShape(22.dp),
                         color = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
+                            MaterialTheme.colorScheme.surfaceContainer
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -2015,7 +1997,7 @@ private fun SearchSpherePositionSelectorCard(
                                 text = label,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
+                                    MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurface
                                 },
@@ -2040,7 +2022,7 @@ private fun InvocationHaloExperimentalCard(
     val toggleTitle = stringResource(R.string.settings_invocation_halo_title)
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("invocation_halo_card"),
@@ -2075,13 +2057,13 @@ private fun InvocationHaloExperimentalCard(
                         )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.testTag("invocation_halo_experimental_badge"),
                         ) {
                             Text(
                                 text = stringResource(R.string.experimental_badge),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -2109,9 +2091,7 @@ private fun InvocationHaloExperimentalCard(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = stringResource(R.string.settings_invocation_halo_style_title),
                         style = MaterialTheme.typography.labelLarge,
@@ -2139,9 +2119,9 @@ private fun InvocationHaloExperimentalCard(
                                 onClick = { onSelectStyle(style) },
                                 shape = RoundedCornerShape(22.dp),
                                 color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
+                                    MaterialTheme.colorScheme.primaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                    MaterialTheme.colorScheme.surfaceContainer
                                 },
                                 modifier = Modifier
                                     .weight(1f)
@@ -2186,7 +2166,7 @@ private fun InvocationHaloExperimentalCard(
                                         text = label,
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimary
+                                            MaterialTheme.colorScheme.onPrimaryContainer
                                         } else {
                                             MaterialTheme.colorScheme.onSurface
                                         },
@@ -2209,7 +2189,7 @@ private fun DefaultLauncherCard(
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -2237,9 +2217,9 @@ private fun DefaultLauncherCard(
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = if (isDefaultLauncher) {
-                        MaterialTheme.colorScheme.primary
+                        MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                        MaterialTheme.colorScheme.surfaceContainer
                     },
                 ) {
                     Text(
@@ -2252,7 +2232,7 @@ private fun DefaultLauncherCard(
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isDefaultLauncher) {
-                            MaterialTheme.colorScheme.onPrimary
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -2306,7 +2286,7 @@ private fun LauncherModeCard(
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
-        MaterialTheme.colorScheme.surfaceContainer
+        MaterialTheme.colorScheme.surfaceContainerLowest
     }
     val contentColor = if (selected) {
         MaterialTheme.colorScheme.onPrimaryContainer
@@ -2316,7 +2296,7 @@ private fun LauncherModeCard(
     val iconBadgeColor = if (selected) {
         MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
+        MaterialTheme.colorScheme.surfaceContainer
     }
 
     Surface(
@@ -2385,7 +2365,7 @@ private fun LauncherModeDescriptionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("mode_description_card"),

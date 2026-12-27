@@ -1882,12 +1882,12 @@ class RepixelLauncherTest {
     fun drawerBackgroundColor_isCompletelyOpaqueInLightAndDarkThemes() {
         var useDarkTheme by mutableStateOf(false)
         var capturedDrawerColor by mutableStateOf(Color.Unspecified)
-        var capturedSecondaryContainer by mutableStateOf(Color.Unspecified)
+        var capturedSurfaceContainer by mutableStateOf(Color.Unspecified)
 
         composeRule.setContent {
             RepixelTheme(darkTheme = useDarkTheme, dynamicColor = false) {
                 capturedDrawerColor = resolveDrawerContainerColor(isDarkTheme = useDarkTheme)
-                capturedSecondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+                capturedSurfaceContainer = MaterialTheme.colorScheme.surfaceContainer
                 RepixelLauncherRoot(
                     uiState = LauncherUiState(
                         isLoading = false,
@@ -1920,7 +1920,7 @@ class RepixelLauncherTest {
             }
         }
 
-        assertEquals(capturedSecondaryContainer.copy(alpha = 1f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         assertEquals(0.90f, FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
@@ -1928,7 +1928,7 @@ class RepixelLauncherTest {
         useDarkTheme = true
         composeRule.waitForIdle()
 
-        assertEquals(capturedSecondaryContainer.copy(alpha = 1f), capturedDrawerColor)
+        assertEquals(capturedSurfaceContainer.copy(alpha = 1f), capturedDrawerColor)
         assertEquals(1f, capturedDrawerColor.alpha, 0.001f)
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
     }

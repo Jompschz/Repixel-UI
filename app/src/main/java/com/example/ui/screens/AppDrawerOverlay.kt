@@ -580,12 +580,12 @@ fun AppDrawerOverlay(
                             modifier = Modifier
                                 .size(width = 40.dp, height = 4.dp)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.28f)),
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f)),
                         )
                     }
 
-                    val drawerContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    val drawerSecondaryContentColor = drawerContentColor.copy(alpha = 0.78f)
+                    val drawerContentColor = MaterialTheme.colorScheme.onSurface
+                    val drawerSecondaryContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     val isDarkTheme = LocalIconBevelDarkTheme.current
 
                     Box(
@@ -609,7 +609,7 @@ fun AppDrawerOverlay(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             CircularProgressIndicator(
-                                color = drawerContentColor,
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 3.dp,
                             )
                             Text(
@@ -630,18 +630,14 @@ fun AppDrawerOverlay(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                color = if (isDarkTheme) {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLowest
-                                },
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier.size(64.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.SearchOff,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(30.dp),
                                     )
                                 }
@@ -800,8 +796,8 @@ fun AppDrawerOverlay(
                                         contentType = "aura_card",
                                     ) {
                                         val blockLabel = stringResource(auraTimeBlock.labelRes())
-                                        val auraCardBaseColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                        val auraCardAlpha = if (useBlurredSurfaces) 0.09f else 0.14f
+                                        val auraCardBaseColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                                        val auraCardAlpha = if (useBlurredSurfaces) 0.55f else 0.90f
                                         val auraCardColor = remember(auraCardBaseColor, auraCardAlpha) {
                                             auraCardBaseColor.copy(alpha = auraCardAlpha)
                                         }

@@ -127,6 +127,7 @@ internal fun AuraSettingsContent(
     if (showResetDialog) {
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
             icon = {
                 Icon(
                     imageVector = Icons.Rounded.RestartAlt,
@@ -201,7 +202,7 @@ private fun AuraLocalDataCard(
 
     Surface(
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("aura_local_data_card"),
@@ -262,6 +263,10 @@ private fun AuraLocalDataCard(
             FilledTonalButton(
                 onClick = onRequestReset,
                 shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)

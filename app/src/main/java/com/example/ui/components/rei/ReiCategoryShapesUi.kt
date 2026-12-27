@@ -8,10 +8,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,13 +43,13 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SettingsApplications
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -125,21 +123,12 @@ fun ReiCategoryShapesExpandableSection(
     )
     val containerColor by animateColorAsState(
         targetValue = if (expanded) {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainer
         } else {
             MaterialTheme.colorScheme.surfaceContainerLow
         },
         animationSpec = tween(durationMillis = 180),
         label = "rei_categories_card_bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (expanded) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "rei_categories_card_border",
     )
     val title = stringResource(R.string.settings_rei_category_shapes_title)
     val expandCd = stringResource(
@@ -149,7 +138,6 @@ fun ReiCategoryShapesExpandableSection(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
         modifier = modifier
             .fillMaxWidth()
             .testTag("rei_category_shapes_card"),
@@ -176,14 +164,14 @@ fun ReiCategoryShapesExpandableSection(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Category,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -204,13 +192,13 @@ fun ReiCategoryShapesExpandableSection(
                         )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                             modifier = Modifier.testTag("rei_category_shapes_experimental_badge"),
                         ) {
                             Text(
                                 text = stringResource(R.string.experimental_badge),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
@@ -255,9 +243,7 @@ fun ReiCategoryShapesExpandableSection(
                         .testTag("rei_categories_list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                    )
+                    Spacer(modifier = Modifier.height(2.dp))
                     config.rules.forEach { rule ->
                         val matchingCount = remember(rule, allApps) {
                             allApps.count { rule.matches(it) }
@@ -362,26 +348,10 @@ private fun ReiCategoryCard(
         animationSpec = tween(180),
         label = "rei_cat_badge_tint",
     )
-    val badgeBorderColor by animateColorAsState(
-        targetValue = if (isEffectivelyActive) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        },
-        animationSpec = tween(180),
-        label = "rei_cat_badge_border",
-    )
-
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = if (isEffectivelyActive) 0.55f else 0.35f,
-            ),
-        ),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 60.dp)
@@ -405,12 +375,7 @@ private fun ReiCategoryCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(shapeCompose)
-                    .background(badgeContainerColor)
-                    .border(
-                        width = 1.25.dp,
-                        color = badgeBorderColor,
-                        shape = shapeCompose,
-                    ),
+                    .background(badgeContainerColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -439,12 +404,12 @@ private fun ReiCategoryCard(
                     if (!rule.isBuiltIn) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         ) {
                             Text(
                                 text = stringResource(R.string.rei_category_custom_badge),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             )
                         }
@@ -458,12 +423,6 @@ private fun ReiCategoryCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(26.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-            )
             ExpressiveSwitch(
                 checked = rule.enabled,
                 onCheckedChange = onToggleEnabled,
@@ -485,7 +444,7 @@ private fun ReiCreateCustomCategoryCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 62.dp)
@@ -509,14 +468,14 @@ private fun ReiCreateCustomCategoryCard(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.size(40.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -601,7 +560,7 @@ private fun ReiCategoryEditorBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         modifier = Modifier.testTag("rei_category_editor_sheet"),
     ) {
@@ -654,7 +613,7 @@ private fun ReiCategoryEditorBottomSheet(
                     val enableTitle = stringResource(R.string.rei_category_enabled_title)
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -799,7 +758,7 @@ private fun ReiCategoryEditorBottomSheet(
                     item(key = "category_apps_empty") {
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Box(
@@ -827,9 +786,9 @@ private fun ReiCategoryEditorBottomSheet(
                         Surface(
                             shape = RoundedCornerShape(16.dp),
                             color = if (isChecked) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
                             } else {
-                                MaterialTheme.colorScheme.surfaceContainer
+                                MaterialTheme.colorScheme.surfaceContainerLowest
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -854,17 +813,17 @@ private fun ReiCategoryEditorBottomSheet(
                 }
             }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-            )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -942,19 +901,10 @@ private fun CategoryShapeChip(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
+            MaterialTheme.colorScheme.surfaceContainerLowest
         },
         animationSpec = tween(160),
         label = "cat_shape_chip_bg",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-        },
-        animationSpec = tween(160),
-        label = "cat_shape_chip_border",
     )
     val composeShape = remember(shape) { shape.toComposeShape() }
 
@@ -962,7 +912,6 @@ private fun CategoryShapeChip(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         color = containerColor,
-        border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
         modifier = modifier
             .defaultMinSize(minHeight = 56.dp)
             .semantics { this.selected = selected }
@@ -981,7 +930,7 @@ private fun CategoryShapeChip(
                     .clip(composeShape)
                     .background(
                         if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                         }
@@ -1078,12 +1027,12 @@ private fun CategoryAppSelectableRow(
                 if (isAutoDetected) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     ) {
                         Text(
                             text = stringResource(R.string.rei_category_auto_badge),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
                         )
                     }
