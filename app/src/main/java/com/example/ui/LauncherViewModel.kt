@@ -1,6 +1,9 @@
 package com.example.ui
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.net.Uri
@@ -20,6 +23,7 @@ import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
 import com.example.model.AuraSettings
 import com.example.model.AuraTimeBlock
+import com.example.model.CellItem
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
@@ -36,6 +40,7 @@ import com.example.model.ReiCategoryRule
 import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.model.WidgetPlacement
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Dispatchers
@@ -43,9 +48,12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -187,9 +195,16 @@ class LauncherViewModel(
                     DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY,
                 )
             ),
+            experimentalWidgetsEnabled = uiShapePrefs.getBoolean(
+                KEY_DEBUG_EXPERIMENTAL_WIDGETS,
+                DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
+
+    private val _orphanedWidgetIds = MutableSharedFlow<Int>(extraBufferCapacity = 32)
+    val orphanedWidgetIds: SharedFlow<Int> = _orphanedWidgetIds.asSharedFlow()
 
     private val _customIconShapes = MutableStateFlow(loadSavedCustomIconShapes())
     val customIconShapes: StateFlow<Map<String, IconShape>> = _customIconShapes.asStateFlow()
@@ -371,6 +386,14 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(optimizedDrawerOpacity = normalized)
         uiShapePrefs.edit()
             .putFloat(KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY, normalized)
+            .apply()
+    }
+
+    fun setExperimentalWidgetsEnabled(enabled: Boolean) {
+        if (_debugFlags.value.experimentalWidgetsEnabled == enabled) return
+        _debugFlags.value = _debugFlags.value.copy(experimentalWidgetsEnabled = enabled)
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DEBUG_EXPERIMENTAL_WIDGETS, enabled)
             .apply()
     }
 
@@ -875,6 +898,14 @@ class LauncherViewModel(
         )
     }
 
+    private val widgetPrefsFlow = combine(
+        preferencesRepository.homeWidgets,
+        preferencesRepository.homeOnlyWidgets,
+        _debugFlags,
+    ) { homeWidgets, homeOnlyWidgets, flags ->
+        Triple(homeWidgets, homeOnlyWidgets, flags.experimentalWidgetsEnabled)
+    }
+
     val uiState: StateFlow<LauncherUiState> = combine(
         allAppsFlow,
         defaultDockAppsFlow,
@@ -884,6 +915,7 @@ class LauncherViewModel(
         navigationFlagsFlow,
         pendingHomePlacementsFlow,
         auraRuntimeStateFlow,
+        widgetPrefsFlow,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -896,6 +928,8 @@ class LauncherViewModel(
         @Suppress("UNCHECKED_CAST")
         val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
         val auraRuntime = values[7] as AuraRuntimeState
+        @Suppress("UNCHECKED_CAST")
+        val widgetPrefs = values[8] as Triple<List<WidgetPlacement>, List<WidgetPlacement>, Boolean>
         val auraTotalTrackedLaunches = auraRuntime.totalTrackedLaunches
         val auraTimeBlock = auraRuntime.timeBlock
         val auraUsageAccessGranted = auraRuntime.usageAccessGranted
@@ -944,18 +978,44 @@ class LauncherViewModel(
             autoArrange = prefs.autoArrangeHomeOnly,
         )
 
+        val experimentalWidgetsEnabled = widgetPrefs.third
+        val resolvedHomeWidgets = if (experimentalWidgetsEnabled && widgetPrefs.first.isNotEmpty()) {
+            resolveWidgetCells(
+                placements = widgetPrefs.first,
+                allApps = allApps,
+                gridSize = prefs.gridSize,
+            )
+        } else {
+            emptyList()
+        }
+        val resolvedHomeOnlyWidgets = if (experimentalWidgetsEnabled && widgetPrefs.second.isNotEmpty()) {
+            resolveWidgetCells(
+                placements = widgetPrefs.second,
+                allApps = allApps,
+                gridSize = prefs.gridSize,
+            )
+        } else {
+            emptyList()
+        }
+
         val activePlacements = if (prefs.mode == LauncherMode.HOME_ONLY) {
             resolvedHomeOnlyItems.map { it.placement }
         } else {
             resolvedHomeItems.map { it.placement }
+        }
+        val activeWidgetPlacements = if (prefs.mode == LauncherMode.HOME_ONLY) {
+            resolvedHomeOnlyWidgets.map { it.toPlacement() }
+        } else {
+            resolvedHomeWidgets.map { it.toPlacement() }
         }
         val effectiveEmptyPages = if (prefs.mode == LauncherMode.HOME_ONLY && prefs.autoArrangeHomeOnly) {
             emptySet()
         } else {
             nav.explicitEmptyPages
         }
-        val activePageCount = LauncherLayoutEngine.resolveTotalPageCount(
+        val activePageCount = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
             placements = activePlacements,
+            widgets = activeWidgetPlacements,
             explicitEmptyPages = effectiveEmptyPages,
         )
         val clampedDefaultPage = prefs.defaultHomePage.coerceIn(0, activePageCount - 1)
@@ -968,6 +1028,8 @@ class LauncherViewModel(
             dockSlots = dockSlots,
             homeItems = resolvedHomeItems,
             homeOnlyItems = resolvedHomeOnlyItems,
+            homeWidgets = resolvedHomeWidgets,
+            homeOnlyWidgets = resolvedHomeOnlyWidgets,
             searchQuery = query,
             launcherMode = prefs.mode,
             homeGridSize = prefs.gridSize,
@@ -1113,10 +1175,74 @@ class LauncherViewModel(
                 val affectedApps = apps.filter { it.packageName == changedPackageName }
                 if (affectedApps.isNotEmpty()) {
                     preloadSpecificApps(affectedApps)
+                } else {
+                    pruneWidgetsForUninstalledPackage(changedPackageName)
                 }
             } else if (apps.isNotEmpty() && !_initialSetupState.value.isVisible) {
                 scheduleIconPreload(apps, resolvedDefaultDock, seededHomePlacements)
             }
+        }
+    }
+
+    private suspend fun pruneWidgetsForUninstalledPackage(uninstalledPackage: String) {
+        val currentHome = preferencesRepository.homeWidgets.first()
+        val removedHome = currentHome.filter { it.sourcePackageName == uninstalledPackage }
+        if (removedHome.isNotEmpty()) {
+            preferencesRepository.setHomeWidgets(
+                currentHome.filterNot { it.sourcePackageName == uninstalledPackage }
+            )
+            removedHome.forEach { _orphanedWidgetIds.tryEmit(it.appWidgetId) }
+        }
+        val currentHomeOnly = preferencesRepository.homeOnlyWidgets.first()
+        val removedHomeOnly = currentHomeOnly.filter { it.sourcePackageName == uninstalledPackage }
+        if (removedHomeOnly.isNotEmpty()) {
+            preferencesRepository.setHomeOnlyWidgets(
+                currentHomeOnly.filterNot { it.sourcePackageName == uninstalledPackage }
+            )
+            removedHomeOnly.forEach { _orphanedWidgetIds.tryEmit(it.appWidgetId) }
+        }
+    }
+
+    private fun resolveWidgetCells(
+        placements: List<WidgetPlacement>,
+        allApps: List<AppInfo>,
+        gridSize: HomeGridSize,
+    ): List<CellItem.Widget> {
+        val appContext = getApplication<Application>()
+        val manager = runCatching { AppWidgetManager.getInstance(appContext) }.getOrNull()
+        val appByComponent = allApps.associateBy { it.componentKey }
+        val appByPackage = allApps.groupBy { it.packageName }
+
+        return placements.map { raw ->
+            val clamped = LauncherLayoutEngine.clampWidgetToGrid(raw, gridSize)
+            val providerInfo: AppWidgetProviderInfo? = if (manager != null) {
+                runCatching { manager.getAppWidgetInfo(clamped.appWidgetId) }.getOrNull()
+                    ?: clamped.providerComponentKey.takeIf { it.isNotBlank() }?.let { key ->
+                        ComponentName.unflattenFromString(key)?.let { target ->
+                            runCatching {
+                                manager.installedProviders.orEmpty().firstOrNull { it.provider == target }
+                            }.getOrNull()
+                        }
+                    }
+            } else {
+                null
+            }
+            val sourceApp = appByComponent[clamped.sourceComponentKey]
+                ?: appByPackage[clamped.sourcePackageName]?.firstOrNull()
+            CellItem.Widget(
+                id = clamped.id,
+                appWidgetId = clamped.appWidgetId,
+                providerInfo = providerInfo,
+                providerComponentKey = clamped.providerComponentKey,
+                sourcePackageName = clamped.sourcePackageName,
+                sourceComponentKey = clamped.sourceComponentKey,
+                sourceApp = sourceApp,
+                page = clamped.page,
+                row = clamped.row,
+                col = clamped.column,
+                spanX = clamped.spanX,
+                spanY = clamped.spanY,
+            )
         }
     }
 
@@ -1567,8 +1693,10 @@ class LauncherViewModel(
     fun setDefaultHomePage(page: Int) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
-        val totalPages = LauncherLayoutEngine.resolveTotalPageCount(
+        val activeWidgets = activeWidgetPlacements(state)
+        val totalPages = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
             placements = activePlacements,
+            widgets = activeWidgets,
             explicitEmptyPages = state.explicitEmptyPages,
         )
         val clamped = page.coerceIn(0, totalPages - 1)
@@ -1580,8 +1708,10 @@ class LauncherViewModel(
     fun reorderHomePages(fromPage: Int, toPage: Int) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
-        val totalPages = LauncherLayoutEngine.resolveTotalPageCount(
+        val activeWidgets = activeWidgetPlacements(state)
+        val totalPages = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
             placements = activePlacements,
+            widgets = activeWidgets,
             explicitEmptyPages = state.explicitEmptyPages,
         )
         val result = LauncherLayoutEngine.reorderHomePages(
@@ -1595,9 +1725,18 @@ class LauncherViewModel(
             gridSize = state.homeGridSize,
             autoArrange = state.autoArrangeHomeOnly,
         )
+        val remappedWidgets = LauncherLayoutEngine.remapWidgetsForPageReorder(
+            widgets = activeWidgets,
+            fromPage = fromPage,
+            toPage = toPage,
+            totalPageCount = totalPages,
+        )
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, result.updatedPlacements)
+            if (activeWidgets.isNotEmpty()) {
+                saveActiveWidgetPlacements(state.launcherMode, remappedWidgets)
+            }
             preferencesRepository.setDefaultHomePage(result.updatedDefaultHomePage)
             preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
         }
@@ -1606,21 +1745,28 @@ class LauncherViewModel(
     fun addEmptyHomePage(): Int {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
-        val result = LauncherLayoutEngine.addEmptyHomePage(
+        val activeWidgets = activeWidgetPlacements(state)
+        val currentTotal = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
             placements = activePlacements,
-            defaultHomePage = state.defaultHomePage,
+            widgets = activeWidgets,
             explicitEmptyPages = state.explicitEmptyPages,
         )
-        explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
+        val newPageIndex = currentTotal
+        val nextEmptyPages = state.explicitEmptyPages + newPageIndex
+        explicitEmptyPagesFlow.value = nextEmptyPages
         viewModelScope.launch {
-            preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
         }
-        return result.updatedPageCount - 1
+        return newPageIndex
     }
 
     fun deleteEmptyHomePage(targetPage: Int) {
         val state = uiState.value
         val activePlacements = activeHomePlacements(state)
+        val activeWidgets = activeWidgetPlacements(state)
+        if (state.launcherMode == LauncherMode.HOME_ONLY && activeWidgets.any { it.page == targetPage }) {
+            return
+        }
         val result = if (state.launcherMode == LauncherMode.HOME_ONLY) {
             LauncherLayoutEngine.deleteEmptyHomePage(
                 placements = activePlacements,
@@ -1636,11 +1782,119 @@ class LauncherViewModel(
                 explicitEmptyPages = state.explicitEmptyPages,
             )
         }
+        val (remainingWidgets, removedWidgetIds) = LauncherLayoutEngine.deleteWidgetsOnPage(
+            widgets = activeWidgets,
+            targetPage = targetPage,
+        )
+        removedWidgetIds.forEach { _orphanedWidgetIds.tryEmit(it) }
         explicitEmptyPagesFlow.value = result.updatedExplicitEmptyPages
         viewModelScope.launch {
             saveActiveHomePlacements(state.launcherMode, result.updatedPlacements)
+            if (activeWidgets.isNotEmpty()) {
+                saveActiveWidgetPlacements(state.launcherMode, remainingWidgets)
+            }
             preferencesRepository.setDefaultHomePage(result.updatedDefaultHomePage)
             preferencesRepository.setExplicitEmptyPages(result.updatedExplicitEmptyPages)
+        }
+    }
+
+    /**
+     * Commits a bound widget onto the active Home grid in place of [sourcePlacement], shifting
+     * overflowing edges inward and cascading displaced app icons rightward (`col + 1`).
+     *
+     * Returns `true` if `autoArrangeHomeOnly` was automatically paused so the caller can show
+     * a subtle snackbar notification.
+     */
+    fun commitBecomeWidget(
+        sourceApp: AppInfo,
+        sourcePlacement: HomeItemPlacement,
+        appWidgetId: Int,
+        providerComponentKey: String,
+        spanX: Int,
+        spanY: Int,
+    ): Boolean {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val activeWidgets = activeWidgetPlacements(state)
+        val newWidget = WidgetPlacement(
+            appWidgetId = appWidgetId,
+            providerComponentKey = providerComponentKey,
+            sourcePackageName = sourceApp.packageName,
+            sourceComponentKey = sourceApp.componentKey,
+            page = sourcePlacement.page,
+            column = sourcePlacement.column,
+            row = sourcePlacement.row,
+            spanX = spanX,
+            spanY = spanY,
+        )
+        val outcome = LauncherLayoutEngine.placeWidgetWithHorizontalCascade(
+            currentPlacements = activePlacements,
+            currentWidgets = activeWidgets,
+            sourcePlacement = sourcePlacement,
+            newWidget = newWidget,
+            gridSize = state.homeGridSize,
+        )
+        val pausedAutoArrange = state.launcherMode == LauncherMode.HOME_ONLY && state.autoArrangeHomeOnly
+        val nextEmptyPages = explicitEmptyPagesFlow.value - outcome.placedWidget.page
+        explicitEmptyPagesFlow.value = nextEmptyPages
+        pendingHomePlacementsFlow.value = state.launcherMode to outcome.updatedPlacements
+        viewModelScope.launch {
+            if (pausedAutoArrange) {
+                preferencesRepository.setAutoArrangeHomeOnly(false)
+            }
+            saveActiveHomePlacements(state.launcherMode, outcome.updatedPlacements)
+            saveActiveWidgetPlacements(state.launcherMode, outcome.updatedWidgets)
+            preferencesRepository.setExplicitEmptyPages(nextEmptyPages)
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === outcome.updatedPlacements) null else current
+            }
+        }
+        return pausedAutoArrange
+    }
+
+    /**
+     * Reverts a placed widget back to its source 1x1 app icon at `(page, col, row)`.
+     * The caller is responsible for calling `RepixelWidgetHost.deleteAppWidgetId(widget.appWidgetId)`.
+     */
+    fun revertWidgetToIcon(widget: CellItem.Widget) {
+        val state = uiState.value
+        val activePlacements = activeHomePlacements(state)
+        val activeWidgets = activeWidgetPlacements(state)
+        val restoredApp = widget.sourceApp
+            ?: LauncherLayoutEngine.findAppByKeyOrPackage(
+                allApps = state.allApps,
+                componentKey = widget.sourceComponentKey,
+                packageName = widget.sourcePackageName,
+            )
+        val (updatedPlacements, updatedWidgets) = LauncherLayoutEngine.revertWidgetToApp(
+            currentPlacements = activePlacements,
+            currentWidgets = activeWidgets,
+            targetWidget = widget.toPlacement(),
+            restoredApp = restoredApp,
+            gridSize = state.homeGridSize,
+        )
+        pendingHomePlacementsFlow.value = state.launcherMode to updatedPlacements
+        viewModelScope.launch {
+            saveActiveHomePlacements(state.launcherMode, updatedPlacements)
+            saveActiveWidgetPlacements(state.launcherMode, updatedWidgets)
+            pendingHomePlacementsFlow.update { current ->
+                if (current?.second === updatedPlacements) null else current
+            }
+        }
+    }
+
+    /**
+     * Removes a placed widget from the Home grid without restoring an app icon.
+     * The caller is responsible for calling `RepixelWidgetHost.deleteAppWidgetId(widget.appWidgetId)`.
+     */
+    fun removeWidget(widget: CellItem.Widget) {
+        val state = uiState.value
+        val activeWidgets = activeWidgetPlacements(state)
+        val remaining = activeWidgets.filterNot {
+            it.id == widget.id || it.appWidgetId == widget.appWidgetId
+        }
+        viewModelScope.launch {
+            saveActiveWidgetPlacements(state.launcherMode, remaining)
         }
     }
 
@@ -2183,6 +2437,13 @@ class LauncherViewModel(
         }
     }
 
+    private fun activeWidgetPlacements(state: LauncherUiState): List<WidgetPlacement> {
+        return when (state.launcherMode) {
+            LauncherMode.APP_DRAWER -> state.homeWidgets.map { it.toPlacement() }
+            LauncherMode.HOME_ONLY -> state.homeOnlyWidgets.map { it.toPlacement() }
+        }
+    }
+
     private suspend fun saveActiveHomePlacements(
         mode: LauncherMode,
         placements: List<HomeItemPlacement>,
@@ -2190,6 +2451,16 @@ class LauncherViewModel(
         when (mode) {
             LauncherMode.APP_DRAWER -> preferencesRepository.setHomeItems(placements)
             LauncherMode.HOME_ONLY -> preferencesRepository.setHomeOnlyItems(placements)
+        }
+    }
+
+    private suspend fun saveActiveWidgetPlacements(
+        mode: LauncherMode,
+        widgets: List<WidgetPlacement>,
+    ) {
+        when (mode) {
+            LauncherMode.APP_DRAWER -> preferencesRepository.setHomeWidgets(widgets)
+            LauncherMode.HOME_ONLY -> preferencesRepository.setHomeOnlyWidgets(widgets)
         }
     }
 
@@ -2233,6 +2504,7 @@ class LauncherViewModel(
         const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
         const val KEY_DEBUG_USE_OPTIMIZED_DRAWER = "debug_use_optimized_drawer"
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
+        const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
         const val INITIAL_WARMUP_CONCURRENCY = 4

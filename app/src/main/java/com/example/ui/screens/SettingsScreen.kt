@@ -213,6 +213,7 @@ fun SettingsScreen(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
     auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
     auraTotalTrackedLaunches: Int = 0,
@@ -371,6 +372,12 @@ fun SettingsScreen(
                                     if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeOptimizedDrawerOpacity(normalized)
+                                    }
+                                },
+                                onToggleExperimentalWidgets = { enabled ->
+                                    if (debugFlags.experimentalWidgetsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleExperimentalWidgets(enabled)
                                     }
                                 },
                                 iconBevelStrength = iconBevelStrength,
@@ -726,6 +733,7 @@ private fun SettingsMainMenu(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     iconBevelSoftGlowEnabled: Boolean = false,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
@@ -851,6 +859,8 @@ private fun SettingsMainMenu(
         onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
         optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+        experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
+        onToggleExperimentalWidgets = onToggleExperimentalWidgets,
         iconBevelStrength = iconBevelStrength,
         iconBevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
         onSelectBevelStrength = onSelectBevelStrength,
@@ -1034,6 +1044,8 @@ private fun ReiDebugSettingsCard(
     onToggleUseOptimizedDrawer: (Boolean) -> Unit,
     optimizedDrawerOpacity: Float,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
+    experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
+    onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
     iconBevelSoftGlowEnabled: Boolean = false,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
@@ -1352,6 +1364,40 @@ private fun ReiDebugSettingsCard(
                             .fillMaxHeight(),
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val experimentalWidgetsTitle = stringResource(R.string.settings_debug_experimental_widgets_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("debug_experimental_widgets_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = experimentalWidgetsTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_experimental_widgets_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = experimentalWidgetsEnabled,
+                    onCheckedChange = onToggleExperimentalWidgets,
+                    modifier = Modifier
+                        .semantics { contentDescription = experimentalWidgetsTitle }
+                        .testTag("debug_experimental_widgets_switch"),
+                )
             }
         }
     }

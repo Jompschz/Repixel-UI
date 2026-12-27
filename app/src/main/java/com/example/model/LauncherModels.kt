@@ -1,5 +1,6 @@
 package com.example.model
 
+import android.appwidget.AppWidgetProviderInfo
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -281,6 +282,77 @@ data class ResolvedHomeItem(
 }
 
 @Immutable
+data class WidgetPlacement(
+    val id: String = UUID.randomUUID().toString(),
+    val appWidgetId: Int,
+    val providerComponentKey: String,
+    val sourcePackageName: String,
+    val sourceComponentKey: String = "",
+    val page: Int,
+    val column: Int,
+    val row: Int,
+    val spanX: Int = 2,
+    val spanY: Int = 2,
+)
+
+sealed interface CellItem {
+    val id: String
+    val page: Int
+    val row: Int
+    val col: Int
+    val spanX: Int
+    val spanY: Int
+
+    @Immutable
+    data class App(
+        val resolvedItem: ResolvedHomeItem,
+    ) : CellItem {
+        override val id: String get() = resolvedItem.id
+        override val page: Int get() = resolvedItem.placement.page
+        override val row: Int get() = resolvedItem.placement.row
+        override val col: Int get() = resolvedItem.placement.column
+        override val spanX: Int get() = 1
+        override val spanY: Int get() = 1
+    }
+
+    @Immutable
+    data class Widget(
+        override val id: String,
+        val appWidgetId: Int,
+        val providerInfo: AppWidgetProviderInfo?,
+        val providerComponentKey: String,
+        val sourcePackageName: String,
+        val sourceComponentKey: String = "",
+        val label: String = "",
+        val sourceApp: AppInfo? = null,
+        override val page: Int,
+        override val row: Int,
+        override val col: Int,
+        override val spanX: Int,
+        override val spanY: Int,
+    ) : CellItem {
+        fun toPlacement(): WidgetPlacement = WidgetPlacement(
+            id = id,
+            appWidgetId = appWidgetId,
+            providerComponentKey = providerComponentKey,
+            sourcePackageName = sourcePackageName,
+            sourceComponentKey = sourceComponentKey,
+            page = page,
+            column = col,
+            row = row,
+            spanX = spanX,
+            spanY = spanY,
+        )
+    }
+}
+
+@Immutable
+data class WidgetContextMenuState(
+    val widget: CellItem.Widget,
+    val anchorBounds: Rect,
+)
+
+@Immutable
 data class HomeContextMenuState(
     val app: AppInfo,
     val placement: HomeItemPlacement? = null,
@@ -349,6 +421,8 @@ data class LauncherUiState(
     val dockSlots: List<AppInfo?> = List(4) { null },
     val homeItems: List<ResolvedHomeItem> = emptyList(),
     val homeOnlyItems: List<ResolvedHomeItem> = emptyList(),
+    val homeWidgets: List<CellItem.Widget> = emptyList(),
+    val homeOnlyWidgets: List<CellItem.Widget> = emptyList(),
     val searchQuery: String = "",
     val launcherMode: LauncherMode = LauncherMode.APP_DRAWER,
     val homeGridSize: HomeGridSize = HomeGridSize.GRID_4X6,

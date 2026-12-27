@@ -3,6 +3,8 @@ package com.example
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -128,11 +130,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.data.LauncherLayoutEngine
 import com.example.data.WallpaperAccessState
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.CellItem
 import com.example.model.DebugFlags
 import com.example.model.DragSource
 import com.example.model.DragState
@@ -156,10 +160,12 @@ import com.example.model.ReiCategoryShapesConfig
 import com.example.model.ResolvedHomeItem
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.model.WidgetContextMenuState
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AppActionsSheet
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.BecomeWidgetPickerSheet
 import com.example.ui.components.DEFAULT_REI_SEED
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.GlobalBlurredWallpaperBackdrop
@@ -196,7 +202,10 @@ import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.UnifiedSearchBar
+import com.example.ui.components.WidgetContextMenu
+import com.example.ui.components.WidgetPickerOption
 import com.example.ui.components.launchGoogleWebSearch
+import com.example.ui.components.loadWidgetPickerOptions
 import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.rememberInvocationHaloController
@@ -219,15 +228,44 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
+import com.example.widgets.RepixelWidgetHost
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private data class PendingWidgetTransform(
+    val sourceApp: AppInfo,
+    val sourcePlacement: HomeItemPlacement,
+    val option: WidgetPickerOption,
+    val appWidgetId: Int,
+)
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: LauncherViewModel by viewModels()
+
+    // Strictly lazy: remains null unless DebugFlags.experimentalWidgetsEnabled is true.
+    private var widgetHostState by mutableStateOf<RepixelWidgetHost?>(null)
+    private var isActivityStarted: Boolean = false
+    private var pendingWidgetTransform: PendingWidgetTransform? = null
+    private var widgetSnackbarNotice by mutableStateOf<Pair<Long, Int>?>(null)
+    private var widgetNoticeNonce: Long = 0L
+
+    private val bindWidgetLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pending = pendingWidgetTransform ?: return@registerForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) {
+            continueAfterWidgetBound(pending)
+        } else {
+            cancelPendingWidgetTransform(showFailureNotice = true)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -236,6 +274,26 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         applyTransparentWallpaperWindow()
+
+        lifecycleScope.launch {
+            viewModel.debugFlags
+                .map { it.experimentalWidgetsEnabled }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    if (enabled) {
+                        if (isActivityStarted) {
+                            ensureWidgetHostStarted()
+                        }
+                    } else {
+                        teardownWidgetHost()
+                    }
+                }
+        }
+        lifecycleScope.launch {
+            viewModel.orphanedWidgetIds.collect { widgetId ->
+                widgetHostState?.deleteAppWidgetId(widgetId)
+            }
+        }
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -355,6 +413,12 @@ class MainActivity : ComponentActivity() {
                     onChangeMorphStartThreshold = viewModel::setMorphStartThreshold,
                     onToggleUseOptimizedDrawer = viewModel::setUseOptimizedDrawer,
                     onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
+                    onToggleExperimentalWidgets = viewModel::setExperimentalWidgetsEnabled,
+                    widgetHost = if (debugFlags.experimentalWidgetsEnabled) widgetHostState else null,
+                    onRequestBecomeWidget = ::beginBecomeWidgetFlow,
+                    onRevertWidgetToIcon = ::handleRevertWidgetToIcon,
+                    onRemoveWidget = ::handleRemoveWidget,
+                    widgetSnackbarNotice = widgetSnackbarNotice,
                     onToggleAuraEnabled = viewModel::setAuraEnabled,
                     onToggleAuraSmartTimeSuggestions = viewModel::setAuraSmartTimeSuggestionsEnabled,
                     onToggleAuraEnhancedAccuracy = viewModel::setAuraEnhancedAccuracyEnabled,
@@ -389,12 +453,170 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        isActivityStarted = true
+        if (viewModel.debugFlags.value.experimentalWidgetsEnabled) {
+            ensureWidgetHostStarted()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         applyTransparentWallpaperWindow()
         viewModel.refreshDefaultLauncherStatus()
         viewModel.refreshWallpaperBlur()
         viewModel.refreshAuraTimeBlock()
+    }
+
+    override fun onStop() {
+        isActivityStarted = false
+        widgetHostState?.stopListening()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        widgetHostState?.stopListening()
+        widgetHostState?.clearViewCache()
+        widgetHostState = null
+        super.onDestroy()
+    }
+
+    @Suppress("DEPRECATION")
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == RepixelWidgetHost.REQUEST_CODE_CONFIGURE_WIDGET) {
+            val pending = pendingWidgetTransform ?: return
+            if (resultCode == Activity.RESULT_OK) {
+                finalizeWidgetPlacement(pending)
+            } else {
+                cancelPendingWidgetTransform(showFailureNotice = false)
+            }
+        }
+    }
+
+    private fun ensureWidgetHostStarted(): RepixelWidgetHost? {
+        if (!viewModel.debugFlags.value.experimentalWidgetsEnabled) return null
+        val host = widgetHostState ?: RepixelWidgetHost(applicationContext).also {
+            widgetHostState = it
+        }
+        if (isActivityStarted) {
+            host.startListening()
+        }
+        return host
+    }
+
+    private fun teardownWidgetHost() {
+        cancelPendingWidgetTransform(showFailureNotice = false)
+        widgetHostState?.stopListening()
+        widgetHostState?.clearViewCache()
+        widgetHostState = null
+    }
+
+    private fun beginBecomeWidgetFlow(
+        sourceApp: AppInfo,
+        sourcePlacement: HomeItemPlacement,
+        option: WidgetPickerOption,
+    ) {
+        if (!viewModel.debugFlags.value.experimentalWidgetsEnabled) return
+        val host = ensureWidgetHostStarted() ?: return
+        val providerComponent = option.providerInfo?.provider
+            ?: ComponentName.unflattenFromString(option.providerComponentKey)
+        if (providerComponent == null) {
+            emitWidgetNotice(R.string.widget_bind_failed_notice)
+            return
+        }
+
+        cancelPendingWidgetTransform(showFailureNotice = false)
+
+        val appWidgetId = host.allocateAppWidgetId()
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            emitWidgetNotice(R.string.widget_bind_failed_notice)
+            return
+        }
+
+        val pending = PendingWidgetTransform(
+            sourceApp = sourceApp,
+            sourcePlacement = sourcePlacement,
+            option = option,
+            appWidgetId = appWidgetId,
+        )
+        val boundImmediately = host.bindAppWidgetIdIfAllowed(appWidgetId, providerComponent)
+        if (boundImmediately) {
+            continueAfterWidgetBound(pending)
+        } else {
+            pendingWidgetTransform = pending
+            runCatching {
+                bindWidgetLauncher.launch(host.createBindIntent(appWidgetId, providerComponent))
+            }.onFailure {
+                cancelPendingWidgetTransform(showFailureNotice = true)
+            }
+        }
+    }
+
+    private fun continueAfterWidgetBound(pending: PendingWidgetTransform) {
+        val host = widgetHostState
+        if (host == null) {
+            cancelPendingWidgetTransform(showFailureNotice = true)
+            return
+        }
+        val providerInfo = pending.option.providerInfo
+            ?: host.getProviderInfo(pending.appWidgetId, pending.option.providerComponentKey)
+        if (providerInfo != null && host.requiresConfiguration(providerInfo)) {
+            pendingWidgetTransform = pending
+            val launched = host.startConfigureActivity(
+                activity = this,
+                appWidgetId = pending.appWidgetId,
+                requestCode = RepixelWidgetHost.REQUEST_CODE_CONFIGURE_WIDGET,
+            )
+            if (!launched) {
+                cancelPendingWidgetTransform(showFailureNotice = true)
+            }
+            return
+        }
+        finalizeWidgetPlacement(pending)
+    }
+
+    private fun finalizeWidgetPlacement(pending: PendingWidgetTransform) {
+        pendingWidgetTransform = null
+        val pausedAutoArrange = viewModel.commitBecomeWidget(
+            sourceApp = pending.sourceApp,
+            sourcePlacement = pending.sourcePlacement,
+            appWidgetId = pending.appWidgetId,
+            providerComponentKey = pending.option.providerComponentKey,
+            spanX = pending.option.spanX,
+            spanY = pending.option.spanY,
+        )
+        if (pausedAutoArrange) {
+            emitWidgetNotice(R.string.widget_auto_arrange_paused_notice)
+        }
+    }
+
+    private fun cancelPendingWidgetTransform(showFailureNotice: Boolean) {
+        val pending = pendingWidgetTransform
+        pendingWidgetTransform = null
+        if (pending != null) {
+            widgetHostState?.deleteAppWidgetId(pending.appWidgetId)
+        }
+        if (showFailureNotice) {
+            emitWidgetNotice(R.string.widget_bind_failed_notice)
+        }
+    }
+
+    private fun handleRevertWidgetToIcon(widget: CellItem.Widget) {
+        widgetHostState?.deleteAppWidgetId(widget.appWidgetId)
+        viewModel.revertWidgetToIcon(widget)
+    }
+
+    private fun handleRemoveWidget(widget: CellItem.Widget) {
+        widgetHostState?.deleteAppWidgetId(widget.appWidgetId)
+        viewModel.removeWidget(widget)
+    }
+
+    private fun emitWidgetNotice(messageResId: Int) {
+        widgetNoticeNonce++
+        widgetSnackbarNotice = widgetNoticeNonce to messageResId
     }
 
 }
@@ -535,6 +757,14 @@ fun RepixelLauncherRoot(
     onChangeMorphStartThreshold: (Float) -> Unit = {},
     onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    widgetHost: RepixelWidgetHost? = null,
+    onRequestBecomeWidget: (AppInfo, HomeItemPlacement, WidgetPickerOption) -> Unit = { _, _, _ -> },
+    onRevertWidgetToIcon: (CellItem.Widget) -> Unit = {},
+    onRemoveWidget: (CellItem.Widget) -> Unit = {},
+    widgetSnackbarNotice: Pair<Long, Int>? = null,
+    hasAppWidgetsOverride: Boolean? = null,
+    widgetPickerOptionsOverride: List<WidgetPickerOption>? = null,
     onToggleAuraEnabled: (Boolean) -> Unit = {},
     onToggleAuraSmartTimeSuggestions: (Boolean) -> Unit = {},
     onToggleAuraEnhancedAccuracy: (Boolean) -> Unit = {},
@@ -594,7 +824,67 @@ fun RepixelLauncherRoot(
     var dropImpactEvent by remember { mutableStateOf<HomeDropImpactEvent?>(null) }
     var dropImpactNonce by remember { mutableLongStateOf(0L) }
     var homeContextMenuState by remember { mutableStateOf<HomeContextMenuState?>(null) }
+    var widgetContextMenuState by remember { mutableStateOf<WidgetContextMenuState?>(null) }
+    var becomeWidgetPickerTarget by remember { mutableStateOf<Pair<AppInfo, HomeItemPlacement>?>(null) }
+    var becomeWidgetPickerOptions by remember { mutableStateOf<List<WidgetPickerOption>?>(null) }
     var shapePickerApp by remember { mutableStateOf<AppInfo?>(null) }
+
+    val activeHomeWidgets = if (debugFlags.experimentalWidgetsEnabled) {
+        uiState.homeWidgets
+    } else {
+        emptyList()
+    }
+    val activeHomeOnlyWidgets = if (debugFlags.experimentalWidgetsEnabled) {
+        uiState.homeOnlyWidgets
+    } else {
+        emptyList()
+    }
+    val activeModeWidgets = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+        activeHomeOnlyWidgets
+    } else {
+        activeHomeWidgets
+    }
+    val activeWidgetBlockedCells = remember(activeModeWidgets, uiState.homeGridSize) {
+        LauncherLayoutEngine.cellItemWidgetsOccupiedCells(activeModeWidgets, uiState.homeGridSize)
+    }
+
+    LaunchedEffect(debugFlags.experimentalWidgetsEnabled, uiState.isDrawerOpen, uiState.isSettingsOpen) {
+        if (!debugFlags.experimentalWidgetsEnabled || uiState.isDrawerOpen || uiState.isSettingsOpen) {
+            widgetContextMenuState = null
+            becomeWidgetPickerTarget = null
+            becomeWidgetPickerOptions = null
+        }
+    }
+
+    LaunchedEffect(
+        becomeWidgetPickerTarget,
+        widgetHost,
+        uiState.homeGridSize,
+        widgetPickerOptionsOverride,
+    ) {
+        val target = becomeWidgetPickerTarget
+        if (target == null) {
+            becomeWidgetPickerOptions = null
+            return@LaunchedEffect
+        }
+        if (widgetPickerOptionsOverride != null) {
+            becomeWidgetPickerOptions = widgetPickerOptionsOverride
+            return@LaunchedEffect
+        }
+        val providers = withContext(Dispatchers.IO) {
+            widgetHost?.getInstalledProvidersForPackage(target.first.packageName).orEmpty()
+        }
+        becomeWidgetPickerOptions = loadWidgetPickerOptions(
+            context = context,
+            providers = providers,
+            gridSize = uiState.homeGridSize,
+        )
+    }
+
+    LaunchedEffect(widgetSnackbarNotice) {
+        val notice = widgetSnackbarNotice ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(context.getString(notice.second))
+    }
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var rootLayoutSize by remember { mutableStateOf(IntSize.Zero) }
     var removeZoneBounds by remember { mutableStateOf<Rect?>(null) }
@@ -1033,6 +1323,7 @@ fun RepixelLauncherRoot(
                     gridSize = uiState.homeGridSize,
                     isHomeOnly = isHomeOnly,
                     autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
+                    blockedCells = activeWidgetBlockedCells,
                 )
                 val committedItem = finalCommitted.firstOrNull { it.id == dragId }
                 val committedPage = committedItem?.placement?.page ?: target.page
@@ -1178,6 +1469,7 @@ fun RepixelLauncherRoot(
                         gridSize = uiState.homeGridSize,
                         isHomeOnly = isHomeOnly,
                         autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
+                        blockedCells = activeWidgetBlockedCells,
                     )
                     previewItems = updated
                     lastAppliedHoverCell = activeDropTarget
@@ -1459,6 +1751,7 @@ fun RepixelLauncherRoot(
                         onChangeMorphStartThreshold = onChangeMorphStartThreshold,
                         onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
                         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+                        onToggleExperimentalWidgets = onToggleExperimentalWidgets,
                         auraSettings = uiState.auraSettings,
                         auraTimeBlock = uiState.auraTimeBlock,
                         auraTotalTrackedLaunches = uiState.auraTotalTrackedLaunches,
@@ -1681,6 +1974,20 @@ fun RepixelLauncherRoot(
                             blurWithDrawerProgress = debugFlags.useOptimizedDrawer,
                             overviewProgress = clampedOverview,
                             isOverviewActive = isOverviewVisible,
+                            widgets = activeHomeWidgets,
+                            widgetHost = widgetHost,
+                            onShowWidgetContextMenu = { widget, anchorBounds ->
+                                if (debugFlags.experimentalWidgetsEnabled &&
+                                    !dragState.isDragging &&
+                                    landingOverlayState == null
+                                ) {
+                                    homeContextMenuState = null
+                                    widgetContextMenuState = WidgetContextMenuState(
+                                        widget = widget,
+                                        anchorBounds = anchorBounds,
+                                    )
+                                }
+                            },
                         )
                     }
 
@@ -1816,6 +2123,20 @@ fun RepixelLauncherRoot(
                             onOpenSettings = onOpenSettings,
                             overviewProgress = clampedOverview,
                             isOverviewActive = isOverviewVisible,
+                            widgets = activeHomeOnlyWidgets,
+                            widgetHost = widgetHost,
+                            onShowWidgetContextMenu = { widget, anchorBounds ->
+                                if (debugFlags.experimentalWidgetsEnabled &&
+                                    !dragState.isDragging &&
+                                    landingOverlayState == null
+                                ) {
+                                    homeContextMenuState = null
+                                    widgetContextMenuState = WidgetContextMenuState(
+                                        widget = widget,
+                                        anchorBounds = anchorBounds,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -2220,8 +2541,9 @@ fun RepixelLauncherRoot(
             } else {
                 uiState.homeItems
             }
-            val overviewPageCount = LauncherLayoutEngine.resolveTotalPageCount(
+            val overviewPageCount = LauncherLayoutEngine.resolveTotalPageCountWithWidgets(
                 placements = activeOverviewItems.map { it.placement },
+                widgets = activeModeWidgets.map { it.toPlacement() },
                 explicitEmptyPages = localExplicitEmptyPages,
             )
             PageOverviewCarousel(
@@ -2315,6 +2637,7 @@ fun RepixelLauncherRoot(
                 allowDeletePopulatedPages = uiState.launcherMode != LauncherMode.HOME_ONLY,
                 iconSizeOption = uiState.appIconSizeOption,
                 homeGridSizePx = homeGridBounds?.size,
+                widgets = activeModeWidgets,
                 modifier = Modifier.graphicsLayer {
                     val safeProgress = overviewProgress.coerceIn(0f, 1f)
                     val entryScale = lerp(1.06f, 1f, safeProgress)
@@ -2357,6 +2680,41 @@ fun RepixelLauncherRoot(
                 bottomSafeClearancePx = menuBottomSafeClearancePx,
                 shortcutsExpanded = uiState.contextMenuShortcutsExpanded,
                 onShortcutsExpandedChanged = onSetContextMenuShortcutsExpanded,
+                highLuminosity = uiState.contextMenuHighLuminosity,
+                experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
+                hasAppWidgetsOverride = hasAppWidgetsOverride,
+                queryAppHasWidgets = { packageName ->
+                    withContext(Dispatchers.IO) {
+                        widgetHost?.getInstalledProvidersForPackage(packageName)?.isNotEmpty() == true
+                    }
+                },
+                onBecomeWidget = { app, placement ->
+                    homeContextMenuState = null
+                    widgetContextMenuState = null
+                    becomeWidgetPickerTarget = app to placement
+                },
+            )
+        }
+
+        val activeWidgetContextMenu = widgetContextMenuState
+        if (activeWidgetContextMenu != null &&
+            debugFlags.experimentalWidgetsEnabled &&
+            !dragState.isDragging &&
+            !uiState.isSettingsOpen &&
+            !uiState.isDrawerOpen
+        ) {
+            WidgetContextMenu(
+                menuState = activeWidgetContextMenu,
+                showRemoveAction = uiState.launcherMode != LauncherMode.HOME_ONLY,
+                onBecomeIcon = { widget ->
+                    widgetContextMenuState = null
+                    onRevertWidgetToIcon(widget)
+                },
+                onRemoveWidget = { widget ->
+                    widgetContextMenuState = null
+                    onRemoveWidget(widget)
+                },
+                onDismiss = { widgetContextMenuState = null },
                 highLuminosity = uiState.contextMenuHighLuminosity,
             )
         }
@@ -2524,6 +2882,33 @@ fun RepixelLauncherRoot(
             )
         }
 
+        val activeWidgetPickerTarget = becomeWidgetPickerTarget
+        val activeWidgetPickerOptions = becomeWidgetPickerOptions
+        if (activeWidgetPickerTarget != null &&
+            activeWidgetPickerOptions != null &&
+            debugFlags.experimentalWidgetsEnabled &&
+            !uiState.isCapturingBlurWallpaper &&
+            !uiState.isSettingsOpen
+        ) {
+            BecomeWidgetPickerSheet(
+                app = activeWidgetPickerTarget.first,
+                options = activeWidgetPickerOptions,
+                getCachedIcon = getCachedIcon,
+                onSelectOption = { selectedOption ->
+                    val target = becomeWidgetPickerTarget
+                    becomeWidgetPickerTarget = null
+                    becomeWidgetPickerOptions = null
+                    if (target != null) {
+                        onRequestBecomeWidget(target.first, target.second, selectedOption)
+                    }
+                },
+                onDismiss = {
+                    becomeWidgetPickerTarget = null
+                    becomeWidgetPickerOptions = null
+                },
+            )
+        }
+
         if (uiState.invocationHaloEnabled && invocationHaloController.isVisible && !uiState.isCapturingBlurWallpaper) {
             InvocationHaloOverlay(
                 controller = invocationHaloController,
@@ -2552,6 +2937,8 @@ fun RepixelLauncherRoot(
             !dragState.isDragging &&
             uiState.selectedAppForMenu == null &&
             homeContextMenuState == null &&
+            widgetContextMenuState == null &&
+            becomeWidgetPickerTarget == null &&
             !isHomeOnlySearchOpen &&
             uiState.realBlurEnabled &&
             uiState.showHomeBlurPrompt

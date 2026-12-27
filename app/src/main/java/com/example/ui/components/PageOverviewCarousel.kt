@@ -96,9 +96,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.ContentScale
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.CellItem
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
@@ -225,6 +229,7 @@ fun PageOverviewCarousel(
     iconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     homeGridSizePx: Size? = null,
     bottomChromeClearanceDp: Dp = 0.dp,
+    widgets: List<CellItem.Widget> = emptyList(),
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -561,8 +566,11 @@ fun PageOverviewCarousel(
                         }
                     } else {
                         val pageItems = itemsByPage[slotIndex].orEmpty()
+                        val pageWidgets = remember(widgets, slotIndex) {
+                            if (widgets.isEmpty()) emptyList() else widgets.filter { it.page == slotIndex }
+                        }
                         val isDefault = slotIndex == defaultHomePage
-                        val isEmpty = pageItems.isEmpty()
+                        val isEmpty = pageItems.isEmpty() && pageWidgets.isEmpty()
                         val canDelete = safePageCount > 1 && (allowDeletePopulatedPages || isEmpty)
 
                         Column(
@@ -730,6 +738,7 @@ fun PageOverviewCarousel(
                             ) {
                                 NativeScaledPagePreviewGrid(
                                     pageItems = pageItems,
+                                    pageWidgets = pageWidgets,
                                     gridSize = gridSize,
                                     iconSizeOption = iconSizeOption,
                                     showHomeAppLabels = showHomeAppLabels,
@@ -1100,6 +1109,7 @@ private fun OverviewActionTile(
 @Composable
 private fun NativeScaledPagePreviewGrid(
     pageItems: List<ResolvedHomeItem>,
+    pageWidgets: List<CellItem.Widget> = emptyList(),
     gridSize: HomeGridSize,
     iconSizeOption: AppIconSizeOption,
     showHomeAppLabels: Boolean,
@@ -1152,7 +1162,7 @@ private fun NativeScaledPagePreviewGrid(
             }
             .padding(horizontal = innerHorizontalPadding, vertical = innerVerticalPadding)
             .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopStart,
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             for (row in 0 until rows) {
@@ -1203,6 +1213,91 @@ private fun NativeScaledPagePreviewGrid(
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Lightweight Material 3 Expressive preview cards for widgets (zero AppWidgetHostView overhead)
+        if (pageWidgets.isNotEmpty()) {
+            val cellStepX = cellWidth + columnSpacing
+            val cellStepY = rowSlotHeight
+            pageWidgets.forEach { widget ->
+                val safeSpanX = widget.spanX.coerceIn(1, columns)
+                val safeSpanY = widget.spanY.coerceIn(1, rows)
+                val safeCol = widget.col.coerceIn(0, (columns - safeSpanX).coerceAtLeast(0))
+                val safeRow = widget.row.coerceIn(0, (rows - safeSpanY).coerceAtLeast(0))
+                val cardWidth = cellWidth * safeSpanX + columnSpacing * (safeSpanX - 1)
+                val cardHeight = rowSlotHeight * safeSpanY
+                val cachedSourceIcon = widget.sourceApp?.let { getCachedIcon(it) }
+                val title = widget.label.ifBlank {
+                    widget.sourceApp?.label ?: widget.sourcePackageName.substringAfterLast('.')
+                }
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .offset(x = cellStepX * safeCol, y = cellStepY * safeRow)
+                        .size(width = cardWidth, height = cardHeight)
+                        .padding(4.dp)
+                        .testTag("overview_widget_preview_${widget.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (cachedSourceIcon != null) {
+                                Image(
+                                    bitmap = cachedSourceIcon.bitmap,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Widgets,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            tonalElevation = 0.dp,
+                            shadowElevation = 0.dp,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.widget_picker_span_badge,
+                                    safeSpanX,
+                                    safeSpanY,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
                 }

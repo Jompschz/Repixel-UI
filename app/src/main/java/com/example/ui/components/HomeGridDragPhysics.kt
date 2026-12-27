@@ -181,6 +181,7 @@ object HomeGridDragPhysics {
         targetRow: Int,
         gridSize: HomeGridSize,
         isHomeOnly: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
         val safePage = targetPage.coerceAtLeast(0)
         val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
@@ -190,7 +191,8 @@ object HomeGridDragPhysics {
         if (existingDragged != null &&
             existingDragged.placement.page == safePage &&
             existingDragged.placement.column == safeCol &&
-            existingDragged.placement.row == safeRow
+            existingDragged.placement.row == safeRow &&
+            Triple(safePage, safeCol, safeRow) !in blockedCells
         ) {
             return workingItems
         }
@@ -223,6 +225,7 @@ object HomeGridDragPhysics {
             targetColumn = safeCol,
             targetRow = safeRow,
             gridSize = gridSize,
+            blockedCells = blockedCells,
         )
 
         return nextPlacements.mapNotNull { placement ->
@@ -298,8 +301,9 @@ object HomeGridDragPhysics {
         gridSize: HomeGridSize,
         isHomeOnly: Boolean,
         autoArrange: Boolean = false,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<ResolvedHomeItem> {
-        if (isHomeOnly && autoArrange) {
+        if (isHomeOnly && autoArrange && blockedCells.isEmpty()) {
             return applyAutoArrangeHover(
                 workingItems = workingItems,
                 activeDraggingItemId = activeDraggingItemId,
@@ -319,6 +323,7 @@ object HomeGridDragPhysics {
             targetRow = targetRow,
             gridSize = gridSize,
             isHomeOnly = isHomeOnly,
+            blockedCells = blockedCells,
         )
     }
 

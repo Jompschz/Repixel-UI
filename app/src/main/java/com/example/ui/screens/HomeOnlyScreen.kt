@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.CellItem
 import com.example.model.DragSource
 import com.example.model.DragState
 import com.example.model.DropTarget
@@ -75,6 +76,8 @@ import com.example.model.HomeNavigationState
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 import com.example.ui.components.AppGridItem
+import com.example.ui.components.WidgetGridHostCell
+import com.example.widgets.RepixelWidgetHost
 import com.example.ui.components.DOCK_INNER_HORIZONTAL_PADDING
 import com.example.ui.components.DOCK_PILL_UNIFORM_PADDING
 import com.example.ui.components.DockBar
@@ -138,6 +141,9 @@ fun HomeOnlyScreen(
     onStartHomeItemDragWithIcon: ((ResolvedHomeItem, Offset, Offset?) -> Unit)? = null,
     onRegisterDraggedIconPosition: (page: Int, column: Int, row: Int, iconTopLeft: Offset) -> Unit = { _, _, _, _ -> },
     onOpenSettings: () -> Unit,
+    widgets: List<CellItem.Widget> = emptyList(),
+    widgetHost: RepixelWidgetHost? = null,
+    onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -162,6 +168,13 @@ fun HomeOnlyScreen(
             Triple(it.placement.page, it.placement.column, it.placement.row)
         }
     }
+    val widgetCellsLookup = remember(widgets, gridSize) {
+        if (widgets.isEmpty()) {
+            emptySet()
+        } else {
+            com.example.data.LauncherLayoutEngine.cellItemWidgetsOccupiedCells(widgets, gridSize)
+        }
+    }
 
     fun isPointOnInteractiveApp(localOffset: Offset): Boolean {
         val rootPos = screenCoords?.relativeOffsetTo(rootCoordinates(), localOffset) ?: localOffset
@@ -172,7 +185,8 @@ fun HomeOnlyScreen(
             val relY = ((rootPos.y - gridRect.top) / gridRect.height).coerceIn(0f, 0.9999f)
             val col = (relX * gridSize.columns).toInt().coerceIn(0, gridSize.columns - 1)
             val row = (relY * gridSize.rows).toInt().coerceIn(0, gridSize.rows - 1)
-            if (itemsByCellLookup.containsKey(Triple(currentPage, col, row))) return true
+            val cellKey = Triple(currentPage, col, row)
+            if (itemsByCellLookup.containsKey(cellKey) || cellKey in widgetCellsLookup) return true
         }
         return false
     }
@@ -189,7 +203,7 @@ fun HomeOnlyScreen(
             .fillMaxSize()
             .background(Color.Transparent)
             .onGloballyPositioned { screenCoords = it }
-            .pointerInput(gridSize, itemsByCellLookup) {
+            .pointerInput(gridSize, itemsByCellLookup, widgetCellsLookup) {
                 detectTapGestures(
                     onTap = { localOffset ->
                         if (currentHomeNavState == HomeNavigationState.EditGrid &&
@@ -244,10 +258,15 @@ fun HomeOnlyScreen(
                     referenceCellWidth = referenceCellWidth,
                 )
 
-                val basePageCount = remember(homeOnlyItems, explicitEmptyPages) {
+                val basePageCount = remember(homeOnlyItems, widgets, explicitEmptyPages) {
                     val maxOccupied = homeOnlyItems.maxOfOrNull { it.placement.page }
+                    val maxWidgetPage = widgets.maxOfOrNull { it.page }
                     val maxExplicit = explicitEmptyPages.maxOfOrNull { it } ?: -1
-                    if (maxOccupied == null && maxExplicit < 0) 0 else maxOf((maxOccupied ?: 0) + 1, maxExplicit + 1)
+                    if (maxOccupied == null && maxWidgetPage == null && maxExplicit < 0) {
+                        0
+                    } else {
+                        maxOf((maxOccupied ?: 0) + 1, (maxWidgetPage ?: 0) + 1, maxExplicit + 1)
+                    }
                 }
                 val pageCount = if (basePageCount == 0) {
                     0
@@ -448,12 +467,28 @@ fun HomeOnlyScreen(
                                             val pageItems = remember(homeOnlyItems, pageIndex) {
                                                 homeOnlyItems.filter { it.placement.page == pageIndex }
                                             }
-                                            val occupiedOnPage = remember(pageItems, activeDraggingItemId) {
-                                                pageItems
-                                                    .asSequence()
-                                                    .filter { it.id != activeDraggingItemId }
-                                                    .map { it.placement.column to it.placement.row }
-                                                    .toSet()
+                                            val pageWidgets = remember(widgets, pageIndex) {
+                                                if (widgets.isEmpty()) emptyList() else widgets.filter { it.page == pageIndex }
+                                            }
+                                            val occupiedOnPage = remember(pageItems, pageWidgets, activeDraggingItemId, gridSize) {
+                                                buildSet {
+                                                    pageItems.forEach { item ->
+                                                        if (item.id != activeDraggingItemId) {
+                                                            add(item.placement.column to item.placement.row)
+                                                        }
+                                                    }
+                                                    pageWidgets.forEach { w ->
+                                                        val sx = w.spanX.coerceIn(1, gridSize.columns)
+                                                        val sy = w.spanY.coerceIn(1, gridSize.rows)
+                                                        val sc = w.col.coerceIn(0, (gridSize.columns - sx).coerceAtLeast(0))
+                                                        val sr = w.row.coerceIn(0, (gridSize.rows - sy).coerceAtLeast(0))
+                                                        for (r in sr until (sr + sy)) {
+                                                            for (c in sc until (sc + sx)) {
+                                                                add(c to r)
+                                                            }
+                                                        }
+                                                    }
+                                                }
                                             }
                                             val density = LocalDensity.current
                                             Box(
@@ -593,6 +628,35 @@ fun HomeOnlyScreen(
                                                                     .size(width = actualCellWidth, height = actualRowHeight)
                                                                     .testTag("home_cell_${pageIndex}_${col}_$row"),
                                                             )
+                                                        }
+                                                    }
+
+                                                    if (pageWidgets.isNotEmpty()) {
+                                                        pageWidgets.forEach { widget ->
+                                                            key(widget.id) {
+                                                                val safeSpanX = widget.spanX.coerceIn(1, columns)
+                                                                val safeSpanY = widget.spanY.coerceIn(1, rows)
+                                                                val safeCol = widget.col.coerceIn(0, (columns - safeSpanX).coerceAtLeast(0))
+                                                                val safeRow = widget.row.coerceIn(0, (rows - safeSpanY).coerceAtLeast(0))
+                                                                val widgetWidth = actualCellWidth * safeSpanX +
+                                                                    actualColumnSpacing * (safeSpanX - 1)
+                                                                val widgetHeight = actualRowHeight * safeSpanY
+                                                                WidgetGridHostCell(
+                                                                    widget = widget,
+                                                                    widthDp = widgetWidth,
+                                                                    heightDp = widgetHeight,
+                                                                    widgetHost = widgetHost,
+                                                                    getCachedIcon = getCachedIcon,
+                                                                    rootCoordinates = rootCoordinates,
+                                                                    onShowWidgetContextMenu = onShowWidgetContextMenu,
+                                                                    modifier = Modifier
+                                                                        .offset(
+                                                                            x = cellStepX * safeCol,
+                                                                            y = cellStepY * safeRow,
+                                                                        )
+                                                                        .size(width = widgetWidth, height = widgetHeight),
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                 }

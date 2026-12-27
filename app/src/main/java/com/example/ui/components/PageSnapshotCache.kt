@@ -13,15 +13,16 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import com.example.model.AppInfo
+import com.example.model.CellItem
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.model.ResolvedHomeItem
 
 /**
  * Frozen bitmap cache for Home screen page previews rendered in [PageOverviewCarousel].
- * Pre-renders each page grid into an [ImageBitmap] using already-cached app icons so
- * HorizontalPager scrolling and zoom transitions never trigger heavy per-cell Compose
- * re-measurements, maintaining smooth FPS even on high display-zoom screens.
+ * Pre-renders each page grid into an [ImageBitmap] using already-cached app icons (and
+ * lightweight Material 3 Expressive preview cards for widgets) so HorizontalPager scrolling
+ * and zoom transitions never inflate live AppWidgetHostViews or trigger heavy re-measurements.
  */
 class HomePageSnapshotCache(
     private val maxEntries: Int = 24,
@@ -38,6 +39,7 @@ class HomePageSnapshotCache(
         accentColor: Color,
         labelColor: Color,
         iconReadyCount: Int,
+        widgets: List<CellItem.Widget> = emptyList(),
     ): String {
         val signature = buildString {
             append(pageIndex).append('|')
@@ -56,6 +58,21 @@ class HomePageSnapshotCache(
                     .append(item.placement.row)
                     .append(';')
             }
+            if (widgets.isNotEmpty()) {
+                append("|W:")
+                widgets.forEach { w ->
+                    append(w.id)
+                        .append(':')
+                        .append(w.col)
+                        .append(',')
+                        .append(w.row)
+                        .append(',')
+                        .append(w.spanX)
+                        .append('x')
+                        .append(w.spanY)
+                        .append(';')
+                }
+            }
         }
         return signature
     }
@@ -71,10 +88,12 @@ class HomePageSnapshotCache(
         labelColor: Color,
         placeholderFill: Color,
         getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+        widgets: List<CellItem.Widget> = emptyList(),
     ): ImageBitmap {
         cache[cacheKey]?.let { return it }
         val rendered = renderPageSnapshotBitmap(
             items = items,
+            widgets = widgets,
             gridSize = gridSize,
             showLabels = showLabels,
             isDefaultHomePage = isDefaultHomePage,
@@ -101,6 +120,7 @@ class HomePageSnapshotCache(
 
 private fun renderPageSnapshotBitmap(
     items: List<ResolvedHomeItem>,
+    widgets: List<CellItem.Widget>,
     gridSize: HomeGridSize,
     showLabels: Boolean,
     isDefaultHomePage: Boolean,
@@ -153,6 +173,85 @@ private fun renderPageSnapshotBitmap(
         color = labelColor.toArgb()
         textSize = 11.5f
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+    }
+
+    // Draw lightweight Material 3 Expressive preview cards for widgets (zero AppWidgetHostView overhead)
+    if (widgets.isNotEmpty()) {
+        val widgetCardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = placeholderFill.copy(alpha = 0.88f).toArgb()
+            style = Paint.Style.FILL
+        }
+        val widgetPillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor.copy(alpha = 0.22f).toArgb()
+            style = Paint.Style.FILL
+        }
+        val widgetTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = labelColor.toArgb()
+            textSize = 13f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val widgetSpanPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = labelColor.copy(alpha = 0.78f).toArgb()
+            textSize = 10.5f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+
+        for (widget in widgets) {
+            val safeSpanX = widget.spanX.coerceIn(1, gridSize.columns)
+            val safeSpanY = widget.spanY.coerceIn(1, gridSize.rows)
+            val col = widget.col.coerceIn(0, (gridSize.columns - safeSpanX).coerceAtLeast(0))
+            val row = widget.row.coerceIn(0, (gridSize.rows - safeSpanY).coerceAtLeast(0))
+            val inset = 5f
+            val cardRect = RectF(
+                gridLeft + col * cellWidth + inset,
+                gridTop + row * cellHeight + inset,
+                gridLeft + (col + safeSpanX) * cellWidth - inset,
+                gridTop + (row + safeSpanY) * cellHeight - inset,
+            )
+            canvas.drawRoundRect(cardRect, 18f, 18f, widgetCardPaint)
+
+            val miniIconSize = minOf(24f, (cardRect.height() - 16f).coerceAtLeast(16f))
+            val iconLeft = cardRect.left + 10f
+            val iconTop = cardRect.top + 10f
+            val iconDst = RectF(iconLeft, iconTop, iconLeft + miniIconSize, iconTop + miniIconSize)
+            val cachedWidgetAppIcon = widget.sourceApp?.let { getCachedIcon(it) }
+            if (cachedWidgetAppIcon != null) {
+                runCatching {
+                    canvas.drawBitmap(cachedWidgetAppIcon.bitmap.asAndroidBitmap(), null, iconDst, bitmapPaint)
+                }
+            } else {
+                canvas.drawCircle(iconDst.centerX(), iconDst.centerY(), miniIconSize / 2f, widgetPillPaint)
+            }
+
+            val title = widget.label.ifBlank {
+                widget.sourceApp?.label ?: widget.sourcePackageName.substringAfterLast('.')
+            }
+            val textStartX = iconDst.right + 7f
+            val availW = (cardRect.right - textStartX - 8f).coerceAtLeast(18f)
+            val ellipsizedTitle = TextUtils.ellipsize(
+                title,
+                widgetTitlePaint,
+                availW,
+                TextUtils.TruncateAt.END,
+            ).toString()
+            val titleBaseline = iconDst.centerY() - (widgetTitlePaint.descent() + widgetTitlePaint.ascent()) / 2f
+            canvas.drawText(ellipsizedTitle, textStartX, titleBaseline, widgetTitlePaint)
+
+            val spanText = "${safeSpanX}×${safeSpanY}"
+            if (cardRect.height() >= 54f) {
+                val badgeW = widgetSpanPaint.measureText(spanText) + 12f
+                val badgeH = 18f
+                val badgeRect = RectF(
+                    cardRect.left + 10f,
+                    cardRect.bottom - badgeH - 8f,
+                    (cardRect.left + 10f + badgeW).coerceAtMost(cardRect.right - 8f),
+                    cardRect.bottom - 8f,
+                )
+                canvas.drawRoundRect(badgeRect, 8f, 8f, widgetPillPaint)
+                val spanBaseline = badgeRect.centerY() - (widgetSpanPaint.descent() + widgetSpanPaint.ascent()) / 2f
+                canvas.drawText(spanText, badgeRect.left + 6f, spanBaseline, widgetSpanPaint)
+            }
+        }
     }
 
     for (item in items) {

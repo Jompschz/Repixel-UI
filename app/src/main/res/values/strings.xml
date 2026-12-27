@@ -352,4 +352,18 @@
     <string name="aura_reset_history_dialog_message">This clears all locally counted app launches across every time block. Aura will start learning from scratch.</string>
     <string name="aura_reset_history_confirm">Reset</string>
     <string name="aura_reset_history_cancel">Cancel</string>
+
+    <!-- Experimental Widgets & Become Widget -->
+    <string name="settings_debug_experimental_widgets_title">Experimental widgets</string>
+    <string name="settings_debug_experimental_widgets_desc">Enable Android widgets and the \"Become widget\" icon menu (experimental).</string>
+    <string name="context_menu_become_widget">Become widget</string>
+    <string name="context_menu_become_icon">Become icon</string>
+    <string name="context_menu_remove_widget">Remove</string>
+    <string name="widget_picker_title">Choose a widget</string>
+    <string name="widget_picker_subtitle">%1$s widgets</string>
+    <string name="widget_picker_span_badge">%1$d×%2$d</string>
+    <string name="widget_picker_empty">No widgets available for this app.</string>
+    <string name="widget_bind_failed_notice">Could not add widget</string>
+    <string name="widget_auto_arrange_paused_notice">Auto-arrange paused for widgets</string>
+    <string name="cd_widget_container">%1$s widget</string>
 </resources>

@@ -1,10 +1,12 @@
 package com.example.data
 
 import com.example.model.AppInfo
+import com.example.model.CellItem
 import com.example.model.DragSource
 import com.example.model.HomeGridSize
 import com.example.model.HomeItemPlacement
 import com.example.model.ResolvedHomeItem
+import com.example.model.WidgetPlacement
 import java.util.UUID
 
 data class DockDropOutcome(
@@ -17,6 +19,12 @@ data class PageManagementResult(
     val updatedDefaultHomePage: Int,
     val updatedExplicitEmptyPages: Set<Int>,
     val updatedPageCount: Int,
+)
+
+data class BecomeWidgetResult(
+    val updatedPlacements: List<HomeItemPlacement>,
+    val updatedWidgets: List<WidgetPlacement>,
+    val placedWidget: WidgetPlacement,
 )
 
 object LauncherLayoutEngine {
@@ -609,11 +617,26 @@ object LauncherLayoutEngine {
         targetColumn: Int,
         targetRow: Int,
         gridSize: HomeGridSize,
+        blockedCells: Set<Triple<Int, Int, Int>> = emptySet(),
     ): List<HomeItemPlacement> {
-        val safePage = targetPage.coerceAtLeast(0)
-        val safeCol = targetColumn.coerceIn(0, gridSize.columns - 1)
-        val safeRow = targetRow.coerceIn(0, gridSize.rows - 1)
-        val targetCell = Triple(safePage, safeCol, safeRow)
+        val rawPage = targetPage.coerceAtLeast(0)
+        val rawCol = targetColumn.coerceIn(0, gridSize.columns - 1)
+        val rawRow = targetRow.coerceIn(0, gridSize.rows - 1)
+        val rawTarget = Triple(rawPage, rawCol, rawRow)
+        val targetCell = if (rawTarget !in blockedCells) {
+            rawTarget
+        } else {
+            findNearestFreeCell(
+                occupied = blockedCells,
+                preferredPage = rawPage,
+                preferredCol = rawCol,
+                preferredRow = rawRow,
+                gridSize = gridSize,
+            )
+        }
+        val safePage = targetCell.first
+        val safeCol = targetCell.second
+        val safeRow = targetCell.third
 
         val remaining = currentPlacements.filterNot { it.id == draggedPlacement.id }
         val cellMap = LinkedHashMap<Triple<Int, Int, Int>, HomeItemPlacement>(remaining.size + 1)
@@ -623,11 +646,11 @@ object LauncherLayoutEngine {
                 item.column.coerceIn(0, gridSize.columns - 1),
                 item.row.coerceIn(0, gridSize.rows - 1),
             )
-            if (cell !in cellMap) {
+            if (cell !in cellMap && cell !in blockedCells) {
                 cellMap[cell] = item
             } else {
                 val fallback = findNearestFreeCell(
-                    occupied = cellMap.keys,
+                    occupied = cellMap.keys + blockedCells,
                     preferredPage = cell.first,
                     preferredCol = cell.second,
                     preferredRow = cell.third,
@@ -657,12 +680,20 @@ object LauncherLayoutEngine {
             var curRow = safeRow
 
             while (true) {
-                val nextCell = nextReadingOrderCell(
+                var nextCell = nextReadingOrderCell(
                     page = curPage,
                     column = curCol,
                     row = curRow,
                     gridSize = gridSize,
                 )
+                while (nextCell in blockedCells) {
+                    nextCell = nextReadingOrderCell(
+                        page = nextCell.first,
+                        column = nextCell.second,
+                        row = nextCell.third,
+                        gridSize = gridSize,
+                    )
+                }
                 val movedCarry = carry.copy(
                     page = nextCell.first,
                     column = nextCell.second,
@@ -1063,5 +1094,358 @@ object LauncherLayoutEngine {
             candidate = UUID.randomUUID().toString()
         }
         return candidate
+    }
+
+    /**
+     * Clamps a [WidgetPlacement] so its span and anchor cell stay strictly within [gridSize].
+     */
+    fun clampWidgetToGrid(
+        widget: WidgetPlacement,
+        gridSize: HomeGridSize,
+    ): WidgetPlacement {
+        val safeSpanX = widget.spanX.coerceIn(1, gridSize.columns)
+        val safeSpanY = widget.spanY.coerceIn(1, gridSize.rows)
+        val safeCol = widget.column.coerceIn(0, (gridSize.columns - safeSpanX).coerceAtLeast(0))
+        val safeRow = widget.row.coerceIn(0, (gridSize.rows - safeSpanY).coerceAtLeast(0))
+        return widget.copy(
+            page = widget.page.coerceAtLeast(0),
+            column = safeCol,
+            row = safeRow,
+            spanX = safeSpanX,
+            spanY = safeSpanY,
+        )
+    }
+
+    fun widgetFootprintCells(
+        page: Int,
+        column: Int,
+        row: Int,
+        spanX: Int,
+        spanY: Int,
+        gridSize: HomeGridSize,
+    ): Set<Triple<Int, Int, Int>> {
+        val safePage = page.coerceAtLeast(0)
+        val safeSpanX = spanX.coerceIn(1, gridSize.columns)
+        val safeSpanY = spanY.coerceIn(1, gridSize.rows)
+        val safeCol = column.coerceIn(0, (gridSize.columns - safeSpanX).coerceAtLeast(0))
+        val safeRow = row.coerceIn(0, (gridSize.rows - safeSpanY).coerceAtLeast(0))
+        return buildSet {
+            for (r in safeRow until (safeRow + safeSpanY)) {
+                for (c in safeCol until (safeCol + safeSpanX)) {
+                    add(Triple(safePage, c, r))
+                }
+            }
+        }
+    }
+
+    fun widgetOccupiedCells(
+        widgets: List<WidgetPlacement>,
+        gridSize: HomeGridSize,
+    ): Set<Triple<Int, Int, Int>> {
+        if (widgets.isEmpty()) return emptySet()
+        return buildSet {
+            for (widget in widgets) {
+                addAll(
+                    widgetFootprintCells(
+                        page = widget.page,
+                        column = widget.column,
+                        row = widget.row,
+                        spanX = widget.spanX,
+                        spanY = widget.spanY,
+                        gridSize = gridSize,
+                    )
+                )
+            }
+        }
+    }
+
+    fun cellItemWidgetsOccupiedCells(
+        widgets: List<CellItem.Widget>,
+        gridSize: HomeGridSize,
+    ): Set<Triple<Int, Int, Int>> {
+        if (widgets.isEmpty()) return emptySet()
+        return buildSet {
+            for (widget in widgets) {
+                addAll(
+                    widgetFootprintCells(
+                        page = widget.page,
+                        column = widget.col,
+                        row = widget.row,
+                        spanX = widget.spanX,
+                        spanY = widget.spanY,
+                        gridSize = gridSize,
+                    )
+                )
+            }
+        }
+    }
+
+    fun resolveTotalPageCountWithWidgets(
+        placements: List<HomeItemPlacement>,
+        widgets: List<WidgetPlacement>,
+        explicitEmptyPages: Set<Int> = emptySet(),
+    ): Int {
+        val maxAppPage = placements.maxOfOrNull { it.page.coerceAtLeast(0) } ?: 0
+        val maxWidgetPage = widgets.maxOfOrNull { it.page.coerceAtLeast(0) } ?: 0
+        val maxExplicit = explicitEmptyPages.maxOfOrNull { it.coerceAtLeast(0) } ?: -1
+        return maxOf(1, maxAppPage + 1, maxWidgetPage + 1, maxExplicit + 1)
+    }
+
+    /**
+     * Transforms [sourcePlacement] into [newWidget]:
+     * 1. Removes [sourcePlacement] from [currentPlacements].
+     * 2. Places the widget at `(page, row, col)`, shifting left to `gridCols - spanX` if it
+     *    overflows the right edge and shifting upward to `gridRows - spanY` if it overflows
+     *    the bottom edge so it stays on the same page.
+     * 3. Avoids overlapping any existing widget (finding the nearest non-overlapping footprint
+     *    on the same page, or on a subsequent page as a safe fallback).
+     * 4. Displaces every overlapping app icon rightward (`col + 1`) in cascading reading order,
+     *    skipping widget footprint cells so no app is ever lost or hidden beneath a widget.
+     */
+    fun placeWidgetWithHorizontalCascade(
+        currentPlacements: List<HomeItemPlacement>,
+        currentWidgets: List<WidgetPlacement>,
+        sourcePlacement: HomeItemPlacement,
+        newWidget: WidgetPlacement,
+        gridSize: HomeGridSize,
+    ): BecomeWidgetResult {
+        val remainingApps = currentPlacements.filterNot { it.id == sourcePlacement.id }
+        val existingWidgets = currentWidgets
+            .filterNot { it.id == newWidget.id || it.appWidgetId == newWidget.appWidgetId }
+            .map { clampWidgetToGrid(it, gridSize) }
+
+        val clampedDesired = clampWidgetToGrid(
+            widget = newWidget.copy(
+                page = sourcePlacement.page.coerceAtLeast(0),
+                column = sourcePlacement.column,
+                row = sourcePlacement.row,
+            ),
+            gridSize = gridSize,
+        )
+
+        val existingWidgetCells = widgetOccupiedCells(existingWidgets, gridSize)
+        val finalAnchor = findNearestNonOverlappingWidgetAnchor(
+            existingWidgetCells = existingWidgetCells,
+            preferredPage = clampedDesired.page,
+            preferredCol = clampedDesired.column,
+            preferredRow = clampedDesired.row,
+            spanX = clampedDesired.spanX,
+            spanY = clampedDesired.spanY,
+            gridSize = gridSize,
+        )
+        val placedWidget = clampedDesired.copy(
+            page = finalAnchor.first,
+            column = finalAnchor.second,
+            row = finalAnchor.third,
+        )
+        val updatedWidgets = existingWidgets + placedWidget
+        val allBlockedCells = widgetOccupiedCells(updatedWidgets, gridSize)
+        val placedFootprint = widgetFootprintCells(
+            page = placedWidget.page,
+            column = placedWidget.column,
+            row = placedWidget.row,
+            spanX = placedWidget.spanX,
+            spanY = placedWidget.spanY,
+            gridSize = gridSize,
+        )
+
+        val overlappingApps = remainingApps
+            .filter { Triple(it.page, it.column, it.row) in placedFootprint }
+            .sortedWith(compareBy({ it.page }, { it.row }, { it.column }))
+        val stationaryApps = remainingApps.filterNot { Triple(it.page, it.column, it.row) in placedFootprint }
+
+        val cellMap = LinkedHashMap<Triple<Int, Int, Int>, HomeItemPlacement>(remainingApps.size)
+        for (app in stationaryApps) {
+            val cell = Triple(
+                app.page.coerceAtLeast(0),
+                app.column.coerceIn(0, gridSize.columns - 1),
+                app.row.coerceIn(0, gridSize.rows - 1),
+            )
+            if (cell !in cellMap && cell !in allBlockedCells) {
+                cellMap[cell] = app
+            } else {
+                val fallback = findNearestFreeCell(
+                    occupied = cellMap.keys + allBlockedCells,
+                    preferredPage = cell.first,
+                    preferredCol = cell.second,
+                    preferredRow = cell.third,
+                    gridSize = gridSize,
+                )
+                cellMap[fallback] = app.copy(
+                    page = fallback.first,
+                    column = fallback.second,
+                    row = fallback.third,
+                )
+            }
+        }
+
+        // Cascade each displaced app +1 column rightward (wrapping safely and skipping widget cells)
+        for (displacedApp in overlappingApps) {
+            var carry = displacedApp
+            var curPage = displacedApp.page
+            var curCol = displacedApp.column
+            var curRow = displacedApp.row
+
+            while (true) {
+                var nextCell = nextReadingOrderCell(
+                    page = curPage,
+                    column = curCol,
+                    row = curRow,
+                    gridSize = gridSize,
+                )
+                while (nextCell in allBlockedCells) {
+                    nextCell = nextReadingOrderCell(
+                        page = nextCell.first,
+                        column = nextCell.second,
+                        row = nextCell.third,
+                        gridSize = gridSize,
+                    )
+                }
+                val movedCarry = carry.copy(
+                    page = nextCell.first,
+                    column = nextCell.second,
+                    row = nextCell.third,
+                )
+                val bumped = cellMap.remove(nextCell)
+                cellMap[nextCell] = movedCarry
+                if (bumped == null) break
+                carry = bumped
+                curPage = nextCell.first
+                curCol = nextCell.second
+                curRow = nextCell.third
+            }
+        }
+
+        return BecomeWidgetResult(
+            updatedPlacements = cellMap.values.toList(),
+            updatedWidgets = updatedWidgets,
+            placedWidget = placedWidget,
+        )
+    }
+
+    /**
+     * Reverts [targetWidget] back into a 1x1 app icon at its anchor cell `(page, col, row)`.
+     */
+    fun revertWidgetToApp(
+        currentPlacements: List<HomeItemPlacement>,
+        currentWidgets: List<WidgetPlacement>,
+        targetWidget: WidgetPlacement,
+        restoredApp: AppInfo?,
+        gridSize: HomeGridSize,
+    ): Pair<List<HomeItemPlacement>, List<WidgetPlacement>> {
+        val remainingWidgets = currentWidgets.filterNot {
+            it.id == targetWidget.id || it.appWidgetId == targetWidget.appWidgetId
+        }
+        if (restoredApp == null) {
+            return currentPlacements to remainingWidgets
+        }
+        val existingIds = currentPlacements.map { it.id }.toMutableSet()
+        val restoredPlacement = HomeItemPlacement(
+            packageName = restoredApp.packageName,
+            componentKey = restoredApp.componentKey,
+            page = targetWidget.page.coerceAtLeast(0),
+            column = targetWidget.column.coerceIn(0, gridSize.columns - 1),
+            row = targetWidget.row.coerceIn(0, gridSize.rows - 1),
+            id = nextUniqueId(existingIds),
+        )
+        val blocked = widgetOccupiedCells(remainingWidgets, gridSize)
+        val updatedPlacements = placeWithHorizontalRightCascade(
+            currentPlacements = currentPlacements,
+            draggedPlacement = restoredPlacement,
+            targetPage = restoredPlacement.page,
+            targetColumn = restoredPlacement.column,
+            targetRow = restoredPlacement.row,
+            gridSize = gridSize,
+            blockedCells = blocked,
+        )
+        return updatedPlacements to remainingWidgets
+    }
+
+    fun remapWidgetsForPageReorder(
+        widgets: List<WidgetPlacement>,
+        fromPage: Int,
+        toPage: Int,
+        totalPageCount: Int,
+    ): List<WidgetPlacement> {
+        if (widgets.isEmpty()) return emptyList()
+        val safeTotal = totalPageCount.coerceAtLeast(1)
+        val safeFrom = fromPage.coerceIn(0, safeTotal - 1)
+        val safeTo = toPage.coerceIn(0, safeTotal - 1)
+        if (safeFrom == safeTo) return widgets
+        val order = (0 until safeTotal).toMutableList()
+        val moved = order.removeAt(safeFrom)
+        order.add(safeTo, moved)
+        val oldToNew = order.withIndex().associate { (newIdx, oldIdx) -> oldIdx to newIdx }
+        return widgets.map { widget ->
+            val mapped = oldToNew[widget.page.coerceAtLeast(0)] ?: widget.page
+            if (mapped == widget.page) widget else widget.copy(page = mapped)
+        }
+    }
+
+    fun deleteWidgetsOnPage(
+        widgets: List<WidgetPlacement>,
+        targetPage: Int,
+    ): Pair<List<WidgetPlacement>, List<Int>> {
+        if (widgets.isEmpty()) return emptyList<WidgetPlacement>() to emptyList()
+        val removedIds = widgets.filter { it.page == targetPage }.map { it.appWidgetId }
+        val remaining = widgets
+            .filterNot { it.page == targetPage }
+            .map { widget ->
+                if (widget.page > targetPage) widget.copy(page = widget.page - 1) else widget
+            }
+        return remaining to removedIds
+    }
+
+    private fun findNearestNonOverlappingWidgetAnchor(
+        existingWidgetCells: Set<Triple<Int, Int, Int>>,
+        preferredPage: Int,
+        preferredCol: Int,
+        preferredRow: Int,
+        spanX: Int,
+        spanY: Int,
+        gridSize: HomeGridSize,
+    ): Triple<Int, Int, Int> {
+        val maxCol = (gridSize.columns - spanX).coerceAtLeast(0)
+        val maxRow = (gridSize.rows - spanY).coerceAtLeast(0)
+        fun fitsAt(page: Int, col: Int, row: Int): Boolean {
+            for (r in row until (row + spanY)) {
+                for (c in col until (col + spanX)) {
+                    if (Triple(page, c, r) in existingWidgetCells) return false
+                }
+            }
+            return true
+        }
+
+        if (fitsAt(preferredPage, preferredCol, preferredRow)) {
+            return Triple(preferredPage, preferredCol, preferredRow)
+        }
+
+        val samePageCandidates = buildList {
+            for (r in 0..maxRow) {
+                for (c in 0..maxCol) {
+                    if (fitsAt(preferredPage, c, r)) {
+                        val dc = c - preferredCol
+                        val dr = r - preferredRow
+                        add((dc * dc + dr * dr) to Triple(preferredPage, c, r))
+                    }
+                }
+            }
+        }
+        if (samePageCandidates.isNotEmpty()) {
+            return samePageCandidates
+                .sortedWith(compareBy({ it.first }, { it.second.third }, { it.second.second }))
+                .first()
+                .second
+        }
+
+        var page = preferredPage + 1
+        while (true) {
+            for (r in 0..maxRow) {
+                for (c in 0..maxCol) {
+                    if (fitsAt(page, c, r)) return Triple(page, c, r)
+                }
+            }
+            page++
+        }
     }
 }

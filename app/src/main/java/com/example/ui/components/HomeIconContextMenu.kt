@@ -52,6 +52,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveCircle
 import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -237,6 +238,10 @@ fun HomeIconContextMenu(
     shortcutsExpanded: Boolean = false,
     onShortcutsExpandedChanged: (Boolean) -> Unit = {},
     highLuminosity: Boolean = false,
+    experimentalWidgetsEnabled: Boolean = false,
+    hasAppWidgetsOverride: Boolean? = null,
+    queryAppHasWidgets: (suspend (String) -> Boolean)? = null,
+    onBecomeWidget: (AppInfo, HomeItemPlacement) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -253,6 +258,35 @@ fun HomeIconContextMenu(
     }
     LaunchedEffect(menuState.app.packageName, shortcutsOverride) {
         loadedShortcuts = shortcutsOverride ?: loadAppShortcuts(context, menuState.app.packageName)
+    }
+
+    var canBecomeWidget by remember(
+        menuState.app.packageName,
+        menuState.placement,
+        experimentalWidgetsEnabled,
+        hasAppWidgetsOverride,
+    ) {
+        mutableStateOf(
+            if (experimentalWidgetsEnabled && menuState.placement != null) {
+                hasAppWidgetsOverride ?: false
+            } else {
+                false
+            }
+        )
+    }
+    LaunchedEffect(
+        menuState.app.packageName,
+        menuState.placement,
+        experimentalWidgetsEnabled,
+        hasAppWidgetsOverride,
+    ) {
+        if (!experimentalWidgetsEnabled || menuState.placement == null) {
+            canBecomeWidget = false
+        } else if (hasAppWidgetsOverride != null) {
+            canBecomeWidget = hasAppWidgetsOverride
+        } else {
+            canBecomeWidget = queryAppHasWidgets?.invoke(menuState.app.packageName) ?: false
+        }
     }
 
     var isShortcutsExpanded by remember(menuState, shortcutsExpanded) {
@@ -335,12 +369,17 @@ fun HomeIconContextMenu(
 
         val initialEstimatedHeightPx = with(density) {
             val baseHeight = ACTION_CAPSULE_HEIGHT
+            val becomeWidgetExtra = if (canBecomeWidget && menuState.placement != null) {
+                ACTION_CAPSULE_HEIGHT + BLOCK_VERTICAL_GAP
+            } else {
+                0.dp
+            }
             val shortcutsExtra = when {
                 loadedShortcuts.isEmpty() -> 0.dp
                 isShortcutsExpanded -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
                 else -> 64.dp
             }
-            (baseHeight + shortcutsExtra + CARET_HEIGHT).toPx()
+            (baseHeight + becomeWidgetExtra + shortcutsExtra + CARET_HEIGHT).toPx()
         }
 
         var measuredMenuSize by remember(menuState) { mutableStateOf(IntSize.Zero) }
@@ -532,6 +571,43 @@ fun HomeIconContextMenu(
                 )
             }
 
+            val becomeWidgetPlacement = menuState.placement
+            val showBecomeWidgetCard = experimentalWidgetsEnabled && canBecomeWidget && becomeWidgetPlacement != null
+
+            @Composable
+            fun BecomeWidgetActionCard() {
+                if (!showBecomeWidgetCard || becomeWidgetPlacement == null) return
+                Surface(
+                    shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
+                    color = blockContainerColor,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = ACTION_CAPSULE_HEIGHT)
+                        .testTag("context_menu_become_widget_card"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        ExpressiveMenuActionRow(
+                            icon = Icons.Rounded.Widgets,
+                            label = stringResource(R.string.context_menu_become_widget),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            testTag = "context_menu_become_widget",
+                            onClick = {
+                                RepixelHaptics.performSubtleTick(view, haptic)
+                                onDismiss()
+                                onBecomeWidget(menuState.app, becomeWidgetPlacement)
+                            },
+                        )
+                    }
+                }
+            }
+
             if (placeAbove) {
                 if (loadedShortcuts.isNotEmpty()) {
                     ShortcutsExpandableBlock(
@@ -559,9 +635,19 @@ fun HomeIconContextMenu(
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
                 }
 
+                if (showBecomeWidgetCard) {
+                    BecomeWidgetActionCard()
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                }
+
                 ActionAndUtilityRow()
             } else {
                 ActionAndUtilityRow()
+
+                if (showBecomeWidgetCard) {
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                    BecomeWidgetActionCard()
+                }
 
                 if (loadedShortcuts.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))

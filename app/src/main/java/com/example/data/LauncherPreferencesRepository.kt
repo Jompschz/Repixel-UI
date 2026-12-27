@@ -18,6 +18,7 @@ import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
+import com.example.model.WidgetPlacement
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -67,6 +68,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val DYNAMIC_ICONS_ENABLED = booleanPreferencesKey("dynamic_icons_enabled")
         val EXPLICIT_EMPTY_PAGES_JSON = stringPreferencesKey("explicit_empty_pages_json")
         val HOME_ONLY_AUTO_ARRANGE = booleanPreferencesKey("home_only_auto_arrange")
+        val HOME_WIDGETS_JSON = stringPreferencesKey("home_widgets_json")
+        val HOME_ONLY_WIDGETS_JSON = stringPreferencesKey("home_only_widgets_json")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -183,6 +186,16 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val autoArrangeHomeOnly: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.HOME_ONLY_AUTO_ARRANGE] ?: false
+    }
+
+    val homeWidgets: Flow<List<WidgetPlacement>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_WIDGETS_JSON]
+        if (raw.isNullOrBlank()) emptyList() else decodeWidgetsJson(raw)
+    }
+
+    val homeOnlyWidgets: Flow<List<WidgetPlacement>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.HOME_ONLY_WIDGETS_JSON]
+        if (raw.isNullOrBlank()) emptyList() else decodeWidgetsJson(raw)
     }
 
     val invocationHaloEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
@@ -510,6 +523,18 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun setHomeWidgets(widgets: List<WidgetPlacement>) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_WIDGETS_JSON] = encodeWidgetsJson(widgets)
+        }
+    }
+
+    suspend fun setHomeOnlyWidgets(widgets: List<WidgetPlacement>) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.HOME_ONLY_WIDGETS_JSON] = encodeWidgetsJson(widgets)
+        }
+    }
+
     companion object {
         const val MAX_DOCK_APPS = 4
         private const val DELIMITER = "|"
@@ -606,6 +631,65 @@ class LauncherPreferencesRepository(private val context: Context) {
                     }
                 }
             }.getOrDefault(emptySet())
+        }
+
+        fun encodeWidgetsJson(widgets: List<WidgetPlacement>): String {
+            val array = JSONArray()
+            widgets.forEach { widget ->
+                val obj = JSONObject()
+                    .put("id", widget.id)
+                    .put("appWidgetId", widget.appWidgetId)
+                    .put("providerComponentKey", widget.providerComponentKey)
+                    .put("sourcePackageName", widget.sourcePackageName)
+                    .put("sourceComponentKey", widget.sourceComponentKey)
+                    .put("page", widget.page)
+                    .put("column", widget.column)
+                    .put("row", widget.row)
+                    .put("spanX", widget.spanX)
+                    .put("spanY", widget.spanY)
+                array.put(obj)
+            }
+            return array.toString()
+        }
+
+        fun decodeWidgetsJson(raw: String): List<WidgetPlacement> {
+            return runCatching {
+                val array = JSONArray(raw)
+                val seenIds = mutableSetOf<String>()
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val appWidgetId = obj.optInt("appWidgetId", -1)
+                        val sourcePackageName = obj.optString("sourcePackageName", "")
+                        val providerComponentKey = obj.optString("providerComponentKey", "")
+                        if (appWidgetId < 0 || sourcePackageName.isBlank()) continue
+                        val rawId = obj.optString("id", "").trim()
+                        val widgetId = if (rawId.isNotEmpty() && seenIds.add(rawId)) {
+                            rawId
+                        } else {
+                            var generated = UUID.randomUUID().toString()
+                            while (!seenIds.add(generated)) {
+                                generated = UUID.randomUUID().toString()
+                            }
+                            generated
+                        }
+                        add(
+                            WidgetPlacement(
+                                id = widgetId,
+                                appWidgetId = appWidgetId,
+                                providerComponentKey = providerComponentKey,
+                                sourcePackageName = sourcePackageName,
+                                sourceComponentKey = obj.optString("sourceComponentKey", ""),
+                                page = obj.optInt("page", 0).coerceAtLeast(0),
+                                column = obj.optInt("column", 0).coerceAtLeast(0),
+                                row = obj.optInt("row", 0).coerceAtLeast(0),
+                                spanX = obj.optInt("spanX", 2).coerceAtLeast(1),
+                                spanY = obj.optInt("spanY", 2).coerceAtLeast(1),
+                            )
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
         }
     }
 }
