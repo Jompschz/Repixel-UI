@@ -137,7 +137,7 @@ val LocalThemedIconsEnabled = compositionLocalOf { false }
  * the active [enabledAccentShapes] pool (excluding [baseShape]).
  *
  * When [categoryShapesEnabled] is true, [AppShapeCategory.GAME] resolves to [IconShape.SQUIRCLE]
- * and [AppShapeCategory.SYSTEM] resolves to [IconShape.COOKIE_4_SIDED].
+ * and [AppShapeCategory.SYSTEM] resolves to [IconShape.COOKIE_6_SIDED].
  */
 fun resolveReiIconShape(
     packageName: String,
@@ -151,7 +151,7 @@ fun resolveReiIconShape(
     if (categoryShapesEnabled) {
         when (appCategory) {
             AppShapeCategory.GAME -> return IconShape.SQUIRCLE
-            AppShapeCategory.SYSTEM -> return IconShape.COOKIE_4_SIDED
+            AppShapeCategory.SYSTEM -> return IconShape.COOKIE_6_SIDED
             AppShapeCategory.DEFAULT -> Unit
         }
     }
@@ -256,7 +256,6 @@ private val IconShapeScaleSpringSpec = spring<Float>(
 private val CachedIconPolygons: Map<IconShape, RoundedPolygon> = mapOf(
     IconShape.CIRCLE to buildNormalizedCirclePolygon(),
     IconShape.SQUIRCLE to buildNormalizedSquirclePolygon(),
-    IconShape.COOKIE_4_SIDED to buildNormalizedCookie4Polygon(),
     IconShape.COOKIE_6_SIDED to buildNormalizedCookie6Polygon(),
     IconShape.COOKIE_12_SIDED to buildNormalizedCookie12Polygon(),
     IconShape.ROUNDED_HEXAGON to buildNormalizedRoundedHexagonPolygon(),
@@ -304,7 +303,6 @@ fun IconShape.toComposeShape(): Shape = CachedIconComposeShapes.getValue(this)
 fun IconShape.labelResId(): Int = when (this) {
     IconShape.CIRCLE -> R.string.icon_shape_circle
     IconShape.SQUIRCLE -> R.string.icon_shape_squircle
-    IconShape.COOKIE_4_SIDED -> R.string.icon_shape_cookie_4_sided
     IconShape.COOKIE_6_SIDED -> R.string.icon_shape_cookie_6_sided
     IconShape.COOKIE_12_SIDED -> R.string.icon_shape_cookie_12_sided
     IconShape.ROUNDED_HEXAGON -> R.string.icon_shape_rounded_hexagon
@@ -312,7 +310,6 @@ fun IconShape.labelResId(): Int = when (this) {
 }
 
 internal fun IconShape.morphRotationImpulseDegrees(): Float = when (this) {
-    IconShape.COOKIE_4_SIDED -> -45f
     IconShape.COOKIE_6_SIDED -> -60f
     IconShape.COOKIE_12_SIDED -> -30f
     IconShape.ROUNDED_HEXAGON -> -30f
@@ -331,19 +328,6 @@ private fun buildNormalizedSquirclePolygon(): RoundedPolygon {
         height = 2f,
         rounding = CornerRounding(radius = 0.64f, smoothing = 0.85f),
     ).normalized()
-}
-
-private fun buildNormalizedCookie4Polygon(): RoundedPolygon {
-    return RoundedPolygon.star(
-        numVerticesPerRadius = 4,
-        radius = 1f,
-        innerRadius = 0.72f,
-        rounding = CornerRounding(radius = 0.34f, smoothing = 0.55f),
-        innerRounding = CornerRounding(radius = 0.24f, smoothing = 0.45f),
-    ).rotatedAndScaledNormalized(
-        degrees = 45f,
-        insetScale = 1.00f,
-    )
 }
 
 private fun buildNormalizedCookie6Polygon(): RoundedPolygon {

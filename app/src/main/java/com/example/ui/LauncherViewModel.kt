@@ -136,8 +136,15 @@ class LauncherViewModel(
 
     val reiBaseShape: StateFlow<IconShape> = _globalIconShape.asStateFlow()
 
+    private val _reiManuallyDisabledAccentShapes = MutableStateFlow(
+        loadSavedReiManuallyDisabledAccentShapes(baseShape = _globalIconShape.value)
+    )
+
     private val _reiEnabledAccentShapes = MutableStateFlow(
-        loadSavedReiEnabledAccentShapes(baseShape = _globalIconShape.value)
+        resolveReiEnabledAccentShapes(
+            baseShape = _globalIconShape.value,
+            manuallyDisabled = _reiManuallyDisabledAccentShapes.value,
+        )
     )
     val reiEnabledAccentShapes: StateFlow<Set<IconShape>> = _reiEnabledAccentShapes.asStateFlow()
 
@@ -265,17 +272,27 @@ class LauncherViewModel(
         val oldBaseShape = _globalIconShape.value
         if (oldBaseShape == newBaseShape) return
 
-        val remainingAccents = _reiEnabledAccentShapes.value - newBaseShape
-        val updatedAccents = if (remainingAccents.isEmpty()) {
-            setOf(oldBaseShape)
+        val currentDisabled = _reiManuallyDisabledAccentShapes.value
+        val candidateAccents = IconShape.entries.filterTo(LinkedHashSet()) { shape ->
+            shape != newBaseShape && shape !in currentDisabled
+        }
+        val (updatedDisabled, updatedAccents) = if (candidateAccents.isEmpty()) {
+            // Preserve the invariant of at least 1 active accent shape (2 total shapes)
+            // when every non-base shape was previously disabled.
+            (currentDisabled - oldBaseShape) to linkedSetOf(oldBaseShape)
         } else {
-            remainingAccents
+            currentDisabled to candidateAccents
         }
         _globalIconShape.value = newBaseShape
+        _reiManuallyDisabledAccentShapes.value = updatedDisabled
         _reiEnabledAccentShapes.value = updatedAccents
         uiShapePrefs.edit()
             .putString(KEY_REI_BASE_SHAPE, newBaseShape.name)
             .putStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, updatedAccents.map { it.name }.toSet())
+            .putStringSet(
+                KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES,
+                updatedDisabled.map { it.name }.toSet(),
+            )
             .apply()
     }
 
@@ -283,16 +300,25 @@ class LauncherViewModel(
         val currentBase = _globalIconShape.value
         if (shape == currentBase) return
         val currentAccents = _reiEnabledAccentShapes.value - currentBase
-        val updated = if (shape in currentAccents) {
+        val updatedDisabled = if (shape in currentAccents) {
             // Always keep at least 1 accent shape (2 total shapes: base + >=1 accent).
             if (currentAccents.size <= 1) return
-            currentAccents - shape
+            _reiManuallyDisabledAccentShapes.value + shape
         } else {
-            currentAccents + shape
+            _reiManuallyDisabledAccentShapes.value - shape
         }
-        _reiEnabledAccentShapes.value = updated
+        val updatedAccents = resolveReiEnabledAccentShapes(
+            baseShape = currentBase,
+            manuallyDisabled = updatedDisabled,
+        )
+        _reiManuallyDisabledAccentShapes.value = updatedDisabled
+        _reiEnabledAccentShapes.value = updatedAccents
         uiShapePrefs.edit()
-            .putStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, updated.map { it.name }.toSet())
+            .putStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, updatedAccents.map { it.name }.toSet())
+            .putStringSet(
+                KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES,
+                updatedDisabled.map { it.name }.toSet(),
+            )
             .apply()
     }
 
@@ -441,19 +467,41 @@ class LauncherViewModel(
         return IconShape.fromPersistedName(savedName)
     }
 
-    private fun loadSavedReiEnabledAccentShapes(baseShape: IconShape): Set<IconShape> {
-        val defaultAccents = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape }
-        val savedNames = when {
+    private fun loadSavedReiManuallyDisabledAccentShapes(baseShape: IconShape): Set<IconShape> {
+        if (uiShapePrefs.contains(KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES)) {
+            val savedNames = uiShapePrefs
+                .getStringSet(KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES, null)
+                .orEmpty()
+            return savedNames
+                .mapNotNull { raw -> IconShape.entries.firstOrNull { it.name == raw } }
+                .toCollection(LinkedHashSet())
+        }
+        val legacyEnabledNames = when {
             uiShapePrefs.contains(KEY_REI_ENABLED_ACCENT_SHAPES) ->
                 uiShapePrefs.getStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, null).orEmpty()
             uiShapePrefs.contains(KEY_REI_ENABLED_SHAPES) ->
                 uiShapePrefs.getStringSet(KEY_REI_ENABLED_SHAPES, null).orEmpty()
-            else -> return defaultAccents
+            else -> return emptySet()
         }
-        val parsed = savedNames
+        val parsedEnabled = legacyEnabledNames
             .mapNotNull { raw -> IconShape.entries.firstOrNull { it.name == raw } }
             .filterTo(LinkedHashSet()) { it != baseShape }
-        return parsed.ifEmpty { defaultAccents }
+        if (parsedEnabled.isEmpty()) return emptySet()
+        return IconShape.entries.filterTo(LinkedHashSet()) { shape ->
+            shape != baseShape && shape !in parsedEnabled
+        }
+    }
+
+    private fun resolveReiEnabledAccentShapes(
+        baseShape: IconShape,
+        manuallyDisabled: Set<IconShape>,
+    ): Set<IconShape> {
+        val enabled = IconShape.entries.filterTo(LinkedHashSet()) { shape ->
+            shape != baseShape && shape !in manuallyDisabled
+        }
+        return enabled.ifEmpty {
+            IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape }
+        }
     }
 
     private val allAppsFlow = MutableStateFlow<List<AppInfo>>(emptyList())
@@ -1862,6 +1910,7 @@ class LauncherViewModel(
         const val KEY_REI_BASE_SHAPE_PROBABILITY = "rei_base_shape_probability"
         const val KEY_REI_BASE_SHAPE = "rei_base_shape"
         const val KEY_REI_ENABLED_ACCENT_SHAPES = "rei_enabled_accent_shapes"
+        const val KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES = "rei_manually_disabled_accent_shapes"
         const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
         const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
         const val KEY_REI_CATEGORY_SHAPES_ENABLED = "rei_category_shapes_enabled"

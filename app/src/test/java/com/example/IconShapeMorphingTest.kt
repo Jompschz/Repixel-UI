@@ -131,7 +131,7 @@ class IconShapeMorphingTest {
 
     @Test
     fun allSixIconShapes_areNormalizedAndCached() {
-        assertEquals(7, IconShape.entries.size)
+        assertEquals(6, IconShape.entries.size)
         val bounds = FloatArray(4)
 
         IconShape.entries.forEach { shape ->
@@ -360,7 +360,6 @@ class IconShapeMorphingTest {
     fun iconShape_visualScaleMatchesExpectedOpticalCompensation() {
         assertEquals(1.00f, IconShape.CIRCLE.visualScale, 0.0001f)
         assertEquals(0.99f, IconShape.SQUIRCLE.visualScale, 0.0001f)
-        assertEquals(1.06f, IconShape.COOKIE_4_SIDED.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.SLANTED_PILL.visualScale, 0.0001f)
         assertEquals(1.04f, IconShape.ROUNDED_HEXAGON.visualScale, 0.0001f)
         assertEquals(1.07f, IconShape.COOKIE_12_SIDED.visualScale, 0.0001f)
@@ -370,8 +369,8 @@ class IconShapeMorphingTest {
     @Test
     fun iconShape_fromPersistedNameMigratesLegacyShapesSafely() {
         assertEquals(IconShape.ROUNDED_HEXAGON, IconShape.fromPersistedName("PILL_ARCH"))
+        assertEquals(IconShape.COOKIE_6_SIDED, IconShape.fromPersistedName("COOKIE_4_SIDED"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("CLOVER_4_LEAF"))
-        assertEquals(IconShape.COOKIE_4_SIDED, IconShape.fromPersistedName("COOKIE_4_SIDED"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("SOFT_DIAMOND"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("DIAMOND"))
         assertEquals(IconShape.SLANTED_PILL, IconShape.fromPersistedName("TEARDROP"))
@@ -1345,7 +1344,7 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("rei_accent_shape_check_circle", useUnmergedTree = true)
             .assertDoesNotExist()
 
-        // All 6 accent shapes start checked with corner check badge visible
+        // All 5 accent shapes start checked with corner check badge visible
         IconShape.entries.filter { it != baseShape }.forEach { shape ->
             composeRule.onNodeWithTag("rei_accent_shape_option_${shape.name.lowercase()}")
                 .assertIsDisplayed()
@@ -1357,9 +1356,8 @@ class IconShapeMorphingTest {
             ).assertIsDisplayed()
         }
 
-        // Disable 5 accents, leaving only SQUIRCLE as the sole accent shape
+        // Disable 4 accents, leaving only SQUIRCLE as the sole accent shape
         listOf(
-            IconShape.COOKIE_4_SIDED,
             IconShape.COOKIE_6_SIDED,
             IconShape.COOKIE_12_SIDED,
             IconShape.ROUNDED_HEXAGON,
@@ -1485,10 +1483,9 @@ class IconShapeMorphingTest {
             initialVm.reiEnabledAccentShapes.value,
         )
 
-        // Disable 5 accents, leaving only COOKIE_12_SIDED as the single active accent
+        // Disable 4 accents, leaving only COOKIE_12_SIDED as the single active accent
         listOf(
             IconShape.SQUIRCLE,
-            IconShape.COOKIE_4_SIDED,
             IconShape.COOKIE_6_SIDED,
             IconShape.ROUNDED_HEXAGON,
             IconShape.SLANTED_PILL,
@@ -1523,19 +1520,65 @@ class IconShapeMorphingTest {
         )
 
         // Add SQUIRCLE as a second accent, then switch baseShape to SQUIRCLE:
-        // SQUIRCLE is removed from accents, CIRCLE remains (no promotion needed since non-empty)
+        // SQUIRCLE is removed from accents, while old base (COOKIE_12_SIDED) returns to accents alongside CIRCLE
         initialVm.toggleReiAccentShape(IconShape.SQUIRCLE)
         assertEquals(setOf(IconShape.CIRCLE, IconShape.SQUIRCLE), initialVm.reiEnabledAccentShapes.value)
         initialVm.setReiBaseShape(IconShape.SQUIRCLE)
         assertEquals(IconShape.SQUIRCLE, initialVm.globalIconShape.value)
         assertEquals(IconShape.SQUIRCLE, initialVm.reiBaseShape.value)
-        assertEquals(setOf(IconShape.CIRCLE), initialVm.reiEnabledAccentShapes.value)
+        assertEquals(setOf(IconShape.CIRCLE, IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
+
+        // Switching back to CIRCLE restores SQUIRCLE to accents and keeps COOKIE_12_SIDED active
+        initialVm.setReiBaseShape(IconShape.CIRCLE)
+        assertEquals(IconShape.CIRCLE, initialVm.globalIconShape.value)
+        assertEquals(setOf(IconShape.SQUIRCLE, IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
 
         // Reloading ViewModel preserves globalIconShape, reiBaseShape, and reiEnabledAccentShapes
         val reloadedVm = LauncherViewModel(app)
-        assertEquals(IconShape.SQUIRCLE, reloadedVm.globalIconShape.value)
-        assertEquals(IconShape.SQUIRCLE, reloadedVm.reiBaseShape.value)
-        assertEquals(setOf(IconShape.CIRCLE), reloadedVm.reiEnabledAccentShapes.value)
+        assertEquals(IconShape.CIRCLE, reloadedVm.globalIconShape.value)
+        assertEquals(IconShape.CIRCLE, reloadedVm.reiBaseShape.value)
+        assertEquals(setOf(IconShape.SQUIRCLE, IconShape.COOKIE_12_SIDED), reloadedVm.reiEnabledAccentShapes.value)
+    }
+
+    @Test
+    fun launcherViewModel_remembersManuallyDisabledAccentsAfterLeavingGlobalBase() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        // User manually turns off ROUNDED_HEXAGON in REI accents
+        vm.toggleReiAccentShape(IconShape.ROUNDED_HEXAGON)
+        assertFalse(IconShape.ROUNDED_HEXAGON in vm.reiEnabledAccentShapes.value)
+
+        // User selects ROUNDED_HEXAGON as global base shape
+        vm.setReiBaseShape(IconShape.ROUNDED_HEXAGON)
+        assertEquals(IconShape.ROUNDED_HEXAGON, vm.reiBaseShape.value)
+        assertTrue(IconShape.CIRCLE in vm.reiEnabledAccentShapes.value)
+
+        // Simulate process restart while ROUNDED_HEXAGON is still the global base shape
+        val reloadedAtDisabledBase = LauncherViewModel(app)
+        assertEquals(IconShape.ROUNDED_HEXAGON, reloadedAtDisabledBase.reiBaseShape.value)
+
+        // Leaving ROUNDED_HEXAGON behind for SQUIRCLE must NOT re-enable ROUNDED_HEXAGON
+        reloadedAtDisabledBase.setReiBaseShape(IconShape.SQUIRCLE)
+        assertEquals(IconShape.SQUIRCLE, reloadedAtDisabledBase.reiBaseShape.value)
+        assertFalse(IconShape.ROUNDED_HEXAGON in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
+        assertTrue(IconShape.CIRCLE in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
+
+        // Leaving SQUIRCLE (which was never disabled) for CIRCLE restores SQUIRCLE but keeps ROUNDED_HEXAGON off
+        reloadedAtDisabledBase.setReiBaseShape(IconShape.CIRCLE)
+        assertTrue(IconShape.SQUIRCLE in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
+        assertFalse(IconShape.ROUNDED_HEXAGON in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
+
+        // If user manually re-enables ROUNDED_HEXAGON, future base switches keep it active again
+        reloadedAtDisabledBase.toggleReiAccentShape(IconShape.ROUNDED_HEXAGON)
+        assertTrue(IconShape.ROUNDED_HEXAGON in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
+        reloadedAtDisabledBase.setReiBaseShape(IconShape.ROUNDED_HEXAGON)
+        reloadedAtDisabledBase.setReiBaseShape(IconShape.CIRCLE)
+        assertTrue(IconShape.ROUNDED_HEXAGON in reloadedAtDisabledBase.reiEnabledAccentShapes.value)
     }
 
     @Test
@@ -1570,9 +1613,8 @@ class IconShapeMorphingTest {
                         onSelectReiBaseShape = { nextBase ->
                             val oldBase = baseShape
                             if (nextBase != oldBase) {
-                                val remaining = accentShapes - nextBase
                                 baseShape = nextBase
-                                accentShapes = remaining.ifEmpty { setOf(oldBase) }
+                                accentShapes = (accentShapes - nextBase) + oldBase
                             }
                         },
                         reiEnabledAccentShapes = accentShapes,
@@ -1611,8 +1653,13 @@ class IconShapeMorphingTest {
 
         composeRule.onNodeWithTag("rei_accent_shapes_picker").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("rei_min_shapes_warning").assertDoesNotExist()
+        assertEquals(
+            setOf(IconShape.SQUIRCLE, IconShape.COOKIE_6_SIDED, IconShape.ROUNDED_HEXAGON),
+            accentShapes,
+        )
 
-        // Uncheck COOKIE_6_SIDED -> leaves 1 accent (SQUIRCLE), hides its check, shows min-2 warning
+        // Uncheck ROUNDED_HEXAGON and COOKIE_6_SIDED -> leaves 1 accent (SQUIRCLE), hides its check, shows min-2 warning
+        composeRule.onNodeWithTag("rei_accent_shape_option_rounded_hexagon").performScrollTo().performClick()
         composeRule.onNodeWithTag("rei_accent_shape_option_cookie_6_sided").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(setOf(IconShape.SQUIRCLE), accentShapes)
@@ -1979,7 +2026,7 @@ class IconShapeMorphingTest {
         val systemApp = AppInfo("Settings", "com.android.settings", "Main", AppShapeCategory.SYSTEM)
         val regularApp = AppInfo("Notes", "com.example.notes", "Main", AppShapeCategory.DEFAULT)
 
-        // When category shapes toggle is enabled, games -> SQUIRCLE and system -> COOKIE_4_SIDED
+        // When category shapes toggle is enabled, games -> SQUIRCLE and system -> COOKIE_6_SIDED ("Cookie")
         assertEquals(
             IconShape.SQUIRCLE,
             resolveEffectiveIconShape(
@@ -1996,7 +2043,7 @@ class IconShapeMorphingTest {
             ),
         )
         assertEquals(
-            IconShape.COOKIE_4_SIDED,
+            IconShape.COOKIE_6_SIDED,
             resolveEffectiveIconShape(
                 componentKey = systemApp.componentKey,
                 packageName = systemApp.packageName,
