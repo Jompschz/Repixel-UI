@@ -7,17 +7,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
- * In-memory compliant store for per-package Aura signals (notification counts, priority flags,
- * media playback state, and quick-preview snippets).
- *
- * Cross-app NotificationListenerService integration is intentionally omitted for Google Play
- * Creator Program compliance; callers and tests can update or clear records locally without
- * requesting BIND_NOTIFICATION_LISTENER_SERVICE.
+ * In-memory store for per-package Aura signals (notification counts, priority flags,
+ * media playback state, and quick-preview snippets) populated by [com.example.service.AuraNotificationListenerService].
  */
 object AuraSignalStore {
 
     private val _records = MutableStateFlow<Map<String, AppAuraRecord>>(emptyMap())
     val records: StateFlow<Map<String, AppAuraRecord>> = _records.asStateFlow()
+
+    fun replaceAll(recordsByPackage: Map<String, AppAuraRecord>) {
+        _records.value = recordsByPackage.filterValues { record ->
+            record.notificationCount > 0 || record.isMediaPlaying
+        }
+    }
 
     fun updateRecord(packageName: String, record: AppAuraRecord) {
         if (packageName.isBlank()) return

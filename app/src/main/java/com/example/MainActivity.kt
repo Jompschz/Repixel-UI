@@ -292,6 +292,7 @@ class MainActivity : ComponentActivity() {
                     onCommitHomePlacements = viewModel::commitWorkingHomePlacements,
                     onDropOnDockSlot = viewModel::dropOnDockSlot,
                     onRemoveFromHome = viewModel::removeFromHome,
+                    onAddAppToHome = viewModel::addAppToHome,
                     onHomeNavigationStateChanged = viewModel::setHomeNavigationState,
                     onSetDefaultHomePage = viewModel::setDefaultHomePage,
                     onReorderHomePages = viewModel::reorderHomePages,
@@ -345,6 +346,7 @@ class MainActivity : ComponentActivity() {
                     onToggleAuraShowInDrawer = viewModel::setAuraShowInDrawer,
                     onToggleAuraPulseEnabled = viewModel::setAuraPulseEnabled,
                     onClearAppAura = viewModel::clearAppAura,
+                    onSetContextMenuShortcutsExpanded = viewModel::setContextMenuShortcutsExpanded,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
                     onCompleteInitialSetup = viewModel::completeInitialSetup,
@@ -460,6 +462,7 @@ fun RepixelLauncherRoot(
     onCommitHomePlacements: ((List<HomeItemPlacement>, DragSource, Int?) -> Unit)? = null,
     onDropOnDockSlot: (AppInfo, DragSource, HomeItemPlacement?, Int?, Int) -> Unit = { _, _, _, _, _ -> },
     onRemoveFromHome: (HomeItemPlacement) -> Unit = {},
+    onAddAppToHome: (AppInfo, Int) -> Unit = { _, _ -> },
     onHomeNavigationStateChanged: (HomeNavigationState) -> Unit = {},
     onSetDefaultHomePage: (Int) -> Unit = {},
     onReorderHomePages: (fromPage: Int, toPage: Int) -> Unit = { _, _ -> },
@@ -513,6 +516,7 @@ fun RepixelLauncherRoot(
     onToggleAuraShowInDrawer: (Boolean) -> Unit = {},
     onToggleAuraPulseEnabled: (Boolean) -> Unit = {},
     onClearAppAura: (String) -> Unit = {},
+    onSetContextMenuShortcutsExpanded: (Boolean) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isDarkTheme: Boolean = false,
     initialSetupState: InitialSetupState = InitialSetupState.Completed,
@@ -2250,12 +2254,19 @@ fun RepixelLauncherRoot(
                 onAppInfo = { app -> onOpenAppInfo(app) },
                 onEditShape = { app -> shapePickerApp = app },
                 onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
+                onAddToHome = { app ->
+                    onAddAppToHome(app, currentHomePage)
+                    invocationHaloController.retractAndCancel()
+                    onCloseDrawer()
+                },
                 onUninstall = { app -> onUninstallApp(app) },
                 onDismiss = { homeContextMenuState = null },
                 bottomSafeClearancePx = menuBottomSafeClearancePx,
                 auraEnabled = uiState.auraSettings.enabled,
                 auraRecord = uiState.appAuraMap[activeContextMenu.app.packageName],
                 onClearAppNotifications = { app -> onClearAppAura(app.packageName) },
+                shortcutsExpanded = uiState.contextMenuShortcutsExpanded,
+                onShortcutsExpandedChanged = onSetContextMenuShortcutsExpanded,
             )
         }
 

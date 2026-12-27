@@ -20,7 +20,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Shortcut
+import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
@@ -72,11 +72,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -112,7 +109,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
-private val MENU_WIDTH = 236.dp
+private val MAX_MENU_WIDTH = 280.dp
+private val SECONDARY_PILL_WIDTH = 98.dp
+private val ACTION_CAPSULE_HEIGHT = 52.dp
 private val BLOCK_CORNER_RADIUS = 24.dp
 private val ROW_CORNER_RADIUS = 18.dp
 private val BLOCK_VERTICAL_GAP = 5.dp
@@ -123,45 +122,26 @@ private const val MAX_DISPLAYED_SHORTCUTS = 4
 
 /**
  * Computes the horizontal center (in local menu coordinates) for the caret pointer so that it
- * aligns with the pressed icon center while always staying anchored on a flat solid surface:
- * - On full-width cards, clamped inside the outer rounded corners.
- * - On the 2-capsule top row (used when the menu sits below the icon, or above the icon in the
- *   App Drawer when no lower cards are visible), clamped strictly inside either the left capsule
- *   (Category) or the right capsule (Info) so it never floats over the center gap or curved corners.
+ * aligns with the pressed icon center while always staying strictly anchored on the main action
+ * capsule body (never over rounded corners or onto the secondary utility pill).
  */
 internal fun computeCaretLocalX(
     anchorCenterXPx: Float,
     menuLeftXPx: Float,
-    menuWidthPx: Float,
-    topCapsulesGapPx: Float,
+    mainCapsuleLeftLocalPx: Float,
+    mainCapsuleWidthPx: Float,
     cornerRadiusPx: Float,
     caretWidthPx: Float,
-    attachesToTwoCapsules: Boolean,
     cornerOverlapTolerancePx: Float = 0f,
 ): Float {
     val rawLocalX = anchorCenterXPx - menuLeftXPx
     val edgeInsetPx = (cornerRadiusPx + caretWidthPx / 2f - cornerOverlapTolerancePx)
         .coerceAtLeast(caretWidthPx / 2f)
-
-    if (!attachesToTwoCapsules) {
-        val fullMin = edgeInsetPx
-        val fullMax = (menuWidthPx - edgeInsetPx).coerceAtLeast(fullMin)
-        return rawLocalX.coerceIn(fullMin, fullMax)
-    }
-
-    val halfMenuPx = menuWidthPx / 2f
-    val capsuleWidthPx = ((menuWidthPx - topCapsulesGapPx) / 2f).coerceAtLeast(caretWidthPx)
-    val leftMin = edgeInsetPx.coerceAtMost(capsuleWidthPx / 2f)
-    val leftMax = (capsuleWidthPx - edgeInsetPx).coerceAtLeast(leftMin)
-    val rightCapsuleStartPx = capsuleWidthPx + topCapsulesGapPx
-    val rightMin = (rightCapsuleStartPx + edgeInsetPx).coerceAtMost(rightCapsuleStartPx + capsuleWidthPx / 2f)
-    val rightMax = (menuWidthPx - edgeInsetPx).coerceAtLeast(rightMin)
-
-    return if (rawLocalX <= halfMenuPx) {
-        rawLocalX.coerceIn(leftMin, leftMax)
-    } else {
-        rawLocalX.coerceIn(rightMin, rightMax)
-    }
+    val minLocalX = (mainCapsuleLeftLocalPx + edgeInsetPx)
+        .coerceAtMost(mainCapsuleLeftLocalPx + mainCapsuleWidthPx / 2f)
+    val maxLocalX = (mainCapsuleLeftLocalPx + mainCapsuleWidthPx - edgeInsetPx)
+        .coerceAtLeast(minLocalX)
+    return rawLocalX.coerceIn(minLocalX, maxLocalX)
 }
 
 @Immutable
@@ -249,6 +229,7 @@ fun HomeIconContextMenu(
     onAppInfo: (AppInfo) -> Unit,
     onEditShape: (AppInfo) -> Unit = {},
     onRemoveFromHome: (HomeItemPlacement) -> Unit = {},
+    onAddToHome: (AppInfo) -> Unit = {},
     onUninstall: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -259,6 +240,8 @@ fun HomeIconContextMenu(
     auraEnabled: Boolean = false,
     auraRecord: AppAuraRecord? = null,
     onClearAppNotifications: (AppInfo) -> Unit = {},
+    shortcutsExpanded: Boolean = false,
+    onShortcutsExpandedChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -267,6 +250,8 @@ fun HomeIconContextMenu(
     val scope = rememberCoroutineScope()
 
     val canShowRemoveFromHome = menuState.placement != null && showRemoveFromHome
+    val canShowAddToHome = !menuState.isFromHome
+    val hasMainActionCard = canShowRemoveFromHome || canShowAddToHome
     val showNotificationPreview = auraEnabled && auraRecord != null && auraRecord.notificationCount > 0
 
     var loadedShortcuts by remember(menuState.app.packageName, shortcutsOverride) {
@@ -276,8 +261,8 @@ fun HomeIconContextMenu(
         loadedShortcuts = shortcutsOverride ?: loadAppShortcuts(context, menuState.app.packageName)
     }
 
-    var isShortcutsExpanded by remember(menuState, canShowRemoveFromHome) {
-        mutableStateOf(!canShowRemoveFromHome)
+    var isShortcutsExpanded by remember(menuState, shortcutsExpanded) {
+        mutableStateOf(shortcutsExpanded)
     }
     var isDismissing by remember(menuState) { mutableStateOf(false) }
 
@@ -338,8 +323,13 @@ fun HomeIconContextMenu(
     ) {
         val containerWidthPx = with(density) { maxWidth.toPx() }
         val containerHeightPx = with(density) { maxHeight.toPx() }
-        val menuWidthPx = with(density) { MENU_WIDTH.toPx() }
         val edgeMarginPx = with(density) { 12.dp.toPx() }
+        val menuWidthDp = minOf(MAX_MENU_WIDTH, (maxWidth - 24.dp).coerceAtLeast(220.dp))
+        val menuWidthPx = with(density) { menuWidthDp.toPx() }
+        val secondaryPillWidthPx = with(density) { SECONDARY_PILL_WIDTH.toPx() }
+        val rowGapPx = with(density) { TOP_CAPSULES_GAP.toPx() }
+        val mainCapsuleWidthPx = (menuWidthPx - secondaryPillWidthPx - rowGapPx)
+            .coerceAtLeast(with(density) { 110.dp.toPx() })
         val anchorGapPx = with(density) { 6.dp.toPx() }
         val topSafeY = maxOf(statusBarTopPx + with(density) { 12.dp.toPx() }, with(density) { 24.dp.toPx() })
         val defaultBottomReservePx = navBarBottomPx + with(density) { 96.dp.toPx() }
@@ -350,11 +340,11 @@ fun HomeIconContextMenu(
         }
 
         val initialEstimatedHeightPx = with(density) {
-            val baseHeight = if (canShowRemoveFromHome) 114.dp else 52.dp
+            val baseHeight = ACTION_CAPSULE_HEIGHT
             val auraPreviewExtra = if (showNotificationPreview) 92.dp else 0.dp
             val shortcutsExtra = when {
                 loadedShortcuts.isEmpty() -> 0.dp
-                !canShowRemoveFromHome -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
+                isShortcutsExpanded -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
                 else -> 64.dp
             }
             (baseHeight + auraPreviewExtra + shortcutsExtra + CARET_HEIGHT).toPx()
@@ -375,7 +365,18 @@ fun HomeIconContextMenu(
             spaceAbove >= initialEstimatedHeightPx || spaceAbove >= spaceBelow
         }
 
-        val targetX = (menuState.anchorBounds.center.x - menuWidthPx / 2f).coerceIn(
+        // Icon horizontal side determines placement:
+        // - Left side icon -> Main action capsule on Left, Edit/Info utility pill on Right.
+        // - Right side icon -> Edit/Info utility pill on Left, Main action capsule on Right.
+        val isIconOnLeft = menuState.anchorBounds.center.x <= containerWidthPx / 2f
+        val mainCapsuleLeftLocalPx = if (isIconOnLeft) 0f else (secondaryPillWidthPx + rowGapPx)
+
+        val desiredTargetX = if (hasMainActionCard) {
+            menuState.anchorBounds.center.x - (mainCapsuleLeftLocalPx + mainCapsuleWidthPx / 2f)
+        } else {
+            menuState.anchorBounds.center.x - menuWidthPx / 2f
+        }
+        val targetX = desiredTargetX.coerceIn(
             edgeMarginPx,
             (containerWidthPx - menuWidthPx - edgeMarginPx).coerceAtLeast(edgeMarginPx),
         )
@@ -390,30 +391,113 @@ fun HomeIconContextMenu(
             (bottomSafeY - activeMenuHeightPx).coerceAtLeast(topSafeY),
         )
 
-        val hasBottomFullWidthBlock = canShowRemoveFromHome || loadedShortcuts.isNotEmpty()
-        val attachesToTwoCapsules = (!placeAbove && !showNotificationPreview) ||
-            (placeAbove && !hasBottomFullWidthBlock)
-
         val caretLocalX = computeCaretLocalX(
             anchorCenterXPx = menuState.anchorBounds.center.x,
             menuLeftXPx = targetX,
-            menuWidthPx = menuWidthPx,
-            topCapsulesGapPx = with(density) { TOP_CAPSULES_GAP.toPx() },
+            mainCapsuleLeftLocalPx = mainCapsuleLeftLocalPx,
+            mainCapsuleWidthPx = mainCapsuleWidthPx,
             cornerRadiusPx = with(density) { BLOCK_CORNER_RADIUS.toPx() },
             caretWidthPx = with(density) { CARET_WIDTH.toPx() },
-            attachesToTwoCapsules = attachesToTwoCapsules,
             cornerOverlapTolerancePx = with(density) { 2.dp.toPx() },
         )
 
-        val pivotX = (caretLocalX / menuWidthPx).coerceIn(0.12f, 0.88f)
+        val pivotX = (
+            (if (hasMainActionCard) caretLocalX else (menuState.anchorBounds.center.x - targetX)) /
+                menuWidthPx
+            ).coerceIn(0.12f, 0.88f)
         val pivotY = if (placeAbove) 1f else 0f
 
         val blockContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        val blockBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-        val blockBorder = BorderStroke(
-            width = 0.5.dp,
-            color = blockBorderColor,
-        )
+        val placement = menuState.placement
+
+        @Composable
+        fun ActionAndUtilityRow() {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = if (hasMainActionCard) {
+                    Arrangement.spacedBy(TOP_CAPSULES_GAP)
+                } else if (isIconOnLeft) {
+                    Arrangement.End
+                } else {
+                    Arrangement.Start
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val mainCapsuleContent: @Composable (Modifier) -> Unit = { capsuleModifier ->
+                    Surface(
+                        shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
+                        color = blockContainerColor,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
+                        modifier = capsuleModifier
+                            .heightIn(min = ACTION_CAPSULE_HEIGHT)
+                            .testTag("context_menu_main_card"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            if (canShowRemoveFromHome && placement != null) {
+                                ExpressiveMenuActionRow(
+                                    icon = Icons.Rounded.RemoveCircle,
+                                    label = stringResource(R.string.context_menu_remove_home),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    testTag = "context_menu_remove_home",
+                                    onClick = {
+                                        RepixelHaptics.performSubtleTick(view, haptic)
+                                        onDismiss()
+                                        onRemoveFromHome(placement)
+                                    },
+                                )
+                            } else if (canShowAddToHome) {
+                                ExpressiveMenuActionRow(
+                                    icon = Icons.Rounded.AddToHomeScreen,
+                                    label = stringResource(R.string.context_menu_add_home),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    testTag = "context_menu_add_home",
+                                    onClick = {
+                                        RepixelHaptics.performSubtleTick(view, haptic)
+                                        onDismiss()
+                                        onAddToHome(menuState.app)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                val secondaryPillContent: @Composable (Modifier) -> Unit = { pillModifier ->
+                    SecondaryUtilityPill(
+                        containerColor = blockContainerColor,
+                        onEditShape = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onDismiss()
+                            onEditShape(menuState.app)
+                        },
+                        onAppInfo = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onDismiss()
+                            onAppInfo(menuState.app)
+                        },
+                        modifier = pillModifier,
+                    )
+                }
+
+                if (hasMainActionCard) {
+                    if (isIconOnLeft) {
+                        mainCapsuleContent(Modifier.weight(1f))
+                        secondaryPillContent(Modifier.width(SECONDARY_PILL_WIDTH))
+                    } else {
+                        secondaryPillContent(Modifier.width(SECONDARY_PILL_WIDTH))
+                        mainCapsuleContent(Modifier.weight(1f))
+                    }
+                } else {
+                    secondaryPillContent(Modifier.width(SECONDARY_PILL_WIDTH))
+                }
+            }
+        }
 
         Column(
             modifier = Modifier
@@ -423,7 +507,7 @@ fun HomeIconContextMenu(
                         y = targetY.roundToInt(),
                     )
                 }
-                .width(MENU_WIDTH)
+                .width(menuWidthDp)
                 .onSizeChanged { measuredMenuSize = it }
                 .graphicsLayer {
                     clip = false
@@ -438,12 +522,11 @@ fun HomeIconContextMenu(
                 }
                 .testTag("home_icon_context_menu"),
         ) {
-            if (!placeAbove) {
+            if (!placeAbove && hasMainActionCard) {
                 MenuCaretPointer(
                     pointingUp = true,
                     caretCenterXPx = caretLocalX,
                     color = blockContainerColor,
-                    borderColor = blockBorderColor,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(CARET_HEIGHT)
@@ -453,142 +536,93 @@ fun HomeIconContextMenu(
                 )
             }
 
-            if (showNotificationPreview && auraRecord != null) {
-                AuraNotificationPreviewCard(
-                    record = auraRecord,
-                    containerColor = blockContainerColor,
-                    border = blockBorder,
-                    onClear = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onClearAppNotifications(menuState.app)
-                        onDismiss()
-                    },
-                )
-                Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-            }
+            if (placeAbove) {
+                if (showNotificationPreview && auraRecord != null) {
+                    AuraNotificationPreviewCard(
+                        record = auraRecord,
+                        containerColor = blockContainerColor,
+                        onClear = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onClearAppNotifications(menuState.app)
+                            onDismiss()
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                }
 
-            // Level 1: Top row of 2 equal-width icon-only capsules (Edit shape | App info)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("context_menu_top_capsules"),
-                horizontalArrangement = Arrangement.spacedBy(TOP_CAPSULES_GAP),
-            ) {
-                TopCapsuleAction(
-                    icon = Icons.Rounded.Category,
-                    contentDescription = stringResource(R.string.context_menu_icon_shape),
-                    containerColor = blockContainerColor,
-                    border = blockBorder,
-                    testTag = "context_menu_icon_shape",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onEditShape(menuState.app)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                TopCapsuleAction(
-                    icon = Icons.Rounded.Info,
-                    contentDescription = stringResource(R.string.context_menu_app_info),
-                    containerColor = blockContainerColor,
-                    border = blockBorder,
-                    testTag = "context_menu_app_info",
-                    onClick = {
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        onAppInfo(menuState.app)
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Level 2: Main action card (Remove from Home only; hidden in drawer/Home-Only and collapses when shortcuts expand)
-            val placement = menuState.placement
-            AnimatedVisibility(
-                visible = !isShortcutsExpanded && canShowRemoveFromHome,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    expandFrom = Alignment.Top,
-                ) + fadeIn(animationSpec = tween(durationMillis = 170)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.90f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(animationSpec = tween(durationMillis = 120)),
-            ) {
-                if (placement != null) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-                        Surface(
-                            shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
-                            color = blockContainerColor,
-                            tonalElevation = 0.dp,
-                            shadowElevation = 0.dp,
-                            border = blockBorder,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("context_menu_main_card"),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                            ) {
-                                ExpressiveMenuActionRow(
-                                    icon = Icons.Rounded.RemoveCircle,
-                                    label = stringResource(R.string.context_menu_remove_home),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    testTag = "context_menu_remove_home",
-                                    onClick = {
-                                        RepixelHaptics.performSubtleTick(view, haptic)
-                                        onDismiss()
-                                        onRemoveFromHome(placement)
-                                    },
-                                )
+                if (loadedShortcuts.isNotEmpty()) {
+                    ShortcutsExpandableBlock(
+                        shortcuts = loadedShortcuts,
+                        expanded = isShortcutsExpanded,
+                        collapsible = true,
+                        containerColor = blockContainerColor,
+                        onToggleExpand = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            val nextExpanded = !isShortcutsExpanded
+                            isShortcutsExpanded = nextExpanded
+                            onShortcutsExpandedChanged(nextExpanded)
+                        },
+                        onShortcutClick = { shortcut ->
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onDismiss()
+                            if (onLaunchShortcut != null) {
+                                onLaunchShortcut(shortcut)
+                            } else {
+                                launchAppShortcut(context, shortcut)
                             }
-                        }
-                    }
+                        },
+                    )
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                }
+
+                ActionAndUtilityRow()
+            } else {
+                ActionAndUtilityRow()
+
+                if (showNotificationPreview && auraRecord != null) {
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                    AuraNotificationPreviewCard(
+                        record = auraRecord,
+                        containerColor = blockContainerColor,
+                        onClear = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onClearAppNotifications(menuState.app)
+                            onDismiss()
+                        },
+                    )
+                }
+
+                if (loadedShortcuts.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
+                    ShortcutsExpandableBlock(
+                        shortcuts = loadedShortcuts,
+                        expanded = isShortcutsExpanded,
+                        collapsible = true,
+                        containerColor = blockContainerColor,
+                        onToggleExpand = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            val nextExpanded = !isShortcutsExpanded
+                            isShortcutsExpanded = nextExpanded
+                            onShortcutsExpandedChanged(nextExpanded)
+                        },
+                        onShortcutClick = { shortcut ->
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            onDismiss()
+                            if (onLaunchShortcut != null) {
+                                onLaunchShortcut(shortcut)
+                            } else {
+                                launchAppShortcut(context, shortcut)
+                            }
+                        },
+                    )
                 }
             }
 
-            // Level 3: Bottom "Shortcuts" pill (only visible if real app shortcuts exist)
-            if (loadedShortcuts.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(BLOCK_VERTICAL_GAP))
-                ShortcutsExpandableBlock(
-                    shortcuts = loadedShortcuts,
-                    expanded = if (canShowRemoveFromHome) isShortcutsExpanded else true,
-                    collapsible = canShowRemoveFromHome,
-                    containerColor = blockContainerColor,
-                    border = blockBorder,
-                    onToggleExpand = {
-                        if (canShowRemoveFromHome) {
-                            RepixelHaptics.performSubtleTick(view, haptic)
-                            isShortcutsExpanded = !isShortcutsExpanded
-                        }
-                    },
-                    onShortcutClick = { shortcut ->
-                        RepixelHaptics.performSubtleTick(view, haptic)
-                        onDismiss()
-                        if (onLaunchShortcut != null) {
-                            onLaunchShortcut(shortcut)
-                        } else {
-                            launchAppShortcut(context, shortcut)
-                        }
-                    },
-                )
-            }
-
-            if (placeAbove) {
+            if (placeAbove && hasMainActionCard) {
                 MenuCaretPointer(
                     pointingUp = false,
                     caretCenterXPx = caretLocalX,
                     color = blockContainerColor,
-                    borderColor = blockBorderColor,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(CARET_HEIGHT)
@@ -605,7 +639,6 @@ fun HomeIconContextMenu(
 private fun AuraNotificationPreviewCard(
     record: AppAuraRecord,
     containerColor: Color,
-    border: BorderStroke,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -632,7 +665,6 @@ private fun AuraNotificationPreviewCard(
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = border,
         modifier = modifier
             .fillMaxWidth()
             .testTag("context_menu_aura_preview_card"),
@@ -741,43 +773,72 @@ private fun AuraNotificationPreviewCard(
 }
 
 @Composable
-private fun TopCapsuleAction(
-    icon: ImageVector,
-    contentDescription: String,
+private fun SecondaryUtilityPill(
     containerColor: Color,
-    border: BorderStroke,
-    testTag: String,
-    onClick: () -> Unit,
+    onEditShape: () -> Unit,
+    onAppInfo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(BLOCK_CORNER_RADIUS),
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = border,
         modifier = modifier
-            .heightIn(min = 50.dp)
+            .heightIn(min = ACTION_CAPSULE_HEIGHT)
+            .testTag("context_menu_top_capsules"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 1.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UtilityPillIconButton(
+                icon = Icons.Rounded.Category,
+                contentDescription = stringResource(R.string.context_menu_icon_shape),
+                testTag = "context_menu_icon_shape",
+                onClick = onEditShape,
+            )
+            UtilityPillIconButton(
+                icon = Icons.Rounded.Info,
+                contentDescription = stringResource(R.string.context_menu_app_info),
+                testTag = "context_menu_app_info",
+                onClick = onAppInfo,
+            )
+        }
+    }
+}
+
+@Composable
+private fun UtilityPillIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 48.dp, height = ACTION_CAPSULE_HEIGHT)
+            .clip(CircleShape)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics {
                 this.contentDescription = contentDescription
                 this.role = Role.Button
             }
             .testTag(testTag),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(21.dp),
+        )
     }
 }
 
@@ -795,16 +856,16 @@ private fun ExpressiveMenuActionRow(
             .clip(RoundedCornerShape(ROW_CORNER_RADIUS))
             .clickable(role = Role.Button, onClick = onClick)
             .heightIn(min = 48.dp)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(20.dp),
         )
         Text(
             text = label,
@@ -823,7 +884,6 @@ private fun ShortcutsExpandableBlock(
     expanded: Boolean,
     collapsible: Boolean,
     containerColor: Color,
-    border: BorderStroke,
     onToggleExpand: () -> Unit,
     onShortcutClick: (AppShortcutItem) -> Unit,
 ) {
@@ -859,7 +919,6 @@ private fun ShortcutsExpandableBlock(
         color = containerColor,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = border,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("context_menu_shortcuts_card"),
@@ -1037,7 +1096,6 @@ private fun MenuCaretPointer(
     pointingUp: Boolean,
     caretCenterXPx: Float,
     color: Color,
-    borderColor: Color,
     modifier: Modifier = Modifier,
     caretWidth: Dp = CARET_WIDTH,
 ) {
@@ -1066,28 +1124,5 @@ private fun MenuCaretPointer(
             }
         }
         drawPath(path = fillPath, color = color)
-
-        val outlinePath = Path().apply {
-            if (pointingUp) {
-                moveTo(cx - halfWidth, size.height)
-                lineTo(cx - tipRadius, tipRadius)
-                quadraticTo(cx, 0f, cx + tipRadius, tipRadius)
-                lineTo(cx + halfWidth, size.height)
-            } else {
-                moveTo(cx - halfWidth, 0f)
-                lineTo(cx - tipRadius, size.height - tipRadius)
-                quadraticTo(cx, size.height, cx + tipRadius, size.height - tipRadius)
-                lineTo(cx + halfWidth, 0f)
-            }
-        }
-        drawPath(
-            path = outlinePath,
-            color = borderColor,
-            style = Stroke(
-                width = 0.5.dp.toPx(),
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round,
-            ),
-        )
     }
 }

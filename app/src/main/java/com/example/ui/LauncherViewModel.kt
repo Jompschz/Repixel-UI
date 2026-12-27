@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AuraSignalStore
+import com.example.service.AuraNotificationListenerService
 import com.example.data.IconDiskCache
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherLayoutEngine
@@ -482,6 +483,7 @@ class LauncherViewModel(
         val isBlurWallpaperOutdated: Boolean,
         val showHomeBlurPrompt: Boolean,
         val auraSettings: AuraSettings,
+        val contextMenuShortcutsExpanded: Boolean,
     )
 
     private val navigationFlagsFlow = combine(
@@ -602,8 +604,9 @@ class LauncherViewModel(
     private val blurStatusPrefsFlow = combine(
         preferencesRepository.isBlurWallpaperOutdated,
         preferencesRepository.showHomeBlurPrompt,
-    ) { outdated, showPrompt ->
-        outdated to showPrompt
+        preferencesRepository.contextMenuShortcutsExpanded,
+    ) { outdated, showPrompt, shortcutsExpanded ->
+        Triple(outdated, showPrompt, shortcutsExpanded)
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -640,6 +643,7 @@ class LauncherViewModel(
             isBlurWallpaperOutdated = blurStatus.first,
             showHomeBlurPrompt = blurStatus.second,
             auraSettings = auraSettings,
+            contextMenuShortcutsExpanded = blurStatus.third,
         )
     }
 
@@ -752,6 +756,7 @@ class LauncherViewModel(
             showHomeBlurPrompt = prefs.showHomeBlurPrompt,
             auraSettings = prefs.auraSettings,
             appAuraMap = appAuraMap,
+            contextMenuShortcutsExpanded = prefs.contextMenuShortcutsExpanded,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1513,6 +1518,13 @@ class LauncherViewModel(
 
     fun clearAppAura(packageName: String) {
         AuraSignalStore.clearNotifications(packageName)
+        AuraNotificationListenerService.cancelNotificationsForPackage(packageName)
+    }
+
+    fun setContextMenuShortcutsExpanded(expanded: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setContextMenuShortcutsExpanded(expanded)
+        }
     }
 
     fun openDefaultHomeSettings(): Boolean = appsRepository.openDefaultHomeSettings()
@@ -1734,6 +1746,27 @@ class LauncherViewModel(
             removed
         }
         viewModelScope.launch {
+            saveActiveHomePlacements(state.launcherMode, updated)
+        }
+    }
+
+    fun addAppToHome(
+        app: AppInfo,
+        preferredPage: Int = 0,
+    ) {
+        val state = uiState.value
+        if (state.launcherMode == LauncherMode.HOME_ONLY) return
+        val activePlacements = activeHomePlacements(state)
+        val updated = LauncherLayoutEngine.addAppToHome(
+            currentPlacements = activePlacements,
+            app = app,
+            preferredPage = preferredPage,
+            gridSize = state.homeGridSize,
+        )
+        viewModelScope.launch {
+            explicitEmptyPagesFlow.update { emptySet ->
+                emptySet.filter { pageIdx -> updated.none { it.page == pageIdx } }.toSet()
+            }
             saveActiveHomePlacements(state.launcherMode, updated)
         }
     }

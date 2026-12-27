@@ -239,6 +239,7 @@ data class LauncherUiState(
     val showHomeBlurPrompt: Boolean = false,
     val auraSettings: AuraSettings = AuraSettings(),
     val appAuraMap: Map<String, AppAuraRecord> = emptyMap(),
+    val contextMenuShortcutsExpanded: Boolean = false,
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled

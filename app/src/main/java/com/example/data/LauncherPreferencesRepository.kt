@@ -67,6 +67,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val AURA_MEDIA_PLAYBACK = booleanPreferencesKey("aura_media_playback")
         val AURA_SHOW_IN_DRAWER = booleanPreferencesKey("aura_show_in_drawer")
         val AURA_PULSE_ENABLED = booleanPreferencesKey("aura_pulse_enabled")
+        val CONTEXT_MENU_SHORTCUTS_EXPANDED = booleanPreferencesKey("context_menu_shortcuts_expanded")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -206,6 +207,10 @@ class LauncherPreferencesRepository(private val context: Context) {
             showInDrawer = prefs[Keys.AURA_SHOW_IN_DRAWER] ?: true,
             pulseEnabled = prefs[Keys.AURA_PULSE_ENABLED] ?: true,
         )
+    }
+
+    val contextMenuShortcutsExpanded: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.CONTEXT_MENU_SHORTCUTS_EXPANDED] ?: false
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -477,6 +482,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setAuraPulseEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.AURA_PULSE_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setContextMenuShortcutsExpanded(expanded: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.CONTEXT_MENU_SHORTCUTS_EXPANDED] = expanded
         }
     }
 

@@ -602,6 +602,27 @@ object LauncherLayoutEngine {
         return removeEmptyPages(currentPlacements + newItem)
     }
 
+    fun addAppToHome(
+        currentPlacements: List<HomeItemPlacement>,
+        app: AppInfo,
+        preferredPage: Int,
+        gridSize: HomeGridSize,
+    ): List<HomeItemPlacement> {
+        val safePage = preferredPage.coerceAtLeast(0)
+        val occupied = currentPlacements.map { Triple(it.page, it.column, it.row) }.toSet()
+        val existingIds = currentPlacements.map { it.id }.toMutableSet()
+        val targetCell = findFirstFreeCellFromPage(occupied, safePage, gridSize)
+        val newItem = HomeItemPlacement(
+            packageName = app.packageName,
+            componentKey = app.componentKey,
+            page = targetCell.first,
+            column = targetCell.second,
+            row = targetCell.third,
+            id = nextUniqueId(existingIds),
+        )
+        return removeEmptyPages(currentPlacements + newItem)
+    }
+
     fun removeFromHome(
         currentPlacements: List<HomeItemPlacement>,
         target: HomeItemPlacement,
@@ -717,11 +738,12 @@ object LauncherLayoutEngine {
         }
     }
 
-    private fun findFirstFreeCell(
+    private fun findFirstFreeCellFromPage(
         occupied: Set<Triple<Int, Int, Int>>,
+        preferredPage: Int,
         gridSize: HomeGridSize,
     ): Triple<Int, Int, Int> {
-        var page = 0
+        var page = preferredPage.coerceAtLeast(0)
         while (true) {
             for (r in 0 until gridSize.rows) {
                 for (c in 0 until gridSize.columns) {

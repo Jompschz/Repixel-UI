@@ -31,6 +31,7 @@
     <string name="context_menu_app_info">App info</string>
     <string name="context_menu_icon_shape">Shape</string>
     <string name="context_menu_remove_home">Remove from Home</string>
+    <string name="context_menu_add_home">Add to Home</string>
     <string name="context_menu_uninstall">Uninstall</string>
     <string name="context_menu_shortcuts">Shortcuts</string>
     <string name="context_menu_aura_clear">Clear</string>
@@ -301,6 +302,12 @@
     <string name="aura_preview_state_notification">Notification</string>
     <string name="aura_preview_state_priority">Priority</string>
     <string name="aura_preview_state_media">Media</string>
-    <string name="aura_creator_program_notice_title">Google Play Creator Program mode</string>
-    <string name="aura_creator_program_notice_desc">Cross-app notification listener access is disabled in this build to stay compliant with Google Play Creator Program rules.</string>
+    <string name="aura_notification_listener_label">RepixelUI Aura</string>
+    <string name="aura_notification_access_title">Notification access</string>
+    <string name="aura_notification_access_desc_granted">Notification listener is active. Aura can read unread badges, priority chats, and media playback.</string>
+    <string name="aura_notification_access_desc_required">Allow notification access in Android Settings so Aura can detect notifications and background media.</string>
+    <string name="aura_notification_access_status_granted">Active</string>
+    <string name="aura_notification_access_status_required">Permission needed</string>
+    <string name="aura_notification_access_button_grant">Open Notification Access</string>
+    <string name="aura_notification_access_button_manage">Manage Notification Access</string>
 </resources>

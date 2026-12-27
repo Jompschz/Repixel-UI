@@ -291,7 +291,9 @@ class AuraFeatureTest {
         composeRule.onNodeWithTag("aura_show_in_drawer_switch").assertIsOff()
         composeRule.onNodeWithTag("aura_pulse_enabled_switch").performScrollTo().assertIsOn().performClick()
         composeRule.onNodeWithTag("aura_pulse_enabled_switch").assertIsOff()
-        composeRule.onNodeWithTag("aura_compliance_notice_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_compliance_notice_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("aura_notification_access_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("aura_notification_access_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -476,5 +478,81 @@ class AuraFeatureTest {
 
         composeRule.onNodeWithTag("grid_icon_${messagingApp.packageName}", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("grid_icon_${musicApp.packageName}", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun notificationListener_detectsPriorityMessagesAndActiveMediaPlayback() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+
+        val chatNotification = android.app.Notification.Builder(context)
+            .setContentTitle("Sam")
+            .setContentText("Meet at 6?")
+            .setCategory(android.app.Notification.CATEGORY_MESSAGE)
+            .build()
+        val summaryNotification = android.app.Notification.Builder(context)
+            .setContentTitle("2 messages")
+            .setGroupSummary(true)
+            .setGroup("chats")
+            .build()
+        val transportNotification = android.app.Notification.Builder(context)
+            .setContentTitle("Lofi Mix")
+            .setCategory(android.app.Notification.CATEGORY_TRANSPORT)
+            .build()
+
+        val msgSbn = android.service.notification.StatusBarNotification(
+            messagingApp.packageName,
+            messagingApp.packageName,
+            1,
+            null,
+            0,
+            0,
+            0,
+            chatNotification,
+            android.os.Process.myUserHandle(),
+            1000L,
+        )
+        val summarySbn = android.service.notification.StatusBarNotification(
+            messagingApp.packageName,
+            messagingApp.packageName,
+            2,
+            null,
+            0,
+            0,
+            0,
+            summaryNotification,
+            android.os.Process.myUserHandle(),
+            1100L,
+        )
+        val mediaSbn = android.service.notification.StatusBarNotification(
+            musicApp.packageName,
+            musicApp.packageName,
+            3,
+            null,
+            0,
+            0,
+            0,
+            transportNotification,
+            android.os.Process.myUserHandle(),
+            1200L,
+        )
+
+        val records = com.example.service.AuraNotificationListenerService.computeAuraRecords(
+            selfPackageName = context.packageName,
+            notifications = listOf(msgSbn, summarySbn, mediaSbn),
+            mediaControllerStatesByPackage = mapOf(
+                musicApp.packageName to android.media.session.PlaybackState.STATE_PLAYING,
+            ),
+        )
+
+        val msgRecord = records[messagingApp.packageName]
+        assertEquals(1, msgRecord?.notificationCount)
+        assertTrue(msgRecord?.isPriority == true)
+        assertEquals("Sam", msgRecord?.latestTitle)
+        assertEquals("Meet at 6?", msgRecord?.latestText)
+
+        val mediaRecord = records[musicApp.packageName]
+        assertEquals(0, mediaRecord?.notificationCount)
+        assertTrue(mediaRecord?.isMediaPlaying == true)
+        assertEquals(AuraVisualState.MEDIA, mediaRecord?.resolveVisualState(mediaPlaybackEnabled = true))
     }
 }

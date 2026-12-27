@@ -30,7 +30,8 @@
     <string name="action_app_info">Información de la app</string>
     <string name="context_menu_app_info">Info. de la app</string>
     <string name="context_menu_icon_shape">Forma</string>
-    <string name="context_menu_remove_home">Quitar de la Home</string>
+    <string name="context_menu_remove_home">Quitar de inicio</string>
+    <string name="context_menu_add_home">Agregar a inicio</string>
     <string name="context_menu_uninstall">Desinstalar</string>
     <string name="context_menu_shortcuts">Accesos directos</string>
     <string name="context_menu_aura_clear">Descartar</string>
@@ -289,6 +290,12 @@
     <string name="aura_preview_state_notification">Notificación</string>
     <string name="aura_preview_state_priority">Prioridad</string>
     <string name="aura_preview_state_media">Medios</string>
-    <string name="aura_creator_program_notice_title">Modo Google Play Creator Program</string>
-    <string name="aura_creator_program_notice_desc">El acceso a notificaciones de otras apps está desactivado en esta compilación para cumplir con las políticas de Google Play Creator Program.</string>
+    <string name="aura_notification_listener_label">RepixelUI Aura</string>
+    <string name="aura_notification_access_title">Acceso a notificaciones</string>
+    <string name="aura_notification_access_desc_granted">El servicio de escucha está activo. Aura puede detectar notificaciones, mensajes prioritarios y reproducción multimedia.</string>
+    <string name="aura_notification_access_desc_required">Otorga el permiso de acceso a notificaciones en Ajustes del sistema para activar Aura.</string>
+    <string name="aura_notification_access_status_granted">Activo</string>
+    <string name="aura_notification_access_status_required">Permiso requerido</string>
+    <string name="aura_notification_access_button_grant">Abrir Acceso a notificaciones</string>
+    <string name="aura_notification_access_button_manage">Administrar acceso</string>
 </resources>
