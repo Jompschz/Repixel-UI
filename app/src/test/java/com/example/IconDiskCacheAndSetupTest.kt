@@ -267,7 +267,6 @@ class IconDiskCacheAndSetupTest {
         val prefsRepo = LauncherPreferencesRepository(context)
         runBlocking {
             prefsRepo.setThemedIconsEnabled(true)
-            prefsRepo.setThemeMode(ThemeMode.DARK)
         }
 
         // Instantiate ViewModel WITHOUT collecting uiState (WhileSubscribed stays on defaults)
@@ -283,13 +282,13 @@ class IconDiskCacheAndSetupTest {
         }
         assertTrue(viewModel.initialSetupState.value.isReadyToContinue)
 
-        // Exact key written must match DataStore's persisted (isThemed = true, isDarkTheme = true),
-        // not uiState's default (false, false).
+        // Exact key written must match DataStore's persisted (isThemed = true) with automatic system theme,
+        // not uiState's default (isThemed = false).
         assertNotNull(
             UnclippedAppIconLoader.getCached(
                 componentKey = componentKey,
                 isThemed = true,
-                isDarkTheme = true,
+                isDarkTheme = false,
             )
         )
         assertNull(
@@ -306,7 +305,6 @@ class IconDiskCacheAndSetupTest {
         // Toggling preferences after startup must rewarm layerCache in the background
         // without re-showing InitialSetupScreen.
         viewModel.setThemedIconsEnabled(false)
-        viewModel.setThemeMode(ThemeMode.LIGHT)
         runBlocking {
             val deadline = System.currentTimeMillis() + 10_000L
             while (UnclippedAppIconLoader.getCached(
@@ -331,7 +329,6 @@ class IconDiskCacheAndSetupTest {
 
         runBlocking {
             prefsRepo.setThemedIconsEnabled(false)
-            prefsRepo.setThemeMode(ThemeMode.SYSTEM)
         }
         UnclippedAppIconLoader.clearCache()
     }

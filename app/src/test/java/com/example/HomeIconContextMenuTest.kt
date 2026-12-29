@@ -416,6 +416,34 @@ class HomeIconContextMenuTest {
     }
 
     @Test
+    fun preferencesRepository_enforcesAutomaticAppearanceAndDefaultsDynamicIconsOff() = kotlinx.coroutines.runBlocking {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val repo = com.example.data.LauncherPreferencesRepository(context)
+
+        // Hidden appearance settings stay fixed to automatic defaults even if previously persisted differently
+        repo.setThemeMode(com.example.model.ThemeMode.DARK)
+        repo.setDynamicColorEnabled(false)
+        repo.setContextMenuHighLuminosity(false)
+        assertEquals(com.example.model.ThemeMode.SYSTEM, repo.themeMode.first())
+        assertEquals(true, repo.dynamicColorEnabled.first())
+        assertEquals(true, repo.contextMenuHighLuminosity.first())
+
+        // High-luminosity context menu container resolves to bright surfaceContainerLowest by default
+        val lightScheme = androidx.compose.material3.lightColorScheme()
+        assertEquals(
+            lightScheme.surfaceContainerLowest,
+            com.example.ui.components.resolveContextMenuContainerColor(lightScheme),
+        )
+
+        // Dynamic icons defaults to OFF on fresh installs and persists manual toggles
+        assertEquals(false, repo.dynamicIconsEnabled.first())
+        repo.setDynamicIconsEnabled(true)
+        assertEquals(true, repo.dynamicIconsEnabled.first())
+        repo.setDynamicIconsEnabled(false)
+        assertEquals(false, repo.dynamicIconsEnabled.first())
+    }
+
+    @Test
     fun layoutEngine_addAppToHomePlacesOnPreferredFreeCell() {
         val existing = listOf(
             samplePlacement.copy(page = 0, column = 0, row = 0, id = "existing_0"),

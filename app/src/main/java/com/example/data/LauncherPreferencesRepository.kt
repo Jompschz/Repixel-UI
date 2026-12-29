@@ -104,7 +104,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val dynamicIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.DYNAMIC_ICONS_ENABLED] ?: true
+        prefs[Keys.DYNAMIC_ICONS_ENABLED] ?: false
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
@@ -132,13 +132,12 @@ class LauncherPreferencesRepository(private val context: Context) {
         prefs[Keys.PIXEL_EDGE_ENABLED] ?: false
     }
 
-    val themeMode: Flow<ThemeMode> = context.repixelDataStore.data.map { prefs ->
-        val raw = prefs[Keys.THEME_MODE]
-        ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    val themeMode: Flow<ThemeMode> = context.repixelDataStore.data.map {
+        ThemeMode.SYSTEM
     }
 
-    val dynamicColorEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.DYNAMIC_COLOR_ENABLED] ?: true
+    val dynamicColorEnabled: Flow<Boolean> = context.repixelDataStore.data.map {
+        true
     }
 
     val dockSlots: Flow<List<String?>?> = context.repixelDataStore.data.map { prefs ->
@@ -235,8 +234,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         prefs[Keys.CONTEXT_MENU_SHORTCUTS_EXPANDED] ?: false
     }
 
-    val contextMenuHighLuminosity: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.CONTEXT_MENU_HIGH_LUMINOSITY] ?: false
+    val contextMenuHighLuminosity: Flow<Boolean> = context.repixelDataStore.data.map {
+        true
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {

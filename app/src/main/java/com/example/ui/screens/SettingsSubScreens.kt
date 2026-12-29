@@ -36,11 +36,9 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
-import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -178,11 +176,11 @@ internal fun IconsAppearanceSettingsContent(
     showDrawerAppLabels: Boolean = true,
     enhancedIconsEnabled: Boolean,
     themedIconsEnabled: Boolean = false,
-    dynamicIconsEnabled: Boolean = true,
+    dynamicIconsEnabled: Boolean = false,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
-    currentThemeMode: ThemeMode,
-    dynamicColorEnabled: Boolean,
+    currentThemeMode: ThemeMode = ThemeMode.SYSTEM,
+    dynamicColorEnabled: Boolean = true,
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     realBlurEnabled: Boolean = false,
     hasBlurWallpaperFile: Boolean = false,
@@ -226,7 +224,7 @@ internal fun IconsAppearanceSettingsContent(
     onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
-    contextMenuHighLuminosity: Boolean = false,
+    contextMenuHighLuminosity: Boolean = true,
     onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
 ) {
     SettingsSectionLabel(stringResource(R.string.settings_section_icons))
@@ -329,23 +327,6 @@ internal fun IconsAppearanceSettingsContent(
     Spacer(modifier = Modifier.height(4.dp))
     SettingsSectionLabel(stringResource(R.string.settings_section_appearance))
 
-    ThemeModeSelectorCard(
-        currentThemeMode = currentThemeMode,
-        onSelectThemeMode = onSelectThemeMode,
-    )
-
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        SettingsToggleCard(
-            title = stringResource(R.string.settings_dynamic_color_title),
-            description = stringResource(R.string.settings_dynamic_color_desc),
-            icon = Icons.Rounded.ColorLens,
-            checked = dynamicColorEnabled,
-            onCheckedChange = onToggleDynamicColor,
-            cardTestTag = "dynamic_color_card",
-            switchTestTag = "dynamic_color_switch",
-        )
-    }
-
     WallpaperBlurFallbackCard(
         currentMode = currentMode,
         accessState = wallpaperAccessState,
@@ -359,21 +340,6 @@ internal fun IconsAppearanceSettingsContent(
         onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
         onBlurPermissionDenied = onBlurPermissionDenied,
         onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
-    )
-
-    Spacer(modifier = Modifier.height(4.dp))
-    SettingsSectionLabel(stringResource(R.string.settings_section_experimental))
-
-    SettingsToggleCard(
-        title = stringResource(R.string.settings_context_menu_high_luminosity_title),
-        description = stringResource(R.string.settings_context_menu_high_luminosity_desc),
-        icon = Icons.Rounded.BrightnessHigh,
-        checked = contextMenuHighLuminosity,
-        onCheckedChange = onToggleContextMenuHighLuminosity,
-        cardTestTag = "context_menu_high_luminosity_card",
-        switchTestTag = "context_menu_high_luminosity_switch",
-        badgeText = stringResource(R.string.experimental_badge),
-        badgeTestTag = "context_menu_high_luminosity_experimental_badge",
     )
 }
 
@@ -1852,86 +1818,6 @@ private fun IconSizeSelectorCard(
                             textAlign = textAlign,
                             maxLines = 1,
                         )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeModeSelectorCard(
-    currentThemeMode: ThemeMode,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-) {
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SettingsIconBadge(Icons.Rounded.DarkMode)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.settings_theme_mode_title),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_theme_mode_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val options = listOf(
-                    Triple(ThemeMode.SYSTEM, stringResource(R.string.theme_mode_system), "theme_mode_system_option"),
-                    Triple(ThemeMode.LIGHT, stringResource(R.string.theme_mode_light), "theme_mode_light_option"),
-                    Triple(ThemeMode.DARK, stringResource(R.string.theme_mode_dark), "theme_mode_dark_option"),
-                )
-                options.forEach { (mode, label, tag) ->
-                    val selected = currentThemeMode == mode
-                    Surface(
-                        onClick = { onSelectThemeMode(mode) },
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag(tag),
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
                     }
                 }
             }

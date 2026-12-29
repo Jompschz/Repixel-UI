@@ -52,7 +52,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-val LocalDynamicIconsEnabled = compositionLocalOf { true }
+val LocalDynamicIconsEnabled = compositionLocalOf { false }
 
 /**
  * Enforces the strict priority hierarchy for dynamic icons:

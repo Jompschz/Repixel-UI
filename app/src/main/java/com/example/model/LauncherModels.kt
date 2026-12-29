@@ -486,7 +486,7 @@ data class LauncherUiState(
     val showDrawerAppLabels: Boolean = true,
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
-    val dynamicIconsEnabled: Boolean = true,
+    val dynamicIconsEnabled: Boolean = false,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,
@@ -517,7 +517,7 @@ data class LauncherUiState(
     val auraTotalTrackedLaunches: Int = 0,
     val auraUsageAccessGranted: Boolean = false,
     val contextMenuShortcutsExpanded: Boolean = false,
-    val contextMenuHighLuminosity: Boolean = false,
+    val contextMenuHighLuminosity: Boolean = true,
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled

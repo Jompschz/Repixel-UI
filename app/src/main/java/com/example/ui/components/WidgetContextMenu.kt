@@ -79,7 +79,7 @@ fun WidgetContextMenu(
     onRemoveWidget: (CellItem.Widget) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    highLuminosity: Boolean = false,
+    highLuminosity: Boolean = true,
     showBackdrop: Boolean = true,
 ) {
     val view = LocalView.current

@@ -422,8 +422,13 @@ class RepixelLauncherTest {
         var defaultLauncherClicked = false
 
         var enhancedIconsEnabled: Boolean? = null
+        var dynamicIconsEnabled: Boolean? = null
         assertTrue(LauncherUiState().enhancedIconsEnabled)
         assertFalse(LauncherUiState().showHomeAppLabels)
+        assertFalse(LauncherUiState().dynamicIconsEnabled)
+        assertTrue(LauncherUiState().contextMenuHighLuminosity)
+        assertEquals(ThemeMode.SYSTEM, LauncherUiState().themeMode)
+        assertTrue(LauncherUiState().dynamicColorEnabled)
 
         composeRule.setContent {
             RepixelTheme {
@@ -459,6 +464,7 @@ class RepixelLauncherTest {
                     onSelectIconSize = { selectedIconSize = it },
                     onToggleShowHomeLabels = { showHomeLabels = it },
                     onToggleEnhancedIcons = { enhancedIconsEnabled = it },
+                    onToggleDynamicIcons = { dynamicIconsEnabled = it },
                     onToggleShowDockBackground = { showDockBackground = it },
                     onSelectSearchSpherePosition = { selectedSearchSpherePos = it },
                     onToggleHaptics = { hapticsEnabled = it },
@@ -511,8 +517,16 @@ class RepixelLauncherTest {
         assertEquals(false, showHomeLabels)
         composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
         assertEquals(true, enhancedIconsEnabled)
-        composeRule.onNodeWithTag("theme_mode_dark_option").performScrollTo().performClick()
-        assertEquals(ThemeMode.DARK, selectedThemeMode)
+        composeRule.onNodeWithTag("dynamic_icons_switch").performScrollTo().performClick()
+        assertEquals(true, dynamicIconsEnabled)
+        // Theme, Dynamic Color, High-Luminosity Context Menu cards & empty Experimental header are removed
+        composeRule.onNodeWithTag("theme_mode_dark_option").assertDoesNotExist()
+        composeRule.onNodeWithTag("theme_mode_system_option").assertDoesNotExist()
+        composeRule.onNodeWithTag("dynamic_color_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dynamic_color_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_high_luminosity_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_high_luminosity_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("context_menu_high_luminosity_experimental_badge").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_back_button").performClick()
 
         // Navigate into Dock & Search sub-screen

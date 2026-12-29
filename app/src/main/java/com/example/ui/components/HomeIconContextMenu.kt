@@ -237,7 +237,7 @@ fun HomeIconContextMenu(
     onLaunchShortcut: ((AppShortcutItem) -> Unit)? = null,
     shortcutsExpanded: Boolean = false,
     onShortcutsExpandedChanged: (Boolean) -> Unit = {},
-    highLuminosity: Boolean = false,
+    highLuminosity: Boolean = true,
     experimentalWidgetsEnabled: Boolean = false,
     hasAppWidgetsOverride: Boolean? = null,
     queryAppHasWidgets: (suspend (String) -> Boolean)? = null,
@@ -1049,7 +1049,7 @@ private fun MenuCaretPointer(
 
 internal fun resolveContextMenuContainerColor(
     colorScheme: ColorScheme,
-    highLuminosity: Boolean = false,
+    highLuminosity: Boolean = true,
 ): Color = if (highLuminosity) {
     colorScheme.surfaceContainerLowest
 } else {

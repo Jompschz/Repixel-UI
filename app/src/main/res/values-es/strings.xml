@@ -56,7 +56,7 @@
     <string name="settings_category_layout_title">Diseño</string>
     <string name="settings_category_layout_desc">Modo de inicio y cuadrícula</string>
     <string name="settings_category_icons_title">Íconos y apariencia</string>
-    <string name="settings_category_icons_desc">Tamaño de íconos, etiquetas y tema</string>
+    <string name="settings_category_icons_desc">Tamaño de íconos, formas y desenfoque</string>
     <string name="settings_category_dock_search_title">Dock y búsqueda</string>
     <string name="settings_category_dock_search_desc">Fondo del dock y barra de búsqueda</string>
     <string name="settings_category_pixel_edge_title">Pixel Edge</string>
