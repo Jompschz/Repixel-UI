@@ -91,6 +91,7 @@ import com.example.ui.components.EDGE_DROP_ZONE_WIDTH
 import com.example.ui.components.EdgeDropZonesOverlay
 import com.example.ui.components.ExpressivePageIndicator
 import com.example.ui.components.HomeGridDragPhysics
+import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
 import com.example.ui.components.SEARCH_BAR_DOCK_VERTICAL_GAP
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
@@ -333,12 +334,15 @@ fun HomeOnlyScreen(
                     rowSlotHeight < 92.dp -> 1.dp
                     else -> 2.dp
                 }
-                val adaptedLabelSpacing = 2.dp
-                val reservedVerticalSpace = if (showHomeAppLabels) {
-                    15.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
-                } else {
-                    adaptedVerticalPadding * 2 + 2.dp
-                }
+                val homeLabelStyle = IconLabelTokens.resolveHomeLabelStyle(gridSize)
+                val adaptedLabelSpacing = IconLabelTokens.ICON_TO_LABEL_SPACING
+                val labelLineHeightDp = with(LocalDensity.current) { homeLabelStyle.lineHeight.toDp() }
+                val reservedVerticalSpace = IconLabelTokens.resolveHomeReservedVerticalSpace(
+                    labelLineHeightDp = labelLineHeightDp,
+                    showHomeAppLabels = showHomeAppLabels,
+                    verticalPadding = adaptedVerticalPadding,
+                    labelSpacing = adaptedLabelSpacing,
+                )
                 // Single unified icon size for BOTH Home grid and Dock so they never differ in size
                 val adaptedIconSize = resolveGridIconSize(
                     gridSize = gridSize,
@@ -786,6 +790,7 @@ fun HomeOnlyScreen(
                                                                     useWallpaperTextShadow = true,
                                                                     verticalPadding = adaptedVerticalPadding,
                                                                     labelSpacing = adaptedLabelSpacing,
+                                                                    labelStyle = homeLabelStyle,
                                                                     isDraggedSource = false,
                                                                     isDropTargetHighlighted = false,
                                                                     requireDragMovement = true,

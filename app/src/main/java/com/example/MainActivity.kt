@@ -180,6 +180,7 @@ import com.example.ui.components.GlobalBlurredWallpaperBackdrop
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
+import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.InvocationHaloOverlay
 import com.example.ui.components.LAUNCHER_BAR_MAX_WIDTH
@@ -1681,7 +1682,10 @@ fun RepixelLauncherRoot(
                 val columnSpacingPx = with(density) {
                     (if (uiState.homeGridSize.columns >= 5) 2.dp else 4.dp).toPx()
                 }
-                val labelHalfOffsetPx = with(density) { (2.dp.toPx() + 14.sp.toPx()) / 2f }
+                val homeLabelLineHeightSp = IconLabelTokens.resolveHomeLabelStyle(uiState.homeGridSize).lineHeight
+                val labelHalfOffsetPx = with(density) {
+                    (IconLabelTokens.ICON_TO_LABEL_SPACING.toPx() + homeLabelLineHeightSp.toPx()) / 2f
+                }
                 val destinationCenter = homeGridBounds?.let { bounds ->
                     if (bounds.width > 0f && bounds.height > 0f) {
                         HomeGridDragPhysics.computeCellIconCenterInRoot(
@@ -3680,7 +3684,8 @@ fun RepixelLauncherRoot(
                 ?.takeIf { it.first == Triple(landing.targetPage, landing.targetColumn, landing.targetRow) }
                 ?.second
         }
-        val overlayLabelSpacing = if (uiState.homeGridSize.rows >= 6) 2.dp else 4.dp
+        val overlayLabelStyle = IconLabelTokens.resolveHomeLabelStyle(uiState.homeGridSize)
+        val overlayLabelSpacing = IconLabelTokens.ICON_TO_LABEL_SPACING
         if (overlayApp != null && overlayKey != null && (dragState.isDragging || activeLanding != null)) {
             key(overlayKey) {
                 ActiveDragIconOverlay(
@@ -3695,6 +3700,7 @@ fun RepixelLauncherRoot(
                     initialIconTopLeft = dragInitialIconTopLeft,
                     targetIconTopLeft = measuredLandingTargetTopLeft,
                     labelSpacing = overlayLabelSpacing,
+                    labelStyle = overlayLabelStyle,
                     onLandingComplete = {
                         val landing = landingOverlayState ?: return@ActiveDragIconOverlay
                         Snapshot.withMutableSnapshot {

@@ -38,6 +38,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -53,7 +54,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.core.graphics.Insets
 import android.app.Application
@@ -93,6 +96,7 @@ import com.example.model.ThemeMode
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.HomeGridDragPhysics
+import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.UnifiedSearchBar
 import com.example.ui.components.resolveContrastingSearchContentColor
 import com.example.ui.components.resolveDrawerContainerColor
@@ -7728,5 +7732,135 @@ class RepixelLauncherTest {
             listOf(Triple(0, 0, 0), Triple(0, 1, 0), Triple(0, 2, 0)),
             reorderedAuto.map { Triple(it.page, it.column, it.row) },
         )
+    }
+
+    @Test
+    fun iconLabelTypography_matchesDensityAwareHomeAndOptimizedDrawerSpec() {
+        val home4x6 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_4X6)
+        assertEquals(12.5.sp, home4x6.fontSize)
+        assertEquals(15.sp, home4x6.lineHeight)
+        assertEquals(FontWeight.Medium, home4x6.fontWeight)
+        assertEquals(0.sp, home4x6.letterSpacing)
+
+        val home4x7 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_4X7)
+        assertEquals(11.5.sp, home4x7.fontSize)
+        assertEquals(14.sp, home4x7.lineHeight)
+        assertEquals(FontWeight.Medium, home4x7.fontWeight)
+        assertEquals(0.sp, home4x7.letterSpacing)
+
+        val home5x6 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_5X6)
+        assertEquals(11.5.sp, home5x6.fontSize)
+        assertEquals(14.sp, home5x6.lineHeight)
+        assertEquals(FontWeight.Medium, home5x6.fontWeight)
+        assertEquals(0.sp, home5x6.letterSpacing)
+
+        val drawerStyle = IconLabelTokens.DRAWER_STYLE
+        assertEquals(12.sp, drawerStyle.fontSize)
+        assertEquals(15.sp, drawerStyle.lineHeight)
+        assertEquals(FontWeight.Medium, drawerStyle.fontWeight)
+        assertEquals(0.sp, drawerStyle.letterSpacing)
+        assertNull(drawerStyle.shadow)
+
+        assertEquals(4.dp, IconLabelTokens.ICON_TO_LABEL_SPACING)
+        assertEquals(
+            24.dp,
+            IconLabelTokens.resolveHomeReservedVerticalSpace(
+                labelLineHeightDp = 15.dp,
+                showHomeAppLabels = true,
+                verticalPadding = 2.dp,
+            ),
+        )
+        assertEquals(
+            19.dp,
+            IconLabelTokens.resolveHomeReservedVerticalSpace(
+                labelLineHeightDp = 14.dp,
+                showHomeAppLabels = true,
+                verticalPadding = 0.dp,
+            ),
+        )
+        assertEquals(
+            6.dp,
+            IconLabelTokens.resolveHomeReservedVerticalSpace(
+                labelLineHeightDp = 15.dp,
+                showHomeAppLabels = false,
+                verticalPadding = 2.dp,
+            ),
+        )
+
+        var activeGrid by mutableStateOf(HomeGridSize.GRID_4X6)
+        var isDrawerOpen by mutableStateOf(false)
+        val dummyBitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+            .apply { eraseColor(android.graphics.Color.BLUE) }
+            .asImageBitmap()
+        val dummyProcessed = ProcessedAppIcon(
+            bitmap = dummyBitmap,
+            iconType = IconType.LEGACY_SOLID,
+            averageColor = Color.Blue,
+        )
+        val homeItems = listOf(
+            ResolvedHomeItem(
+                placement = HomeItemPlacement(
+                    id = "home_0",
+                    packageName = sampleApps[0].packageName,
+                    componentKey = sampleApps[0].componentKey,
+                    page = 0,
+                    column = 0,
+                    row = 0,
+                ),
+                app = sampleApps[0],
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        homeItems = homeItems,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = activeGrid,
+                        showHomeAppLabels = true,
+                        showDrawerAppLabels = true,
+                        isDrawerOpen = isDrawerOpen,
+                    ),
+                    loadIcon = { dummyProcessed },
+                    getCachedIcon = { dummyProcessed },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = { activeGrid = it },
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 4x6, 4x7, and 5x6 home grids all render app labels cleanly
+        composeRule.onAllNodesWithText(sampleApps[0].label)[0].assertIsDisplayed()
+        activeGrid = HomeGridSize.GRID_4X7
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(sampleApps[0].label)[0].assertIsDisplayed()
+        activeGrid = HomeGridSize.GRID_5X6
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(sampleApps[0].label)[0].assertIsDisplayed()
+
+        // Optimized app drawer renders labels with its dedicated 12.sp/15.sp Medium typography
+        isDrawerOpen = true
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText(sampleApps[0].label)[0].assertIsDisplayed()
     }
 }

@@ -127,6 +127,7 @@ import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.DynamicIconLayerContent
+import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.LocalCustomIconShapes
 import com.example.ui.components.LocalDynamicIconsEnabled
 import com.example.ui.components.LocalEnhancedIconsEnabled
@@ -204,15 +205,8 @@ private val OptTouchMorphSpringSpec: SpringSpec<Float> = spring(
     stiffness = Spring.StiffnessMediumLow,
 )
 
-// Single reusable label TextStyle (Google Sans Flex SemiBold, strictly no Shadow)
-private val OptimizedDrawerLabelStyle = TextStyle(
-    fontFamily = GoogleSansFlexFontFamily,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 14.sp,
-    lineHeight = 18.sp,
-    letterSpacing = 0.sp,
-    shadow = null,
-)
+// Single reusable label TextStyle (Google Sans Flex Medium, 12.sp/15.sp, strictly no Shadow)
+private val OptimizedDrawerLabelStyle = IconLabelTokens.DRAWER_STYLE
 
 private class OptimizedCoordsHolder(var coords: LayoutCoordinates? = null)
 
@@ -1599,7 +1593,7 @@ private fun OptimizedDrawerAppItem(
                 .testTag(iconTestTag),
         )
         if (showLabel) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(IconLabelTokens.ICON_TO_LABEL_SPACING))
             Text(
                 text = app.label,
                 style = OptimizedDrawerLabelStyle,

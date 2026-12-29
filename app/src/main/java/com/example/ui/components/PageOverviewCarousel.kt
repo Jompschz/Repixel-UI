@@ -1146,12 +1146,15 @@ private fun NativeScaledPagePreviewGrid(
         rowSlotHeight < 92.dp -> 1.dp
         else -> 2.dp
     }
-    val adaptedLabelSpacing = 2.dp
-    val reservedVerticalSpace = if (showHomeAppLabels) {
-        15.dp + adaptedVerticalPadding * 2 + adaptedLabelSpacing
-    } else {
-        adaptedVerticalPadding * 2 + 2.dp
-    }
+    val homeLabelStyle = IconLabelTokens.resolveHomeLabelStyle(gridSize)
+    val adaptedLabelSpacing = IconLabelTokens.ICON_TO_LABEL_SPACING
+    val labelLineHeightDp = with(LocalDensity.current) { homeLabelStyle.lineHeight.toDp() }
+    val reservedVerticalSpace = IconLabelTokens.resolveHomeReservedVerticalSpace(
+        labelLineHeightDp = labelLineHeightDp,
+        showHomeAppLabels = showHomeAppLabels,
+        verticalPadding = adaptedVerticalPadding,
+        labelSpacing = adaptedLabelSpacing,
+    )
     val iconSize = resolveGridIconSize(
         gridSize = gridSize,
         iconSizeOption = iconSizeOption,
@@ -1205,16 +1208,14 @@ private fun NativeScaledPagePreviewGrid(
                                         Spacer(modifier = Modifier.height(adaptedLabelSpacing))
                                         Text(
                                             text = item.app.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontSize = 11.sp,
-                                                lineHeight = 13.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
+                                            style = homeLabelStyle,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 4.dp),
                                         )
                                     }
                                 }

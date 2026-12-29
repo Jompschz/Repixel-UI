@@ -143,6 +143,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -172,6 +173,7 @@ import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
+import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.RepixelHaptics
 import com.example.ui.util.UnclippedAppIconLoader
@@ -324,6 +326,51 @@ val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
 val LocalUseBlurredSurfaces = compositionLocalOf { false }
 val LocalGlobalWallpaperBlurActive = compositionLocalOf { false }
 val LocalRootLayoutSize = compositionLocalOf { IntSize.Zero }
+
+internal object IconLabelTokens {
+    val ICON_TO_LABEL_SPACING = 4.dp
+
+    val HOME_4X6_STYLE = TextStyle(
+        fontFamily = GoogleSansFlexFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.sp,
+    )
+
+    val HOME_DENSE_STYLE = TextStyle(
+        fontFamily = GoogleSansFlexFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.5.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.sp,
+    )
+
+    val DRAWER_STYLE = TextStyle(
+        fontFamily = GoogleSansFlexFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.sp,
+        shadow = null,
+    )
+
+    fun resolveHomeLabelStyle(gridSize: HomeGridSize): TextStyle = when (gridSize) {
+        HomeGridSize.GRID_4X6 -> HOME_4X6_STYLE
+        HomeGridSize.GRID_4X7, HomeGridSize.GRID_5X6 -> HOME_DENSE_STYLE
+    }
+
+    fun resolveHomeReservedVerticalSpace(
+        labelLineHeightDp: Dp,
+        showHomeAppLabels: Boolean,
+        verticalPadding: Dp,
+        labelSpacing: Dp = ICON_TO_LABEL_SPACING,
+    ): Dp = if (showHomeAppLabels) {
+        (labelLineHeightDp + 1.dp) + verticalPadding * 2 + labelSpacing
+    } else {
+        verticalPadding * 2 + 2.dp
+    }
+}
 
 internal object FrostedGlassTokens {
     val HOME_SURFACE_BLUR_RADIUS = 24.dp
@@ -1446,7 +1493,8 @@ fun AppGridItem(
     labelColor: Color = MaterialTheme.colorScheme.onSurface,
     useWallpaperTextShadow: Boolean = false,
     verticalPadding: Dp = 2.dp,
-    labelSpacing: Dp = 2.dp,
+    labelSpacing: Dp = IconLabelTokens.ICON_TO_LABEL_SPACING,
+    labelStyle: TextStyle = IconLabelTokens.HOME_4X6_STYLE,
     isDraggedSource: Boolean = false,
     isDropTargetHighlighted: Boolean = false,
     requireDragMovement: Boolean = false,
@@ -1776,15 +1824,6 @@ fun AppGridItem(
         }
         else -> Modifier
     }
-    val baseBodySmall = MaterialTheme.typography.bodySmall
-    val labelTextStyle = remember(baseBodySmall) {
-        baseBodySmall.copy(
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-
     Column(
         modifier = modifier
             .then(itemPositionedModifier)
@@ -1813,7 +1852,7 @@ fun AppGridItem(
             Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = app.label,
-                style = labelTextStyle,
+                style = labelStyle,
                 color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2521,6 +2560,8 @@ fun FloatingDragGhost(
     modifier: Modifier = Modifier,
     horizontalVelocityPxPerSec: Float = 0f,
     showLabel: Boolean = true,
+    labelSpacing: Dp = IconLabelTokens.ICON_TO_LABEL_SPACING,
+    labelStyle: TextStyle = IconLabelTokens.HOME_4X6_STYLE,
 ) {
     val density = LocalDensity.current
     val iconSizePx = with(density) { iconSize.toPx() }
@@ -2589,14 +2630,10 @@ fun FloatingDragGhost(
             )
         }
         if (showLabel) {
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = app.label,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = labelStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2619,6 +2656,8 @@ fun LandingDragOverlay(
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     onImpactTouchdown: () -> Unit = {},
     onLandingComplete: () -> Unit,
+    labelSpacing: Dp = IconLabelTokens.ICON_TO_LABEL_SPACING,
+    labelStyle: TextStyle = IconLabelTokens.HOME_4X6_STYLE,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -2711,14 +2750,10 @@ fun LandingDragOverlay(
             )
         }
         if (showLabel) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(labelSpacing))
             Text(
                 text = landingState.app.label,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = labelStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2751,7 +2786,8 @@ fun ActiveDragIconOverlay(
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     initialIconTopLeft: Offset? = null,
     targetIconTopLeft: Offset? = null,
-    labelSpacing: Dp = 2.dp,
+    labelSpacing: Dp = IconLabelTokens.ICON_TO_LABEL_SPACING,
+    labelStyle: TextStyle = IconLabelTokens.HOME_4X6_STYLE,
     onImpactTouchdown: () -> Unit = {},
     onLandingComplete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -3134,11 +3170,7 @@ fun ActiveDragIconOverlay(
         if (showLabel) {
             Text(
                 text = app.label,
-                style = MaterialTheme.typography.bodySmall.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = labelStyle,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
