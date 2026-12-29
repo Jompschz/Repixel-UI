@@ -143,6 +143,7 @@ fun HomeOnlyScreen(
     onDismissHomeContextMenu: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onShowDockContextMenu: ((Int, AppInfo, Rect) -> Unit)? = null,
     onEnterEditGrid: () -> Unit = {},
     onExitEditGrid: () -> Unit = {},
     onOpenPageOverview: () -> Unit = {},
@@ -924,6 +925,8 @@ fun HomeOnlyScreen(
                                 },
                                 onRegisterSlotBounds = onRegisterDockSlotBounds,
                                 onStartSlotDrag = onStartDockSlotDrag,
+                                onShowSlotContextMenu = onShowDockContextMenu,
+                                onDismissContextMenu = onDismissHomeContextMenu,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

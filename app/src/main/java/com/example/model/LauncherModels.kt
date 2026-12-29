@@ -415,9 +415,13 @@ data class HomeContextMenuState(
     val app: AppInfo,
     val placement: HomeItemPlacement? = null,
     val anchorBounds: Rect,
+    val dockSlotIndex: Int? = null,
 ) {
     val isFromHome: Boolean
         get() = placement != null
+
+    val isFromDock: Boolean
+        get() = dockSlotIndex != null
 }
 
 enum class DragSource {

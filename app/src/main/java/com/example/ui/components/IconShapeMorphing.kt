@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -214,6 +215,56 @@ fun resolveEffectiveIconShape(
     }
     (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }
     return globalIconShape
+}
+
+val DISALLOWED_DOCK_EDGE_SHAPES: Set<IconShape> = setOf(
+    IconShape.SQUIRCLE,
+    IconShape.ROUNDED_HEXAGON,
+)
+
+private val DOCK_EDGE_ALLOWED_SHAPES: List<IconShape> = IconShape.entries.filter {
+    it !in DISALLOWED_DOCK_EDGE_SHAPES
+}
+
+fun isDockEdgeIndex(index: Int, slotCount: Int): Boolean =
+    slotCount > 0 && (index == 0 || index == slotCount - 1)
+
+/**
+ * Temporarily substitutes [IconShape.SQUIRCLE] or [IconShape.ROUNDED_HEXAGON] when rendering on a
+ * dock outer edge with the dock background enabled:
+ * - When [isReiEnabled] is true: picks deterministically from allowed shapes using [packageName].
+ * - When [isReiEnabled] is false: falls back directly to [IconShape.CIRCLE].
+ * Never mutates persisted overrides or REI Engine mappings.
+ */
+fun resolveDockEdgeConstrainedShape(
+    shape: IconShape,
+    packageName: String,
+    isReiEnabled: Boolean = true,
+): IconShape {
+    if (shape !in DISALLOWED_DOCK_EDGE_SHAPES) return shape
+    if (!isReiEnabled) return IconShape.CIRCLE
+    val pool = DOCK_EDGE_ALLOWED_SHAPES
+    if (pool.isEmpty()) return IconShape.CIRCLE
+    val index = packageName.hashCode().mod(pool.size)
+    return pool[index]
+}
+
+fun resolveDockSlotRenderedIconShape(
+    resolvedShape: IconShape,
+    packageName: String,
+    slotIndex: Int,
+    totalDockSlots: Int,
+    isDockBackgroundEnabled: Boolean,
+    isReiEnabled: Boolean = true,
+): IconShape {
+    if (!isDockBackgroundEnabled || !isDockEdgeIndex(slotIndex, totalDockSlots)) {
+        return resolvedShape
+    }
+    return resolveDockEdgeConstrainedShape(
+        shape = resolvedShape,
+        packageName = packageName,
+        isReiEnabled = isReiEnabled,
+    )
 }
 
 /**
@@ -756,6 +807,7 @@ fun IconShapePickerBottomSheet(
     onSelectShape: (IconShape) -> Unit,
     onResetShape: () -> Unit,
     onDismiss: () -> Unit,
+    isDockEdgeWithBackgroundActive: Boolean = false,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
@@ -1052,14 +1104,19 @@ fun IconShapePickerBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         rowShapes.forEach { shape ->
-                            val isSelected = shape == selectedShape
+                            val isShapeDisabled = isDockEdgeWithBackgroundActive &&
+                                shape in DISALLOWED_DOCK_EDGE_SHAPES
+                            val isSelected = !isShapeDisabled && shape == selectedShape
                             IconShapeGridOption(
                                 shape = shape,
                                 selected = isSelected,
+                                enabled = !isShapeDisabled,
                                 onClick = {
-                                    RepixelHaptics.performSubtleTick(view, haptic)
-                                    triggerMorphTo(shape)
-                                    onSelectShape(shape)
+                                    if (!isShapeDisabled) {
+                                        RepixelHaptics.performSubtleTick(view, haptic)
+                                        triggerMorphTo(shape)
+                                        onSelectShape(shape)
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -1070,6 +1127,18 @@ fun IconShapePickerBottomSheet(
                     }
                 }
             }
+
+            if (isDockEdgeWithBackgroundActive) {
+                Text(
+                    text = stringResource(R.string.icon_shape_dock_edge_restriction_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp)
+                        .testTag("icon_shape_dock_edge_hint"),
+                )
+            }
         }
     }
 }
@@ -1078,6 +1147,7 @@ fun IconShapePickerBottomSheet(
 private fun IconShapeGridOption(
     shape: IconShape,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1112,10 +1182,12 @@ private fun IconShapeGridOption(
 
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(22.dp),
         color = containerColor,
         modifier = modifier
             .defaultMinSize(minHeight = 88.dp)
+            .alpha(if (enabled) 1f else 0.35f)
             .semantics {
                 this.selected = selected
                 this.role = Role.RadioButton

@@ -217,11 +217,13 @@ import com.example.ui.components.WidgetLandingOverlayState
 import com.example.ui.components.WidgetPickerOption
 import com.example.ui.components.WidgetResizeFrameOverlay
 import com.example.ui.components.computeWidgetDropAnchor
+import com.example.ui.components.isDockEdgeIndex
 import com.example.ui.components.launchGoogleWebSearch
 import com.example.ui.components.loadWidgetPickerOptions
 import com.example.ui.components.overviewMutedChrome
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.rememberInvocationHaloController
+import com.example.ui.components.resolveDockEdgeConstrainedShape
 import com.example.ui.components.resolveDrawerContainerColor
 import com.example.ui.components.resolveLauncherOuterHorizontalPadding
 import com.example.ui.components.resolveReiIconShape
@@ -901,6 +903,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private data class ShapePickerTarget(
+    val app: AppInfo,
+    val dockSlotIndex: Int? = null,
+)
+
 @Composable
 fun RepixelLauncherRoot(
     uiState: LauncherUiState,
@@ -1091,7 +1098,7 @@ fun RepixelLauncherRoot(
     var allAppsWidgetsTargetPage by remember { mutableStateOf<Int?>(null) }
     var allAppsWidgetGroups by remember { mutableStateOf<List<WidgetAppGroup>?>(null) }
     var isAllAppsWidgetsLoading by remember { mutableStateOf(false) }
-    var shapePickerApp by remember { mutableStateOf<AppInfo?>(null) }
+    var shapePickerTarget by remember { mutableStateOf<ShapePickerTarget?>(null) }
 
     val activeHomeWidgets = if (debugFlags.experimentalWidgetsEnabled) {
         uiState.homeWidgets
@@ -2650,6 +2657,16 @@ fun RepixelLauncherRoot(
                                 }
                             },
                             onDismissHomeContextMenu = { homeContextMenuState = null },
+                            onShowDockContextMenu = { slotIdx, app, anchorBounds ->
+                                if (!dragState.isDragging && landingOverlayState == null) {
+                                    homeContextMenuState = HomeContextMenuState(
+                                        app = app,
+                                        placement = null,
+                                        anchorBounds = anchorBounds,
+                                        dockSlotIndex = slotIdx,
+                                    )
+                                }
+                            },
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
                             onInteractiveDrawerDrag = { deltaY, containerHeight ->
@@ -2891,6 +2908,16 @@ fun RepixelLauncherRoot(
                                 }
                             },
                             onDismissHomeContextMenu = { homeContextMenuState = null },
+                            onShowDockContextMenu = { slotIdx, app, anchorBounds ->
+                                if (!dragState.isDragging && landingOverlayState == null) {
+                                    homeContextMenuState = HomeContextMenuState(
+                                        app = app,
+                                        placement = null,
+                                        anchorBounds = anchorBounds,
+                                        dockSlotIndex = slotIdx,
+                                    )
+                                }
+                            },
                             onAppClick = launchWithFeedback,
                             onAppLongClick = onAppLongClick,
                             onEnterEditGrid = {
@@ -3406,7 +3433,11 @@ fun RepixelLauncherRoot(
 
         val activeContextMenu = homeContextMenuState
         val menuMatchesSurface = activeContextMenu != null &&
-            if (uiState.isDrawerOpen) !activeContextMenu.isFromHome else activeContextMenu.isFromHome
+            if (uiState.isDrawerOpen) {
+                !activeContextMenu.isFromHome && !activeContextMenu.isFromDock
+            } else {
+                activeContextMenu.isFromHome || activeContextMenu.isFromDock
+            }
         val menuBottomSafeClearancePx = remember(searchBarBounds, rootHeightPx, density) {
             val barTop = searchBarBounds?.top
             if (barTop != null && barTop > 0f && rootHeightPx > barTop) {
@@ -3420,7 +3451,12 @@ fun RepixelLauncherRoot(
                 menuState = activeContextMenu,
                 showRemoveFromHome = activeContextMenu.isFromHome && uiState.launcherMode != LauncherMode.HOME_ONLY,
                 onAppInfo = { app -> onOpenAppInfo(app) },
-                onEditShape = { app -> shapePickerApp = app },
+                onEditShape = { app ->
+                    shapePickerTarget = ShapePickerTarget(
+                        app = app,
+                        dockSlotIndex = activeContextMenu.dockSlotIndex,
+                    )
+                },
                 onRemoveFromHome = { placement -> onRemoveFromHome(placement) },
                 onAddToHome = { app ->
                     onAddAppToHome(app, currentHomePage)
@@ -3803,15 +3839,20 @@ fun RepixelLauncherRoot(
                 },
                 onEditShape = {
                     onDismissAppActions()
-                    shapePickerApp = selectedApp
+                    shapePickerTarget = ShapePickerTarget(app = selectedApp, dockSlotIndex = null)
                 },
                 onOpenAppInfo = { onOpenAppInfo(selectedApp) },
                 onDismiss = onDismissAppActions,
             )
         }
 
-        val activeShapePickerApp = shapePickerApp
-        if (activeShapePickerApp != null && !uiState.isCapturingBlurWallpaper && !uiState.isSettingsOpen) {
+        val activeShapePickerTarget = shapePickerTarget
+        if (activeShapePickerTarget != null && !uiState.isCapturingBlurWallpaper && !uiState.isSettingsOpen) {
+            val activeShapePickerApp = activeShapePickerTarget.app
+            val activeDockSlotIndex = activeShapePickerTarget.dockSlotIndex
+            val isDockEdgeWithBackgroundActive = uiState.showDockBackground &&
+                activeDockSlotIndex != null &&
+                isDockEdgeIndex(activeDockSlotIndex, effectiveDockSlots.size)
             val activeCustomShapes = if (isReiEnabled) reiCustomShapes else customIconShapes
             val existingOverride = activeCustomShapes[activeShapePickerApp.componentKey]
                 ?: activeCustomShapes[activeShapePickerApp.packageName]
@@ -3830,11 +3871,31 @@ fun RepixelLauncherRoot(
             } else {
                 globalIconShape
             }
+            val effectiveReiEnabled = isReiEnabled && uiState.enhancedIconsEnabled
+            val effectiveInitialShape = if (isDockEdgeWithBackgroundActive) {
+                resolveDockEdgeConstrainedShape(
+                    shape = existingOverride ?: baseShape,
+                    packageName = activeShapePickerApp.packageName,
+                    isReiEnabled = effectiveReiEnabled,
+                )
+            } else {
+                existingOverride ?: baseShape
+            }
+            val effectiveResetTargetShape = if (isDockEdgeWithBackgroundActive) {
+                resolveDockEdgeConstrainedShape(
+                    shape = baseShape,
+                    packageName = activeShapePickerApp.packageName,
+                    isReiEnabled = effectiveReiEnabled,
+                )
+            } else {
+                baseShape
+            }
             IconShapePickerBottomSheet(
                 app = activeShapePickerApp,
-                currentShape = existingOverride ?: baseShape,
-                globalIconShape = baseShape,
+                currentShape = effectiveInitialShape,
+                globalIconShape = effectiveResetTargetShape,
                 hasCustomOverride = existingOverride != null,
+                isDockEdgeWithBackgroundActive = isDockEdgeWithBackgroundActive,
                 loadIcon = loadIcon,
                 getCachedIcon = getCachedIcon,
                 onSelectShape = { selected ->
@@ -3843,7 +3904,7 @@ fun RepixelLauncherRoot(
                 onResetShape = {
                     onResetCustomIconShape(activeShapePickerApp.componentKey)
                 },
-                onDismiss = { shapePickerApp = null },
+                onDismiss = { shapePickerTarget = null },
             )
         }
 

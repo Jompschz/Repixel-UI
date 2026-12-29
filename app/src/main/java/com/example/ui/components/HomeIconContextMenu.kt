@@ -250,7 +250,7 @@ fun HomeIconContextMenu(
     val scope = rememberCoroutineScope()
 
     val canShowRemoveFromHome = menuState.placement != null && showRemoveFromHome
-    val canShowAddToHome = !menuState.isFromHome
+    val canShowAddToHome = !menuState.isFromHome && !menuState.isFromDock
     val hasMainActionCard = canShowRemoveFromHome || canShowAddToHome
 
     var loadedShortcuts by remember(menuState.app.packageName, shortcutsOverride) {

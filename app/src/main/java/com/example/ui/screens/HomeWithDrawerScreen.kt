@@ -140,6 +140,7 @@ fun HomeWithDrawerScreen(
     onDismissHomeContextMenu: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onShowDockContextMenu: ((Int, AppInfo, Rect) -> Unit)? = null,
     onInteractiveDrawerDrag: (deltaY: Float, containerHeightPx: Float) -> Unit,
     onInteractiveDrawerRelease: (velocityY: Float) -> Unit,
     onInteractiveDrawerCancel: () -> Unit,
@@ -963,6 +964,8 @@ fun HomeWithDrawerScreen(
                                 },
                                 onRegisterSlotBounds = onRegisterDockSlotBounds,
                                 onStartSlotDrag = onStartDockSlotDrag,
+                                onShowSlotContextMenu = onShowDockContextMenu,
+                                onDismissContextMenu = onDismissHomeContextMenu,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }

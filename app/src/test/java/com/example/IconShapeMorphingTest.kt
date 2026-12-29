@@ -97,9 +97,13 @@ import com.example.ui.components.LocalReiBaseShape
 import com.example.ui.components.LocalReiBaseShapeProbability
 import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
+import com.example.ui.components.DISALLOWED_DOCK_EDGE_SHAPES
 import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.MorphPolygonShape
 import com.example.ui.components.computeIconBevelHslPalette
+import com.example.ui.components.isDockEdgeIndex
+import com.example.ui.components.resolveDockEdgeConstrainedShape
+import com.example.ui.components.resolveDockSlotRenderedIconShape
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveReiIconShape
 import com.example.ui.components.rei.BaseShapePicker
@@ -2928,5 +2932,200 @@ class IconShapeMorphingTest {
         // Reading v1 entry expires it automatically so it refreshes in background, while warm marker remains intact
         org.junit.Assert.assertNull(IconDiskCache.readProcessedIcon(context, app))
         assertTrue(java.io.File(cacheDir, ".precache_complete").isFile)
+    }
+
+    @Test
+    fun dockEdgeShapeRestriction_substitutesSquircleAndHexagonDeterministicallyOnlyWhenBackgroundEnabled() {
+        assertTrue(isDockEdgeIndex(index = 0, slotCount = 4))
+        assertFalse(isDockEdgeIndex(index = 1, slotCount = 4))
+        assertFalse(isDockEdgeIndex(index = 2, slotCount = 4))
+        assertTrue(isDockEdgeIndex(index = 3, slotCount = 4))
+
+        val pkgA = "com.example.alpha"
+        val pkgB = "com.example.beta"
+
+        listOf(IconShape.SQUIRCLE, IconShape.ROUNDED_HEXAGON).forEach { restricted ->
+            // Edge slots with dock background ON -> deterministic valid substitute
+            val leftRendered1 = resolveDockSlotRenderedIconShape(
+                resolvedShape = restricted,
+                packageName = pkgA,
+                slotIndex = 0,
+                totalDockSlots = 4,
+                isDockBackgroundEnabled = true,
+            )
+            val leftRendered2 = resolveDockSlotRenderedIconShape(
+                resolvedShape = restricted,
+                packageName = pkgA,
+                slotIndex = 0,
+                totalDockSlots = 4,
+                isDockBackgroundEnabled = true,
+            )
+            val rightRendered = resolveDockSlotRenderedIconShape(
+                resolvedShape = restricted,
+                packageName = pkgB,
+                slotIndex = 3,
+                totalDockSlots = 4,
+                isDockBackgroundEnabled = true,
+            )
+            assertEquals("Substitution must be deterministic across recompositions", leftRendered1, leftRendered2)
+            assertFalse("Substituted left shape must not be Squircle or Hexagon", leftRendered1 in DISALLOWED_DOCK_EDGE_SHAPES)
+            assertFalse("Substituted right shape must not be Squircle or Hexagon", rightRendered in DISALLOWED_DOCK_EDGE_SHAPES)
+
+            // Middle slots with dock background ON -> keep original restricted shape
+            assertEquals(
+                restricted,
+                resolveDockSlotRenderedIconShape(
+                    resolvedShape = restricted,
+                    packageName = pkgA,
+                    slotIndex = 1,
+                    totalDockSlots = 4,
+                    isDockBackgroundEnabled = true,
+                ),
+            )
+            assertEquals(
+                restricted,
+                resolveDockSlotRenderedIconShape(
+                    resolvedShape = restricted,
+                    packageName = pkgB,
+                    slotIndex = 2,
+                    totalDockSlots = 4,
+                    isDockBackgroundEnabled = true,
+                ),
+            )
+
+            // Edge slots with dock background OFF -> keep original restricted shape
+            assertEquals(
+                restricted,
+                resolveDockSlotRenderedIconShape(
+                    resolvedShape = restricted,
+                    packageName = pkgA,
+                    slotIndex = 0,
+                    totalDockSlots = 4,
+                    isDockBackgroundEnabled = false,
+                ),
+            )
+            assertEquals(
+                restricted,
+                resolveDockSlotRenderedIconShape(
+                    resolvedShape = restricted,
+                    packageName = pkgB,
+                    slotIndex = 3,
+                    totalDockSlots = 4,
+                    isDockBackgroundEnabled = false,
+                ),
+            )
+        }
+
+        // Allowed shapes remain unchanged even on dock edges with background ON
+        listOf(
+            IconShape.CIRCLE,
+            IconShape.COOKIE_6_SIDED,
+            IconShape.COOKIE_12_SIDED,
+            IconShape.SLANTED_PILL,
+        ).forEach { allowed ->
+            assertEquals(
+                allowed,
+                resolveDockSlotRenderedIconShape(
+                    resolvedShape = allowed,
+                    packageName = pkgA,
+                    slotIndex = 0,
+                    totalDockSlots = 4,
+                    isDockBackgroundEnabled = true,
+                ),
+            )
+        }
+
+        // When REI is disabled and dock background is active, edge apps with Squircle/Hexagon get CIRCLE
+        listOf(pkgA, pkgB, "com.example.gamma", "com.example.delta").forEach { pkg ->
+            listOf(IconShape.SQUIRCLE, IconShape.ROUNDED_HEXAGON).forEach { restricted ->
+                assertEquals(
+                    IconShape.CIRCLE,
+                    resolveDockSlotRenderedIconShape(
+                        resolvedShape = restricted,
+                        packageName = pkg,
+                        slotIndex = 0,
+                        totalDockSlots = 4,
+                        isDockBackgroundEnabled = true,
+                        isReiEnabled = false,
+                    ),
+                )
+                assertEquals(
+                    IconShape.CIRCLE,
+                    resolveDockSlotRenderedIconShape(
+                        resolvedShape = restricted,
+                        packageName = pkg,
+                        slotIndex = 3,
+                        totalDockSlots = 4,
+                        isDockBackgroundEnabled = true,
+                        isReiEnabled = false,
+                    ),
+                )
+                // Dock background OFF keeps original shape even when REI is disabled
+                assertEquals(
+                    restricted,
+                    resolveDockSlotRenderedIconShape(
+                        resolvedShape = restricted,
+                        packageName = pkg,
+                        slotIndex = 0,
+                        totalDockSlots = 4,
+                        isDockBackgroundEnabled = false,
+                        isReiEnabled = false,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun iconShapePickerBottomSheet_disablesSquircleAndHexagonOnlyOnDockEdgeWithBackground() {
+        var restrictDockEdge by mutableStateOf(true)
+        val selectedShapes = mutableListOf<IconShape>()
+        val substitutedInitial = resolveDockEdgeConstrainedShape(
+            shape = IconShape.SQUIRCLE,
+            packageName = testApp.packageName,
+        )
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                IconShapePickerBottomSheet(
+                    app = testApp,
+                    currentShape = if (restrictDockEdge) substitutedInitial else IconShape.SQUIRCLE,
+                    globalIconShape = if (restrictDockEdge) substitutedInitial else IconShape.SQUIRCLE,
+                    hasCustomOverride = false,
+                    isDockEdgeWithBackgroundActive = restrictDockEdge,
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onSelectShape = { selectedShapes += it },
+                    onResetShape = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("icon_shape_option_squircle").assertIsNotEnabled()
+        composeRule.onNodeWithTag("icon_shape_option_rounded_hexagon").assertIsNotEnabled()
+        composeRule.onNodeWithTag("icon_shape_option_circle").assertIsEnabled()
+        composeRule.onNodeWithTag("icon_shape_option_cookie_6_sided").assertIsEnabled()
+        composeRule.onNodeWithTag("icon_shape_option_cookie_12_sided").assertIsEnabled()
+        composeRule.onNodeWithTag("icon_shape_option_slanted_pill").assertIsEnabled()
+        composeRule.onNodeWithTag("icon_shape_dock_edge_hint").performScrollTo().assertIsDisplayed()
+
+        // Selecting an enabled shape triggers callback
+        composeRule.onNodeWithTag("icon_shape_option_cookie_6_sided").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(IconShape.COOKIE_6_SIDED), selectedShapes)
+
+        // Switching to Home/Drawer context (unrestricted) enables all 6 shapes and hides hint
+        restrictDockEdge = false
+        composeRule.waitForIdle()
+        IconShape.entries.forEach { shape ->
+            composeRule.onNodeWithTag("icon_shape_option_${shape.name.lowercase()}").assertIsEnabled()
+        }
+        composeRule.onNodeWithTag("icon_shape_dock_edge_hint").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("icon_shape_option_squircle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(IconShape.COOKIE_6_SIDED, IconShape.SQUIRCLE), selectedShapes)
     }
 }

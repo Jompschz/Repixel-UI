@@ -46,6 +46,7 @@
     <string name="icon_shape_rounded_hexagon">Hexagon</string>
     <string name="icon_shape_slanted_pill">Slanted pill</string>
     <string name="cd_icon_shape_preview">Preview of %1$s in %2$s shape</string>
+    <string name="icon_shape_dock_edge_restriction_hint">Squircle and Hexagon are disabled on dock edges while the dock background is active.</string>
     <string name="dock_full_message">The dock holds up to 4 apps. Remove one first.</string>
     <string name="launch_error_message">Could not open %1$s</string>
     <string name="remove_from_home_zone">Remove from Home</string>

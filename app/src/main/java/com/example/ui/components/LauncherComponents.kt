@@ -1202,6 +1202,7 @@ fun AppIconGraphic(
     dynamicIconsEnabled: Boolean = LocalDynamicIconsEnabled.current,
     showDynamicClockSeconds: Boolean = true,
     shapeOverride: Shape? = null,
+    restrictDockEdgeShapes: Boolean = false,
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
 ) {
@@ -1223,7 +1224,7 @@ fun AppIconGraphic(
         dynamicIconsEnabled = dynamicIconsEnabled,
         hasManualOverride = activeOverride != null,
     )
-    val effectiveIconShape = remember(
+    val resolvedBaseIconShape = remember(
         app.componentKey,
         app.packageName,
         app.shapeCategory,
@@ -1253,6 +1254,22 @@ fun AppIconGraphic(
             reiCategoryShapesEnabled = reiCategoryShapesEnabled,
             reiCategoryShapesConfig = reiCategoryShapesConfig,
         )
+    }
+    val effectiveIconShape = remember(
+        resolvedBaseIconShape,
+        app.packageName,
+        restrictDockEdgeShapes,
+        isReiEnabled,
+    ) {
+        if (restrictDockEdgeShapes) {
+            resolveDockEdgeConstrainedShape(
+                shape = resolvedBaseIconShape,
+                packageName = app.packageName,
+                isReiEnabled = isReiEnabled,
+            )
+        } else {
+            resolvedBaseIconShape
+        }
     }
     val startShape = if (isReiEnabled) reiBaseShape else globalShape
     val endShape = effectiveIconShape
@@ -2050,6 +2067,8 @@ fun DockBar(
     onRegisterDockBounds: ((Rect) -> Unit)? = null,
     onRegisterSlotBounds: ((Int, Rect) -> Unit)? = null,
     onStartSlotDrag: ((Int, AppInfo, Offset) -> Unit)? = null,
+    onShowSlotContextMenu: ((Int, AppInfo, Rect) -> Unit)? = null,
+    onDismissContextMenu: (() -> Unit)? = null,
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -2059,6 +2078,9 @@ fun DockBar(
     val hasAnyApp = normalizedSlots.any { it != null }
     val currentRootCoordinates by rememberUpdatedState(rootCoordinates)
     val currentOnStartSlotDrag by rememberUpdatedState(onStartSlotDrag)
+    val currentOnShowSlotContextMenu by rememberUpdatedState(onShowSlotContextMenu)
+    val currentOnDismissContextMenu by rememberUpdatedState(onDismissContextMenu)
+    val currentOnAppClick by rememberUpdatedState(onAppClick)
 
     val showSolidPill = showDockBackground || (isDragging && !hasAnyApp)
     val useBlurredSurfaces = LocalUseBlurredSurfaces.current
@@ -2154,6 +2176,107 @@ fun DockBar(
 
                     val slotInteraction = if (!isInteractionEnabled) {
                         Modifier
+                    } else if (app != null && onShowSlotContextMenu != null && onStartSlotDrag != null) {
+                        val slotInteractionSource = remember(index, app.componentKey) {
+                            MutableInteractionSource()
+                        }
+                        Modifier
+                            .indication(slotInteractionSource, ripple(bounded = false))
+                            .semantics {
+                                role = Role.Button
+                                onClick(label = app.label) {
+                                    RepixelHaptics.performAppLaunch(view, haptic)
+                                    currentOnAppClick(app)
+                                    true
+                                }
+                            }
+                            .pointerInput(app.componentKey, index) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                val longPressTimeoutMs = maxOf(
+                                    viewConfiguration.longPressTimeoutMillis,
+                                    LONG_PRESS_MENU_TIMEOUT_MS,
+                                )
+                                val dragStartThresholdPx = minOf(
+                                    touchSlop,
+                                    CONTEXT_MENU_TO_DRAG_THRESHOLD_DP.toPx(),
+                                ).coerceAtLeast(6.dp.toPx())
+
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    if (down.isConsumed) {
+                                        return@awaitEachGesture
+                                    }
+                                    val downPosition = down.position
+                                    val press = PressInteraction.Press(downPosition)
+                                    slotInteractionSource.tryEmit(press)
+
+                                    var liftedWithinTimeout = false
+                                    var movedOrCancelledEarly = false
+                                    var lastLocalPosition = downPosition
+
+                                    val earlyOutcome = withTimeoutOrNull(longPressTimeoutMs) {
+                                        while (true) {
+                                            val event = awaitPointerEvent(PointerEventPass.Main)
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                            if (change == null || change.isConsumed || event.changes.count { it.pressed } > 1) {
+                                                movedOrCancelledEarly = true
+                                                return@withTimeoutOrNull true
+                                            }
+                                            if (!change.pressed) {
+                                                liftedWithinTimeout = true
+                                                return@withTimeoutOrNull true
+                                            }
+                                            lastLocalPosition = change.position
+                                            if ((change.position - downPosition).getDistance() >= touchSlop) {
+                                                movedOrCancelledEarly = true
+                                                return@withTimeoutOrNull true
+                                            }
+                                        }
+                                        @Suppress("UNREACHABLE_CODE")
+                                        true
+                                    }
+
+                                    if (earlyOutcome == true) {
+                                        if (liftedWithinTimeout && !movedOrCancelledEarly) {
+                                            slotInteractionSource.tryEmit(PressInteraction.Release(press))
+                                            RepixelHaptics.performAppLaunch(view, haptic)
+                                            currentOnAppClick(app)
+                                        } else {
+                                            slotInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    slotInteractionSource.tryEmit(PressInteraction.Cancel(press))
+                                    RepixelHaptics.performLongPress(view, haptic)
+                                    val anchorBounds = slotCoordsHolder.coords?.relativeBoundsTo(
+                                        currentRootCoordinates?.invoke(),
+                                    ) ?: Rect.Zero
+                                    currentOnShowSlotContextMenu?.invoke(index, app, anchorBounds)
+
+                                    val postMenuAnchorLocal = lastLocalPosition
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (change == null || !change.pressed) {
+                                            change?.consume()
+                                            break
+                                        }
+                                        change.consume()
+                                        if ((change.position - postMenuAnchorLocal).getDistance() > dragStartThresholdPx) {
+                                            currentOnDismissContextMenu?.invoke()
+                                            val rootOffset = slotCoordsHolder.coords?.relativeOffsetTo(
+                                                currentRootCoordinates?.invoke(),
+                                                change.position,
+                                            ) ?: change.position
+                                            currentOnStartSlotDrag?.invoke(index, app, rootOffset)
+                                            break
+                                        }
+                                    }
+                                }
+                            }
                     } else if (app != null && onStartSlotDrag != null) {
                         Modifier
                             .pointerInput(app.componentKey, index) {
@@ -2213,11 +2336,16 @@ fun DockBar(
                     ) {
                         if (app != null) {
                             key(app.componentKey) {
+                                val isDockEdge = isDockEdgeIndex(
+                                    index = index,
+                                    slotCount = normalizedSlots.size,
+                                )
                                 AppIconGraphic(
                                     app = app,
                                     loadIcon = loadIcon,
                                     getCachedIcon = getCachedIcon,
                                     size = iconSize,
+                                    restrictDockEdgeShapes = showDockBackground && isDockEdge,
                                     modifier = Modifier
                                         .alpha(if (isDragged) 0.18f else 1f)
                                         .testTag("dock_icon_${app.packageName}"),
