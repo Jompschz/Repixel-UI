@@ -205,7 +205,7 @@ private val OptTouchMorphSpringSpec: SpringSpec<Float> = spring(
     stiffness = Spring.StiffnessMediumLow,
 )
 
-// Single reusable label TextStyle (Google Sans Flex Medium, 12.sp/15.sp, strictly no Shadow)
+// Single reusable label TextStyle (Google Sans Flex Medium, 14.sp/17.sp, strictly no Shadow)
 private val OptimizedDrawerLabelStyle = IconLabelTokens.DRAWER_STYLE
 
 private class OptimizedCoordsHolder(var coords: LayoutCoordinates? = null)

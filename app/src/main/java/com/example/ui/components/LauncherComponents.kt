@@ -333,24 +333,24 @@ internal object IconLabelTokens {
     val HOME_4X6_STYLE = TextStyle(
         fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.5.sp,
-        lineHeight = 15.sp,
+        fontSize = 14.5.sp,
+        lineHeight = 17.sp,
         letterSpacing = 0.sp,
     )
 
     val HOME_DENSE_STYLE = TextStyle(
         fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 14.sp,
+        fontSize = 13.5.sp,
+        lineHeight = 16.sp,
         letterSpacing = 0.sp,
     )
 
     val DRAWER_STYLE = TextStyle(
         fontFamily = GoogleSansFlexFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 15.sp,
+        fontSize = 14.sp,
+        lineHeight = 17.sp,
         letterSpacing = 0.sp,
         shadow = null,
     )

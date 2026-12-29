@@ -7737,43 +7737,43 @@ class RepixelLauncherTest {
     @Test
     fun iconLabelTypography_matchesDensityAwareHomeAndOptimizedDrawerSpec() {
         val home4x6 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_4X6)
-        assertEquals(12.5.sp, home4x6.fontSize)
-        assertEquals(15.sp, home4x6.lineHeight)
+        assertEquals(14.5.sp, home4x6.fontSize)
+        assertEquals(17.sp, home4x6.lineHeight)
         assertEquals(FontWeight.Medium, home4x6.fontWeight)
         assertEquals(0.sp, home4x6.letterSpacing)
 
         val home4x7 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_4X7)
-        assertEquals(11.5.sp, home4x7.fontSize)
-        assertEquals(14.sp, home4x7.lineHeight)
+        assertEquals(13.5.sp, home4x7.fontSize)
+        assertEquals(16.sp, home4x7.lineHeight)
         assertEquals(FontWeight.Medium, home4x7.fontWeight)
         assertEquals(0.sp, home4x7.letterSpacing)
 
         val home5x6 = IconLabelTokens.resolveHomeLabelStyle(HomeGridSize.GRID_5X6)
-        assertEquals(11.5.sp, home5x6.fontSize)
-        assertEquals(14.sp, home5x6.lineHeight)
+        assertEquals(13.5.sp, home5x6.fontSize)
+        assertEquals(16.sp, home5x6.lineHeight)
         assertEquals(FontWeight.Medium, home5x6.fontWeight)
         assertEquals(0.sp, home5x6.letterSpacing)
 
         val drawerStyle = IconLabelTokens.DRAWER_STYLE
-        assertEquals(12.sp, drawerStyle.fontSize)
-        assertEquals(15.sp, drawerStyle.lineHeight)
+        assertEquals(14.sp, drawerStyle.fontSize)
+        assertEquals(17.sp, drawerStyle.lineHeight)
         assertEquals(FontWeight.Medium, drawerStyle.fontWeight)
         assertEquals(0.sp, drawerStyle.letterSpacing)
         assertNull(drawerStyle.shadow)
 
         assertEquals(4.dp, IconLabelTokens.ICON_TO_LABEL_SPACING)
         assertEquals(
-            24.dp,
+            26.dp,
             IconLabelTokens.resolveHomeReservedVerticalSpace(
-                labelLineHeightDp = 15.dp,
+                labelLineHeightDp = 17.dp,
                 showHomeAppLabels = true,
                 verticalPadding = 2.dp,
             ),
         )
         assertEquals(
-            19.dp,
+            21.dp,
             IconLabelTokens.resolveHomeReservedVerticalSpace(
-                labelLineHeightDp = 14.dp,
+                labelLineHeightDp = 16.dp,
                 showHomeAppLabels = true,
                 verticalPadding = 0.dp,
             ),
@@ -7781,7 +7781,7 @@ class RepixelLauncherTest {
         assertEquals(
             6.dp,
             IconLabelTokens.resolveHomeReservedVerticalSpace(
-                labelLineHeightDp = 15.dp,
+                labelLineHeightDp = 17.dp,
                 showHomeAppLabels = false,
                 verticalPadding = 2.dp,
             ),
