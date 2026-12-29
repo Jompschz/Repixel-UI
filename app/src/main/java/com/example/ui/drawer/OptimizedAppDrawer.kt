@@ -5,8 +5,10 @@ import android.graphics.Path
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -167,7 +169,26 @@ data class OptimizedAppList(
     val apps: List<AppInfo>,
 )
 
-private const val OPT_DRAWER_MAX_INITIAL_VELOCITY = 12f
+internal val DrawerEmphasizedDecelerateEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+
+internal val DrawerSpringSpec: SpringSpec<Float> = spring(
+    dampingRatio = Spring.DampingRatioNoBouncy,
+    stiffness = 900f,
+    visibilityThreshold = 0.002f,
+)
+
+internal val DrawerAutoOpenTweenSpec: TweenSpec<Float> = tween(
+    durationMillis = 240,
+    easing = DrawerEmphasizedDecelerateEasing,
+)
+
+internal val DrawerAutoCloseTweenSpec: TweenSpec<Float> = tween(
+    durationMillis = 200,
+    easing = DrawerEmphasizedDecelerateEasing,
+)
+
+internal const val DRAWER_MAX_INITIAL_VELOCITY = 12f
+
 private const val OPT_LONG_PRESS_MENU_TIMEOUT_MS = 460L
 private val OPT_CONTEXT_MENU_TO_DRAG_THRESHOLD_DP = 10.dp
 private val OPT_TOP_FADE_HEIGHT_DP = 32.dp
@@ -177,12 +198,6 @@ private val OPT_BOTTOM_FADE_END_DP = OPT_SEARCH_BAR_TOP_DP + OPT_SEARCH_BAR_FADE
 private val OPT_BOTTOM_FADE_TRANSITION_DP = 32.dp
 private val OPT_BOTTOM_FADE_START_DP = OPT_BOTTOM_FADE_END_DP + OPT_BOTTOM_FADE_TRANSITION_DP
 private val OPT_GRID_BOTTOM_PADDING_DP = OPT_BOTTOM_FADE_START_DP + 4.dp
-
-private val OptDrawerSpringSpec: SpringSpec<Float> = spring(
-    dampingRatio = Spring.DampingRatioNoBouncy,
-    stiffness = 900f,
-    visibilityThreshold = 0.002f,
-)
 
 private val OptTouchMorphSpringSpec: SpringSpec<Float> = spring(
     dampingRatio = 0.68f,
@@ -202,10 +217,11 @@ private val OptimizedDrawerLabelStyle = TextStyle(
 private class OptimizedCoordsHolder(var coords: LayoutCoordinates? = null)
 
 /**
- * High-FPS alternative App Drawer gated behind `DebugFlags.useOptimizedDrawer`:
+ * Default high-FPS App Drawer for RepixelUI:
  * - `translationY` and `alpha` are read strictly inside `Modifier.graphicsLayer` on the drawer root
  *   container so swipe-to-open/close skips Composition and Layout phases completely.
- * - Solid Monet surface with zero `Modifier.blur()` and zero wallpaper-crop Canvas redraws.
+ * - Tinted Monet surface with zero per-item `Modifier.blur()` and dynamic backdrop blur driven by
+ *   drawer progress.
  * - Icons are pre-decoded, scaled to exact grid pixel size, and pre-masked on `Dispatchers.Default`
  *   in [OptimizedDrawerIconCache] (`LruCache`), keeping REI shape idle during scroll and reserving
  *   `Morph` / `rotationZ` in `graphicsLayer` strictly for active icon touch/interaction.
@@ -316,11 +332,11 @@ fun OptimizedAppDrawer(
         isDismissing = true
         hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
-        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(-OPT_DRAWER_MAX_INITIAL_VELOCITY, 0f)
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(-DRAWER_MAX_INITIAL_VELOCITY, 0f)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             drawerProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = OptDrawerSpringSpec,
+                animationSpec = DrawerSpringSpec,
                 initialVelocity = initialVelocity,
             )
         }
@@ -331,11 +347,11 @@ fun OptimizedAppDrawer(
         if (isDismissing) return
         hasFiredGestureStartHaptic = false
         currentOnInteractiveDraggingChanged(false)
-        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(0f, OPT_DRAWER_MAX_INITIAL_VELOCITY)
+        val initialVelocity = (-velocityY / currentContainerHeightPx).coerceIn(0f, DRAWER_MAX_INITIAL_VELOCITY)
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             drawerProgress.animateTo(
                 targetValue = 1f,
-                animationSpec = OptDrawerSpringSpec,
+                animationSpec = DrawerSpringSpec,
                 initialVelocity = initialVelocity,
             )
         }

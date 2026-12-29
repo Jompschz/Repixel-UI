@@ -134,8 +134,6 @@
     <string name="cd_rei_shape_locked_base">%1$s fijada como forma base de REI</string>
     <string name="cd_rei_shape_enabled">%1$s activada como acento en REI</string>
     <string name="cd_rei_shape_disabled">%1$s desactivada como acento en REI</string>
-    <string name="settings_drawer_icon_morph_title">Animación al abrir el cajón</string>
-    <string name="settings_drawer_icon_morph_desc">Transforma los íconos desde un círculo hacia su forma asignada cada vez que se abre el cajón.</string>
     <string name="settings_rei_category_shapes_title">Categorías de apps</string>
     <string name="settings_rei_category_shapes_desc">Toca para gestionar Juegos, Sistema, Mensajería o crear categorías propias con formas fijas de REI.</string>
     <string name="rei_category_games_title">Juegos</string>
@@ -282,7 +280,7 @@
     <string name="settings_debug_rei_base_prob">Probabilidad forma base (círculo): %1$d%%</string>
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
-    <string name="settings_debug_morph_threshold_label">Umbral inicio morph (Debug): %1$s</string>
+    <string name="settings_debug_optimized_drawer_opacity_label">Opacidad del cajón: %1$d%%</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->
     <string name="cd_repixel_logo">Logo de RepixelUI</string>

@@ -88,7 +88,6 @@ import kotlin.math.sin
 import com.example.R
 import com.example.model.AppInfo
 import com.example.model.AppShapeCategory
-import com.example.model.DebugFlags
 import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
@@ -122,8 +121,6 @@ val LocalReiBaseShape = compositionLocalOf { IconShape.CIRCLE }
 val LocalReiEnabledAccentShapes = compositionLocalOf<Set<IconShape>> {
     IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE)
 }
-
-val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
 
 val LocalReiCategoryShapesEnabled = compositionLocalOf { false }
 
@@ -217,19 +214,6 @@ fun resolveEffectiveIconShape(
     }
     (customIconShapes[componentKey] ?: customIconShapes[packageName])?.let { return it }
     return globalIconShape
-}
-
-/**
- * Maps continuous drawer expansion progress (`0f` = closed .. `1f` = fully open, clamped to
- * prevent spring overshoot from distorting shapes) into the visible `[0f, 1f]` icon morph range.
- */
-internal fun computeDrawerIconMorphProgress(
-    drawerProgress: Float,
-    morphStartThreshold: Float = DebugFlags.DEFAULT_MORPH_START_THRESHOLD,
-): Float {
-    val clamped = drawerProgress.coerceIn(0f, 1f)
-    val safeStart = morphStartThreshold.coerceIn(0f, 0.95f)
-    return ((clamped - safeStart) / (1f - safeStart)).coerceIn(0f, 1f)
 }
 
 /**

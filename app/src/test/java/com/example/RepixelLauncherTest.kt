@@ -3722,7 +3722,6 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = true,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     hasBlurWallpaperFile = true,
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -3749,21 +3748,19 @@ class RepixelLauncherTest {
             }
         }
 
-        // With cached blurred bitmap: App Drawer shows blurred image + adaptive tint overlay and no solid bottom scrim
+        // With cached blurred bitmap: App Drawer shows dynamic blurred backdrop + Monet scrim without legacy bottom scrim
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
         composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_bottom_scrim").assertDoesNotExist()
         composeRule.onNodeWithTag("app_drawer_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
 
-        // Switch to null bitmap (permission required) -> seamless translucent fallback
+        // Switch to null bitmap (permission required) -> seamless translucent fallback without blur backdrop
         activeBlurBitmap = null
         accessState = WallpaperAccessState.PERMISSION_REQUIRED
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
         // Close drawer -> Home Screen Dock and Split Search Bar render cleanly in fallback and baked-blur modes
         isDrawerOpen = false
@@ -4943,7 +4940,6 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = true,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     blurredWallpaper = sampleBmp,
                     hasBlurWallpaperFile = true,
                     wallpaperAccessState = WallpaperAccessState.SYSTEM_WALLPAPER,
@@ -4982,8 +4978,7 @@ class RepixelLauncherTest {
 
         val sheetBounds = composeRule.onNodeWithTag("app_drawer_sheet").getBoundsInRoot()
         val scrimBounds = composeRule.onNodeWithTag("drawer_wallpaper_scrim").getBoundsInRoot()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
         assertEquals(sheetBounds.top.value, scrimBounds.top.value, 0.5f)
         assertTrue("Expected sliding sheet top (${sheetBounds.top}) to start partway down screen", sheetBounds.top > 100.dp)
         // Dock stays visible behind the rising drawer sheet
@@ -5638,8 +5633,7 @@ class RepixelLauncherTest {
                         realBlurEnabled = blurEnabled,
                         hasBlurWallpaper = hasBlurWallpaper,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = false),
-                    blurredWallpaper = sampleBmp,
+                    blurredWallpaper = if (hasBlurWallpaper) sampleBmp else null,
                     hasBlurWallpaperFile = hasBlurWallpaper,
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -5664,24 +5658,22 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // blurEnabled = false even when bitmap is present -> solid drawer (no blur canvas)
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+        // blurEnabled = false even when bitmap is present -> no dynamic blur backdrop
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
-        // blurEnabled = true but hasBlurWallpaper = false -> still solid drawer (no blur canvas)
+        // blurEnabled = true but hasBlurWallpaper = false -> still no dynamic blur backdrop
         blurEnabled = true
         hasBlurWallpaper = false
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
-        // Both true -> blurred wallpaper + tint overlay enabled
+        // Both true -> dynamic blurred wallpaper backdrop + drawer scrim enabled
         hasBlurWallpaper = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_fallback_tint_overlay").assertDoesNotExist()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
         // Close drawer -> verify dock geometry stays identical when toggling showDockBackground under both states
         isDrawerOpen = false
@@ -6054,7 +6046,6 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                         hasBlurWallpaper = hasScreenshot,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = false),
                     blurredWallpaper = if (hasScreenshot) fakeWallpaper else null,
                     hasBlurWallpaperFile = hasScreenshot,
                     blurGlobalWallpaperInDrawerMode = blurGlobalInDrawer,
@@ -6107,13 +6098,13 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertDoesNotExist()
 
-        // Opening drawer when global blur is OFF renders drawer's own blurred wallpaper layer
+        // Opening drawer when global blur is OFF renders dynamic drawer-progress blurred wallpaper backdrop
         isDrawerOpen = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
-        // 3. Enabling global blur in APP_DRAWER mode via Settings switch blurs root behind both Home & Drawer without double canvas
+        // 3. Enabling global blur in APP_DRAWER mode via Settings switch blurs root behind both Home & Drawer without double blur
         isDrawerOpen = false
         isSettingsOpen = true
         composeRule.waitForIdle()
@@ -6133,8 +6124,8 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("global_blurred_wallpaper_backdrop").assertIsDisplayed()
         composeRule.onNodeWithTag("global_blurred_wallpaper_tint").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_blur_tint_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
         // 4. Without saved screenshot -> global switch hidden in Settings
         isDrawerOpen = false
@@ -6816,10 +6807,7 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun settingsDebugSwitch_togglesUseOptimizedDrawerFlagDefaultTrue() {
-        var useOptimizedDrawer by mutableStateOf(DebugFlags().useOptimizedDrawer)
-        assertTrue(useOptimizedDrawer)
-
+    fun settingsDebug_hidesRemovedLegacyDrawerSwitchAndRenamesOpacityLabel() {
         composeRule.setContent {
             RepixelTheme {
                 RepixelLauncherRoot(
@@ -6830,8 +6818,7 @@ class RepixelLauncherTest {
                         dockSlots = sampleApps.take(4),
                         isSettingsOpen = true,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = useOptimizedDrawer),
-                    onToggleUseOptimizedDrawer = { useOptimizedDrawer = it },
+                    debugFlags = DebugFlags(),
                     loadIcon = { null },
                     getCachedIcon = { null },
                     onAppClick = { true },
@@ -6855,15 +6842,13 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch")
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_morph_threshold_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertIsOn()
-            .performClick()
-        composeRule.waitForIdle()
-
-        assertFalse(useOptimizedDrawer)
-        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertIsOff()
+            .assertTextContains("Drawer opacity: 70%", substring = false)
     }
 
     @Test
@@ -6905,7 +6890,7 @@ class RepixelLauncherTest {
                         searchQuery = searchQuery,
                         realBlurEnabled = true,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = true),
+                    debugFlags = DebugFlags(),
                     blurredWallpaper = dummyBitmap,
                     loadIcon = { dummyProcessed },
                     getCachedIcon = { dummyProcessed },
@@ -7035,7 +7020,7 @@ class RepixelLauncherTest {
                         accentApp.componentKey to IconShape.COOKIE_6_SIDED,
                         baseApp.componentKey to IconShape.SQUIRCLE,
                     ),
-                    debugFlags = DebugFlags(useOptimizedDrawer = true),
+                    debugFlags = DebugFlags(),
                     loadIcon = { dummyProcessed },
                     getCachedIcon = { dummyProcessed },
                     onAppClick = { app ->
@@ -7120,7 +7105,6 @@ class RepixelLauncherTest {
                         realBlurEnabled = true,
                     ),
                     debugFlags = DebugFlags(
-                        useOptimizedDrawer = true,
                         optimizedDrawerOpacity = opacity,
                     ),
                     blurredWallpaper = dummyBitmap,

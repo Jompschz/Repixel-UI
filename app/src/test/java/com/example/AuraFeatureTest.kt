@@ -30,7 +30,6 @@ import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.drawer.OptimizedAppDrawer
 import com.example.ui.drawer.OptimizedAppList
-import com.example.ui.screens.AppDrawerOverlay
 import com.example.ui.screens.SettingsRoute
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelTheme
@@ -507,55 +506,6 @@ class AuraFeatureTest {
             searchQueryState.value = ""
             suggestedAppsState.value = listOf(appMail, appMessages)
         }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()
-        composeRule.onNodeWithTag("aura_suggestions_row").assertDoesNotExist()
-    }
-
-    @Test
-    fun classicDrawerOverlay_showsSmartTimeSuggestionsWhenActiveAndHidesWhenDisabled() {
-        val suggested = listOf(appMusic, appMail, appCalendar, appMessages)
-        val showAuraState = mutableStateOf(true)
-
-        composeRule.setContent {
-            RepixelTheme(darkTheme = false, dynamicColor = false) {
-                AppDrawerOverlay(
-                    apps = installedApps,
-                    gridSize = HomeGridSize.GRID_4X6,
-                    iconSizeOption = AppIconSizeOption.MEDIUM,
-                    isLoading = false,
-                    searchQuery = "",
-                    isDrawerOpen = true,
-                    drawerProgress = remember { Animatable(1f) },
-                    containerHeightPx = 1800f,
-                    loadIcon = { null },
-                    getCachedIcon = { null },
-                    rootCoordinates = { null },
-                    onAppClick = {},
-                    onAppLongClick = {},
-                    onStartAppDrag = { _, _ -> },
-                    onInteractiveDrawerDraggingChanged = {},
-                    onCloseDrawer = {},
-                    auraSuggestedApps = suggested,
-                    auraTimeBlock = AuraTimeBlock.NIGHT,
-                    showAuraSuggestions = showAuraState.value,
-                )
-            }
-        }
-
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("aura_suggestions_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("aura_suggestions_header")
-            .assertIsDisplayed()
-            .assertTextEquals("Aura • Night")
-        composeRule.onNodeWithTag("aura_suggestions_row").assertIsDisplayed()
-        suggested.forEach { app ->
-            composeRule.onNodeWithTag("aura_suggestion_icon_${app.packageName}", useUnmergedTree = true)
-                .assertIsDisplayed()
-        }
-
-        composeRule.runOnUiThread { showAuraState.value = false }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("aura_suggestions_card").assertDoesNotExist()
         composeRule.onNodeWithTag("aura_suggestions_header").assertDoesNotExist()

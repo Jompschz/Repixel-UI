@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Animation
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
@@ -211,8 +210,6 @@ internal fun IconsAppearanceSettingsContent(
     onToggleReiAccentShape: (IconShape) -> Unit = {},
     customShapesCount: Int = 0,
     onResetCustomShapes: () -> Unit = {},
-    isDrawerIconMorphEnabled: Boolean = true,
-    onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     reiCategoryShapesEnabled: Boolean = false,
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
     onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
@@ -312,16 +309,6 @@ internal fun IconsAppearanceSettingsContent(
         onDeleteReiCategoryRule = onDeleteReiCategoryRule,
         reiShapePhysicsEnabled = reiShapePhysicsEnabled,
         onToggleReiShapePhysics = onToggleReiShapePhysics,
-    )
-
-    SettingsToggleCard(
-        title = stringResource(R.string.settings_drawer_icon_morph_title),
-        description = stringResource(R.string.settings_drawer_icon_morph_desc),
-        icon = Icons.Rounded.Animation,
-        checked = isDrawerIconMorphEnabled,
-        onCheckedChange = onToggleDrawerIconMorph,
-        cardTestTag = "drawer_icon_morph_card",
-        switchTestTag = "drawer_icon_morph_switch",
     )
 
     Spacer(modifier = Modifier.height(4.dp))

@@ -161,11 +161,6 @@ class LauncherViewModel(
     )
     val reiEnabledAccentShapes: StateFlow<Set<IconShape>> = _reiEnabledAccentShapes.asStateFlow()
 
-    private val _isDrawerIconMorphEnabled = MutableStateFlow(
-        uiShapePrefs.getBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, true)
-    )
-    val isDrawerIconMorphEnabled: StateFlow<Boolean> = _isDrawerIconMorphEnabled.asStateFlow()
-
     private val _reiCategoryShapesConfig = MutableStateFlow(
         ReiCategoryConfigCodec.decode(
             uiShapePrefs.getString(KEY_REI_CATEGORY_SHAPES_CONFIG, null)
@@ -187,11 +182,6 @@ class LauncherViewModel(
 
     private val _debugFlags = MutableStateFlow(
         DebugFlags(
-            morphStartThreshold = uiShapePrefs
-                .getFloat(KEY_DEBUG_MORPH_START_THRESHOLD, DebugFlags.DEFAULT_MORPH_START_THRESHOLD)
-                .coerceIn(DebugFlags.MIN_MORPH_START_THRESHOLD, DebugFlags.MAX_MORPH_START_THRESHOLD),
-            useOptimizedDrawer = uiShapePrefs
-                .getBoolean(KEY_DEBUG_USE_OPTIMIZED_DRAWER, DebugFlags.DEFAULT_USE_OPTIMIZED_DRAWER),
             optimizedDrawerOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(
                 uiShapePrefs.getFloat(
                     KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY,
@@ -245,14 +235,6 @@ class LauncherViewModel(
         _reiSeed.value = next
         uiShapePrefs.edit()
             .putLong(KEY_REI_SEED, next)
-            .apply()
-    }
-
-    fun setDrawerIconMorphEnabled(enabled: Boolean) {
-        if (_isDrawerIconMorphEnabled.value == enabled) return
-        _isDrawerIconMorphEnabled.value = enabled
-        uiShapePrefs.edit()
-            .putBoolean(KEY_DRAWER_ICON_MORPH_ENABLED, enabled)
             .apply()
     }
 
@@ -373,26 +355,6 @@ class LauncherViewModel(
         _reiBaseShapeProbability.value = clamped
         uiShapePrefs.edit()
             .putInt(KEY_REI_BASE_SHAPE_PROBABILITY, clamped)
-            .apply()
-    }
-
-    fun setMorphStartThreshold(threshold: Float) {
-        val clamped = threshold.coerceIn(
-            DebugFlags.MIN_MORPH_START_THRESHOLD,
-            DebugFlags.MAX_MORPH_START_THRESHOLD,
-        )
-        if (_debugFlags.value.morphStartThreshold == clamped) return
-        _debugFlags.value = _debugFlags.value.copy(morphStartThreshold = clamped)
-        uiShapePrefs.edit()
-            .putFloat(KEY_DEBUG_MORPH_START_THRESHOLD, clamped)
-            .apply()
-    }
-
-    fun setUseOptimizedDrawer(enabled: Boolean) {
-        if (_debugFlags.value.useOptimizedDrawer == enabled) return
-        _debugFlags.value = _debugFlags.value.copy(useOptimizedDrawer = enabled)
-        uiShapePrefs.edit()
-            .putBoolean(KEY_DEBUG_USE_OPTIMIZED_DRAWER, enabled)
             .apply()
     }
 
@@ -2845,12 +2807,9 @@ class LauncherViewModel(
         const val KEY_REI_ENABLED_ACCENT_SHAPES = "rei_enabled_accent_shapes"
         const val KEY_REI_MANUALLY_DISABLED_ACCENT_SHAPES = "rei_manually_disabled_accent_shapes"
         const val KEY_REI_ENABLED_SHAPES = "rei_enabled_shapes"
-        const val KEY_DRAWER_ICON_MORPH_ENABLED = "drawer_icon_morph_enabled"
         const val KEY_REI_CATEGORY_SHAPES_ENABLED = "rei_category_shapes_enabled"
         const val KEY_REI_CATEGORY_SHAPES_CONFIG = "rei_category_shapes_config"
         const val KEY_REI_SHAPE_PHYSICS_ENABLED = "rei_shape_physics_enabled"
-        const val KEY_DEBUG_MORPH_START_THRESHOLD = "debug_morph_start_threshold"
-        const val KEY_DEBUG_USE_OPTIMIZED_DRAWER = "debug_use_optimized_drawer"
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
         const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL

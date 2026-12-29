@@ -79,7 +79,6 @@ import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.IconShapePickerBottomSheet
 import com.example.ui.components.LocalCustomIconShapes
-import com.example.ui.components.LocalDrawerIconMorphEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import com.example.model.LauncherMode
@@ -94,7 +93,6 @@ import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
 import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.MorphPolygonShape
-import com.example.ui.components.computeDrawerIconMorphProgress
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveReiIconShape
 import com.example.ui.components.rei.BaseShapePicker
@@ -102,7 +100,8 @@ import com.example.ui.components.rei.ReiAccentShapesPicker
 import com.example.ui.components.rei.ResetCustomShapesRow
 import com.example.ui.components.toComposeShape
 import com.example.ui.components.toRoundedPolygon
-import com.example.ui.screens.AppDrawerOverlay
+import com.example.ui.drawer.OptimizedAppDrawer
+import com.example.ui.drawer.OptimizedAppList
 import com.example.ui.screens.IconsAppearanceSettingsContent
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelTheme
@@ -677,7 +676,7 @@ class IconShapeMorphingTest {
     }
 
     @Test
-    fun appDrawerOverlay_bottomFadeTouchShieldConsumesTapsWithoutLaunchingHiddenApps() {
+    fun optimizedAppDrawer_bottomTouchShieldConsumesTapsWithoutLaunchingHiddenApps() {
         val sampleApps = List(40) { index ->
             AppInfo(
                 label = "App $index",
@@ -690,8 +689,8 @@ class IconShapeMorphingTest {
         composeRule.setContent {
             RepixelTheme {
                 val drawerProgress = remember { Animatable(1f) }
-                AppDrawerOverlay(
-                    apps = sampleApps,
+                OptimizedAppDrawer(
+                    apps = OptimizedAppList(sampleApps),
                     gridSize = HomeGridSize.GRID_4X6,
                     iconSizeOption = AppIconSizeOption.MEDIUM,
                     isLoading = false,
@@ -807,7 +806,6 @@ class IconShapeMorphingTest {
 
         val initialVm = LauncherViewModel(app)
         assertTrue(initialVm.isReiEnabled.value)
-        assertTrue(initialVm.isDrawerIconMorphEnabled.value)
         assertTrue(initialVm.customIconShapes.value.isEmpty())
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
         val initialSeed = initialVm.reiSeed.value
@@ -818,11 +816,6 @@ class IconShapeMorphingTest {
         initialVm.setCustomIconShape(testApp.componentKey, IconShape.SQUIRCLE)
         assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
-
-        // Toggle drawer morph independently while REI remains OFF
-        initialVm.setDrawerIconMorphEnabled(false)
-        assertFalse(initialVm.isDrawerIconMorphEnabled.value)
-        assertFalse(initialVm.isReiEnabled.value)
 
         // Enable REI -> save manual override (CIRCLE) -> writes ONLY to reiCustomShapes, keeps customIconShapes intact
         initialVm.setReiEnabled(true)
@@ -840,7 +833,6 @@ class IconShapeMorphingTest {
         val reloadedVm = LauncherViewModel(app)
         assertTrue(reloadedVm.isReiEnabled.value)
         assertEquals(shuffledSeed, reloadedVm.reiSeed.value)
-        assertFalse(reloadedVm.isDrawerIconMorphEnabled.value)
         assertEquals(IconShape.CIRCLE, reloadedVm.reiCustomShapes.value[testApp.componentKey])
         assertEquals(IconShape.SQUIRCLE, reloadedVm.customIconShapes.value[testApp.componentKey])
 
@@ -856,9 +848,8 @@ class IconShapeMorphingTest {
     }
 
     @Test
-    fun iconsAppearanceSettings_reiRevealsShuffleOnlyWhenEnabledAndDrawerMorphIsIndependent() {
+    fun iconsAppearanceSettings_reiRevealsShuffleOnlyWhenEnabledAndHidesRemovedDrawerMorphCard() {
         var reiEnabled by mutableStateOf(false)
-        var drawerMorphEnabled by mutableStateOf(true)
         var shuffleCount by mutableIntStateOf(0)
 
         composeRule.setContent {
@@ -883,8 +874,6 @@ class IconShapeMorphingTest {
                         isReiEnabled = reiEnabled,
                         onToggleRei = { reiEnabled = it },
                         onShuffleReiSeed = { shuffleCount++ },
-                        isDrawerIconMorphEnabled = drawerMorphEnabled,
-                        onToggleDrawerIconMorph = { drawerMorphEnabled = it },
                     )
                 }
             }
@@ -892,14 +881,8 @@ class IconShapeMorphingTest {
 
         composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsOff()
         composeRule.onNodeWithTag("rei_shuffle_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("drawer_icon_morph_switch").performScrollTo().assertIsOn()
-
-        // Toggle drawer morph animation OFF while REI stays OFF
-        composeRule.onNodeWithTag("drawer_icon_morph_switch").performClick()
-        composeRule.waitForIdle()
-        assertFalse(drawerMorphEnabled)
-        assertFalse(reiEnabled)
-        composeRule.onNodeWithTag("drawer_icon_morph_switch").assertIsOff()
+        composeRule.onNodeWithTag("drawer_icon_morph_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_icon_morph_switch").assertDoesNotExist()
 
         // Enable REI -> Shuffle button becomes visible & clickable
         composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().performClick()
@@ -915,13 +898,12 @@ class IconShapeMorphingTest {
     }
 
     @Test
-    fun appDrawerOverlay_morphsIconsOnOpenWithoutBlockingInteraction() {
+    fun optimizedAppDrawer_opensSmoothlyWithoutBlockingInteraction() {
         val sampleApps = listOf(
             AppInfo("Alpha", "com.example.alpha", "AlphaActivity"),
             AppInfo("Beta", "com.example.beta", "BetaActivity"),
         )
         val clickedApps = mutableListOf<AppInfo>()
-        var drawerMorphEnabled by mutableStateOf(true)
         lateinit var drawerProgressRef: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
 
         composeRule.mainClock.autoAdvance = false
@@ -931,12 +913,11 @@ class IconShapeMorphingTest {
                 CompositionLocalProvider(
                     LocalReiEnabled provides true,
                     LocalReiSeed provides 987654321L,
-                    LocalDrawerIconMorphEnabled provides drawerMorphEnabled,
                 ) {
                     val drawerProgress = remember { Animatable(0.1f) }
                     drawerProgressRef = drawerProgress
-                    AppDrawerOverlay(
-                        apps = sampleApps,
+                    OptimizedAppDrawer(
+                        apps = OptimizedAppList(sampleApps),
                         gridSize = HomeGridSize.GRID_4X6,
                         iconSizeOption = AppIconSizeOption.MEDIUM,
                         isLoading = false,
@@ -957,39 +938,19 @@ class IconShapeMorphingTest {
             }
         }
 
-        // While drawer is below 50% open, icons remain interactive and stay in base circle form
+        // Scrubbing through opening and spring overshoot (> 1f) stays responsive without blocking clicks
         composeRule.mainClock.advanceTimeBy(64L)
-        assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
-
-        // Dragging smoothly through mid-range (95% with default 0.90f threshold) drives proportional continuous morph progress (0.5f)
-        composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.95f) }
-        }
-        composeRule.mainClock.advanceTimeBy(32L)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
-
-        // Releasing with spring overshoot (> 1f) clamps cleanly to 1f without blocking clicks
         composeRule.runOnUiThread {
             kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(1.08f) }
         }
         composeRule.mainClock.advanceTimeBy(32L)
-        assertEquals(1f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
         composeRule.onNodeWithText("Alpha").assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(32L)
         assertEquals(1, clickedApps.size)
 
-        // Scrubbing back down below 0.50f returns smoothly to 0f
-        composeRule.runOnUiThread {
-            kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(0.40f) }
-        }
-        composeRule.mainClock.advanceTimeBy(32L)
-        assertEquals(0f, computeDrawerIconMorphProgress(drawerProgressRef.value), 0.0001f)
-
-        // Disabling drawer morph keeps drawer interactive with direct resting shapes at any progress
         composeRule.runOnUiThread {
             kotlinx.coroutines.runBlocking { drawerProgressRef.snapTo(1f) }
         }
-        drawerMorphEnabled = false
         composeRule.mainClock.advanceTimeBy(64L)
         composeRule.onNodeWithText("Beta").assertIsDisplayed().performClick()
         composeRule.mainClock.advanceTimeBy(32L)
@@ -1207,30 +1168,6 @@ class IconShapeMorphingTest {
                 assertTrue(outline is Outline.Generic)
             }
         }
-    }
-
-    @Test
-    fun computeDrawerIconMorphProgress_clampsAndRemapsContinuousRange() {
-        // Default threshold = 0.90f
-        assertEquals(0.90f, DebugFlags().morphStartThreshold, 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(-0.25f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.80f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.90f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.95f), 0.0001f)
-        assertEquals(1f, computeDrawerIconMorphProgress(1f), 0.0001f)
-        assertEquals(1f, computeDrawerIconMorphProgress(1.20f), 0.0001f)
-
-        // Custom thresholds (0.00f, 0.85f, 0.90f, and safeStart upper clamp at 0.95f)
-        assertEquals(0.40f, computeDrawerIconMorphProgress(0.40f, morphStartThreshold = 0.0f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.85f, morphStartThreshold = 0.85f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.925f, morphStartThreshold = 0.85f), 0.001f)
-        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 0.85f), 0.0001f)
-        assertEquals(0f, computeDrawerIconMorphProgress(0.90f, morphStartThreshold = 0.90f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.95f, morphStartThreshold = 0.90f), 0.001f)
-        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 0.90f), 0.0001f)
-        assertEquals(0.5f, computeDrawerIconMorphProgress(0.975f, morphStartThreshold = 1.0f), 0.001f)
-        assertEquals(1f, computeDrawerIconMorphProgress(1f, morphStartThreshold = 1.0f), 0.0001f)
     }
 
     @Test
@@ -1829,7 +1766,7 @@ class IconShapeMorphingTest {
 
     @Test
     @Config(sdk = [34], qualifiers = "es")
-    fun settingsDebugSlider_updatesMorphStartThresholdLiveAndViewModelPersists() {
+    fun settingsDebug_hidesRemovedLegacyDrawerControlsAndPersistsSpanishDrawerOpacity() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
             .edit()
@@ -1837,7 +1774,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val vm = LauncherViewModel(app)
-        assertEquals(0.90f, vm.debugFlags.value.morphStartThreshold, 0.0001f)
+        assertEquals(0.70f, vm.debugFlags.value.optimizedDrawerOpacity, 0.0001f)
 
         var debugFlagsState by mutableStateOf(vm.debugFlags.value)
 
@@ -1870,39 +1807,35 @@ class IconShapeMorphingTest {
                     onResetDock = {},
                     onBack = {},
                     debugFlags = debugFlagsState,
-                    onChangeMorphStartThreshold = { next ->
-                        vm.setMorphStartThreshold(next)
+                    onChangeOptimizedDrawerOpacity = { next ->
+                        vm.setOptimizedDrawerOpacity(next)
                         debugFlagsState = vm.debugFlags.value
                     },
                 )
             }
         }
 
-        composeRule.onNodeWithTag("debug_morph_threshold_value")
-            .performScrollTo()
-            .assertTextEquals("Umbral inicio morph (Debug): 0.90")
+        composeRule.onNodeWithTag("debug_morph_threshold_value").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_morph_threshold_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_row").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("debug_morph_threshold_slider")
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.85f) }
+            .assertTextEquals("Opacidad del cajón: 70%")
+
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.50f) }
         composeRule.waitForIdle()
 
-        assertEquals(0.85f, debugFlagsState.morphStartThreshold, 0.001f)
-        assertEquals(0.85f, vm.debugFlags.value.morphStartThreshold, 0.001f)
-        composeRule.onNodeWithTag("debug_morph_threshold_value")
-            .assertTextEquals("Umbral inicio morph (Debug): 0.85")
-
-        composeRule.onNodeWithTag("debug_morph_threshold_slider")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.80f) }
-        composeRule.waitForIdle()
-
-        assertEquals(0.80f, debugFlagsState.morphStartThreshold, 0.001f)
-        assertEquals(0.80f, vm.debugFlags.value.morphStartThreshold, 0.001f)
-        composeRule.onNodeWithTag("debug_morph_threshold_value")
-            .assertTextEquals("Umbral inicio morph (Debug): 0.80")
+        assertEquals(0.50f, debugFlagsState.optimizedDrawerOpacity, 0.001f)
+        assertEquals(0.50f, vm.debugFlags.value.optimizedDrawerOpacity, 0.001f)
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .assertTextEquals("Opacidad del cajón: 50%")
 
         val reloaded = LauncherViewModel(app)
-        assertEquals(0.80f, reloaded.debugFlags.value.morphStartThreshold, 0.001f)
+        assertEquals(0.50f, reloaded.debugFlags.value.optimizedDrawerOpacity, 0.001f)
     }
 
     @Test
@@ -1931,7 +1864,7 @@ class IconShapeMorphingTest {
             }
         }
 
-        // Verify AppDrawerOverlay morph reacts cleanly when baseShape changes live (CIRCLE -> SQUIRCLE -> COOKIE_12_SIDED)
+        // Verify OptimizedAppDrawer reacts cleanly when baseShape changes live (CIRCLE -> SQUIRCLE -> COOKIE_12_SIDED)
         val apps = listOf(
             AppInfo("BaseMatch", "com.example.basematch", "Main"),
             AppInfo("CustomCircle", "com.example.customcircle", "Main"),
@@ -1953,12 +1886,11 @@ class IconShapeMorphingTest {
                         "com.example.customcircle" to IconShape.CIRCLE,
                         "com.example.basematch" to currentBase,
                     ),
-                    LocalDrawerIconMorphEnabled provides true,
                 ) {
                     val drawerProgress = remember { Animatable(0.75f) }
                     drawerProgressRef = drawerProgress
-                    AppDrawerOverlay(
-                        apps = apps,
+                    OptimizedAppDrawer(
+                        apps = OptimizedAppList(apps),
                         gridSize = HomeGridSize.GRID_4X6,
                         iconSizeOption = AppIconSizeOption.MEDIUM,
                         isLoading = false,

@@ -106,7 +106,6 @@ import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -183,8 +182,6 @@ fun SettingsScreen(
     onToggleReiAccentShape: (IconShape) -> Unit = {},
     customShapesCount: Int = 0,
     onResetCustomShapes: () -> Unit = {},
-    isDrawerIconMorphEnabled: Boolean = true,
-    onToggleDrawerIconMorph: (Boolean) -> Unit = {},
     reiCategoryShapesEnabled: Boolean = false,
     onToggleReiCategoryShapes: (Boolean) -> Unit = {},
     onToggleReiCategoryRuleEnabled: (String, Boolean) -> Unit = { _, _ -> },
@@ -199,8 +196,6 @@ fun SettingsScreen(
     reiBaseShapeProbability: Int = 80,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
-    onChangeMorphStartThreshold: (Float) -> Unit = {},
-    onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
@@ -344,18 +339,6 @@ fun SettingsScreen(
                                     }
                                 },
                                 debugFlags = debugFlags,
-                                onChangeMorphStartThreshold = { threshold ->
-                                    if (abs(debugFlags.morphStartThreshold - threshold) >= 0.001f) {
-                                        HapticsHelper.playSubtleTick(view, haptic)
-                                        onChangeMorphStartThreshold(threshold)
-                                    }
-                                },
-                                onToggleUseOptimizedDrawer = { enabled ->
-                                    if (debugFlags.useOptimizedDrawer != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleUseOptimizedDrawer(enabled)
-                                    }
-                                },
                                 onChangeOptimizedDrawerOpacity = { opacity ->
                                     val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(opacity)
                                     if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
@@ -515,13 +498,6 @@ fun SettingsScreen(
                                 onToggleReiAccentShape = onToggleReiAccentShape,
                                 customShapesCount = customShapesCount,
                                 onResetCustomShapes = onResetCustomShapes,
-                                isDrawerIconMorphEnabled = isDrawerIconMorphEnabled,
-                                onToggleDrawerIconMorph = { enabled ->
-                                    if (isDrawerIconMorphEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleDrawerIconMorph(enabled)
-                                    }
-                                },
                                 reiCategoryShapesEnabled = reiCategoryShapesEnabled,
                                 onToggleReiCategoryShapes = { enabled ->
                                     if (reiCategoryShapesEnabled != enabled) {
@@ -711,8 +687,6 @@ private fun SettingsMainMenu(
     reiBaseShapeProbability: Int = 80,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
-    onChangeMorphStartThreshold: (Float) -> Unit = {},
-    onToggleUseOptimizedDrawer: (Boolean) -> Unit = {},
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
@@ -831,10 +805,6 @@ private fun SettingsMainMenu(
     ReiDebugSettingsCard(
         reiBaseShapeProbability = reiBaseShapeProbability,
         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
-        morphStartThreshold = debugFlags.morphStartThreshold,
-        onChangeMorphStartThreshold = onChangeMorphStartThreshold,
-        useOptimizedDrawer = debugFlags.useOptimizedDrawer,
-        onToggleUseOptimizedDrawer = onToggleUseOptimizedDrawer,
         optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
@@ -1013,10 +983,6 @@ private fun DebugLogsDialog(
 private fun ReiDebugSettingsCard(
     reiBaseShapeProbability: Int,
     onChangeReiBaseShapeProbability: (Int) -> Unit,
-    morphStartThreshold: Float,
-    onChangeMorphStartThreshold: (Float) -> Unit,
-    useOptimizedDrawer: Boolean,
-    onToggleUseOptimizedDrawer: (Boolean) -> Unit,
     optimizedDrawerOpacity: Float,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
@@ -1025,15 +991,6 @@ private fun ReiDebugSettingsCard(
     val probabilityLabel = stringResource(
         R.string.settings_debug_rei_base_prob,
         reiBaseShapeProbability,
-    )
-    val clampedThreshold = morphStartThreshold.coerceIn(
-        DebugFlags.MIN_MORPH_START_THRESHOLD,
-        DebugFlags.MAX_MORPH_START_THRESHOLD,
-    )
-    val formattedThreshold = String.format(Locale.US, "%.2f", clampedThreshold)
-    val morphThresholdLabel = stringResource(
-        R.string.settings_debug_morph_threshold_label,
-        formattedThreshold,
     )
     Surface(
         shape = RoundedCornerShape(28.dp),
@@ -1135,96 +1092,6 @@ private fun ReiDebugSettingsCard(
             }
 
             Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = morphThresholdLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.testTag("debug_morph_threshold_value"),
-            )
-
-            Slider(
-                value = clampedThreshold,
-                onValueChange = { rawValue ->
-                    val step = DebugFlags.MORPH_START_THRESHOLD_STEP
-                    val stepped = ((rawValue / step).roundToInt() * step).coerceIn(
-                        DebugFlags.MIN_MORPH_START_THRESHOLD,
-                        DebugFlags.MAX_MORPH_START_THRESHOLD,
-                    )
-                    val rounded = (stepped * 100f).roundToInt() / 100f
-                    if (abs(rounded - clampedThreshold) >= 0.001f) {
-                        onChangeMorphStartThreshold(rounded)
-                    }
-                },
-                valueRange = DebugFlags.MIN_MORPH_START_THRESHOLD..DebugFlags.MAX_MORPH_START_THRESHOLD,
-                steps = 17,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
-                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .semantics { contentDescription = morphThresholdLabel }
-                    .testTag("debug_morph_threshold_slider"),
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "0.00",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "0.45",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = "0.90",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            val optimizedDrawerTitle = stringResource(R.string.settings_debug_optimized_drawer_title)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("debug_use_optimized_drawer_row"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = optimizedDrawerTitle,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_debug_optimized_drawer_desc),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                ExpressiveSwitch(
-                    checked = useOptimizedDrawer,
-                    onCheckedChange = onToggleUseOptimizedDrawer,
-                    modifier = Modifier
-                        .semantics { contentDescription = optimizedDrawerTitle }
-                        .testTag("debug_use_optimized_drawer_switch"),
-                )
-            }
 
             val clampedOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(optimizedDrawerOpacity)
             val opacityPercent = (clampedOpacity * 100f).roundToInt()
