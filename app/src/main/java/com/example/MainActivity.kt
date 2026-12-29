@@ -2233,7 +2233,7 @@ fun RepixelLauncherRoot(
         LocalGlobalIconShape provides globalIconShape,
         LocalCustomIconShapes provides customIconShapes,
         LocalReiCustomIconShapes provides reiCustomShapes,
-        LocalReiEnabled provides isReiEnabled,
+        LocalReiEnabled provides (isReiEnabled && uiState.enhancedIconsEnabled),
         LocalReiSeed provides reiSeed,
         LocalReiBaseShapeProbability provides reiBaseShapeProbability,
         LocalReiBaseShape provides reiBaseShape,

@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.test.assertIsDisplayed
@@ -127,6 +128,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -2630,19 +2632,28 @@ class IconShapeMorphingTest {
         assertTrue("Highlight should stay chromatic", topHsl[1] >= 0.15f)
         assertTrue("Shadow should stay chromatic", bottomHsl[1] >= 0.20f)
 
-        // 2. Achromatic white/black icon: avoids flat white/black by gently anchoring hue to Monet
+        // 2. White / very-light icon: uses cool slate-blue preview bevel (not invisible flat white)
+        val previewReferencePalette = computeIconBevelHslPalette(
+            baseColor = null,
+            isThemed = false,
+            isDarkTheme = false,
+        )
         val whiteIconPalette = computeIconBevelHslPalette(
             baseColor = Color.White,
-            monetAccentColor = monetBlue,
+            monetAccentColor = Color(0xFFD93025), // even with a warm Monet accent, white icons keep cool preview bevel
             isThemed = false,
-            isDarkTheme = true,
+            isDarkTheme = false,
         )
         val neutralTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteIconPalette.topHighlight.toArgb(), it) }
         val neutralBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteIconPalette.bottomShadow.toArgb(), it) }
+        assertEquals(previewReferencePalette.topHighlight, whiteIconPalette.topHighlight)
+        assertEquals(previewReferencePalette.bottomShadow, whiteIconPalette.bottomShadow)
         assertNotEquals(Color.White, whiteIconPalette.topHighlight)
         assertNotEquals(Color.Black, whiteIconPalette.bottomShadow)
-        assertTrue("Neutral highlight should carry subtle tint", neutralTopHsl[1] >= 0.08f)
-        assertTrue("Neutral shadow should carry subtle tint", neutralBottomHsl[1] >= 0.08f)
+        assertTrue("Cool blue top highlight hue should be in blue range, got ${neutralTopHsl[0]}", neutralTopHsl[0] in 200f..235f)
+        assertTrue("Cool blue top highlight should remain visibly saturated on white", neutralTopHsl[1] >= 0.20f)
+        assertTrue("Cool blue top highlight luminance should stay below near-white", neutralTopHsl[2] <= 0.78f)
+        assertTrue("Cool blue bottom shadow should carry chromatic slate tint", neutralBottomHsl[1] >= 0.20f)
 
         // 3. Themed / Monet mode: ignores icon brand hue and derives highlight/shadow strictly from Monet accent
         val themedPalette = computeIconBevelHslPalette(
@@ -2665,7 +2676,7 @@ class IconShapeMorphingTest {
         IconDiskCache.clearAll(context)
         UnclippedAppIconLoader.clearCache()
 
-        // 1. Adaptive icon with near-white background and vibrant orange foreground -> uses chromatic foreground for bevel
+        // 1. Adaptive icon with white background preserves outer white edge so bevel uses cool-blue curve
         val whiteBg = ColorDrawable(AndroidColor.WHITE)
         val orangeFg = ColorDrawable(AndroidColor.rgb(245, 110, 20))
         val adaptiveWhiteBg = AdaptiveIconDrawable(whiteBg, orangeFg)
@@ -2678,11 +2689,18 @@ class IconShapeMorphingTest {
             ColorUtils.colorToHSL(adaptiveLayers.bevelDominantColor.toArgb(), it)
         }
         assertTrue(
-            "Expected white-bg adaptive icon to pick chromatic orange foreground hue, got sat=${adaptiveHsl[1]}",
-            adaptiveHsl[1] > 0.5f,
+            "Expected white-bg adaptive icon to retain outer white background edge, got L=${adaptiveHsl[2]} S=${adaptiveHsl[1]}",
+            adaptiveHsl[1] < 0.08f && adaptiveHsl[2] > 0.90f,
         )
+        val whiteBevelPalette = computeIconBevelHslPalette(
+            baseColor = adaptiveLayers.bevelDominantColor,
+            isThemed = false,
+            isDarkTheme = false,
+        )
+        val whiteBevelTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteBevelPalette.topHighlight.toArgb(), it) }
+        assertTrue("White-bg adaptive icon should yield cool bluish top bevel", whiteBevelTopHsl[0] in 200f..235f)
 
-        // 2. InstalledAppsRepository.processDrawableIcon caches dominantColor for ADAPTIVE & LEGACY_SOLID
+        // 2. InstalledAppsRepository.processDrawableIcon caches adaptive background edge color & legacy dominantColor
         val repo = InstalledAppsRepository(context)
         val coloredAdaptive = AdaptiveIconDrawable(
             ColorDrawable(AndroidColor.rgb(30, 120, 230)),
@@ -2714,5 +2732,201 @@ class IconShapeMorphingTest {
         val restored = IconDiskCache.readProcessedIcon(context, dummyApp)
         assertNotNull(restored)
         assertEquals(processedSolid.dominantColor, restored?.dominantColor)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun optimizedDrawerIconCache_decouplesEnhancedIconsAndBevelsWithCoolBlueWhiteBevel() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.ui.drawer.OptimizedDrawerIconCache.clear()
+        UnclippedAppIconLoader.clearCache()
+
+        val whiteBitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+        }
+        val whiteProcessed = com.example.model.ProcessedAppIcon(
+            bitmap = whiteBitmap.asImageBitmap(),
+            iconType = com.example.model.IconType.LEGACY_SOLID,
+            averageColor = Color.White,
+            dominantColor = Color.White,
+        )
+        val testApp = AppInfo(
+            label = "White App",
+            packageName = "com.example.whiteapp",
+            activityName = "com.example.whiteapp.MainActivity",
+        )
+
+        fun buildKey(enhanced: Boolean, bevel: Boolean) = com.example.ui.drawer.OptimizedDrawerIconKey(
+            componentKey = testApp.componentKey,
+            sizePx = 96,
+            isThemed = false,
+            isDarkTheme = false,
+            shape = IconShape.SQUIRCLE,
+            enhancedIcons = enhanced,
+            bevelStrength = IconBevelStrength.MEDIUM,
+            bevelSoftGlow = false,
+            monetBgArgb = AndroidColor.LTGRAY,
+            monetFgArgb = AndroidColor.DKGRAY,
+            fallbackContainerArgb = AndroidColor.LTGRAY,
+            iconBevelEnabled = bevel,
+        )
+
+        fun topEdgeOpaquePixel(bmp: Bitmap): Int {
+            for (y in 0 until bmp.height / 2) {
+                val p = bmp.getPixel(bmp.width / 2, y)
+                if (AndroidColor.alpha(p) >= 240) {
+                    return bmp.getPixel(bmp.width / 2, (y + 1).coerceAtMost(bmp.height / 2))
+                }
+            }
+            return 0
+        }
+
+        // Enhanced ON + Bevel OFF -> top center edge stays pure white (no bevel baked)
+        val enhancedNoBevel = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = testApp,
+            key = buildKey(enhanced = true, bevel = false),
+            loadIcon = { whiteProcessed },
+            getCachedIcon = { whiteProcessed },
+        )!!
+        val topNoBevelPixel = topEdgeOpaquePixel(enhancedNoBevel.preMasked.asAndroidBitmap())
+        assertEquals("Bevel OFF should keep top white pixel untouched", AndroidColor.WHITE, topNoBevelPixel)
+
+        // Enhanced ON + Bevel ON -> top center edge gets cool-blue bevel (B > R, not flat white)
+        val enhancedWithBevel = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = testApp,
+            key = buildKey(enhanced = true, bevel = true),
+            loadIcon = { whiteProcessed },
+            getCachedIcon = { whiteProcessed },
+        )!!
+        val topWithBevelPixel = topEdgeOpaquePixel(enhancedWithBevel.preMasked.asAndroidBitmap())
+        assertNotEquals("Bevel ON must tint white top edge", AndroidColor.WHITE, topWithBevelPixel)
+        assertTrue(
+            "White icon top bevel in drawer must be cool bluish (blue > red)",
+            AndroidColor.blue(topWithBevelPixel) > AndroidColor.red(topWithBevelPixel),
+        )
+
+        // Enhanced OFF + Bevel ON -> bevel still renders in drawer independently
+        val rawWithBevel = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = testApp,
+            key = buildKey(enhanced = false, bevel = true),
+            loadIcon = { whiteProcessed },
+            getCachedIcon = { whiteProcessed },
+        )!!
+        val rawBevelTopPixel = topEdgeOpaquePixel(rawWithBevel.preMasked.asAndroidBitmap())
+        assertNotEquals("Enhanced OFF + Bevel ON must still render bevel in drawer", AndroidColor.WHITE, rawBevelTopPixel)
+        assertTrue(
+            "Enhanced OFF + Bevel ON on white icon should also tint bluish",
+            AndroidColor.blue(rawBevelTopPixel) > AndroidColor.red(rawBevelTopPixel),
+        )
+
+        // Enhanced OFF + Bevel OFF -> completely clean raw icon with no bevel
+        val rawNoBevel = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = testApp,
+            key = buildKey(enhanced = false, bevel = false),
+            loadIcon = { whiteProcessed },
+            getCachedIcon = { whiteProcessed },
+        )!!
+        assertEquals(
+            "Enhanced OFF + Bevel OFF must leave raw top pixel completely unmodified",
+            AndroidColor.WHITE,
+            topEdgeOpaquePixel(rawNoBevel.preMasked.asAndroidBitmap()),
+        )
+    }
+
+    @Test
+    fun settingsReiCard_lockedAndDisabledWhenEnhancedIconsOff_whileBevelsStayIndependent() {
+        var enhancedIconsState by mutableStateOf(false)
+        var iconBevelState by mutableStateOf(true)
+        var reiEnabledState by mutableStateOf(true)
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = false, dynamicColor = false) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    IconsAppearanceSettingsContent(
+                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                        showHomeAppLabels = true,
+                        enhancedIconsEnabled = enhancedIconsState,
+                        iconBevelEnabled = iconBevelState,
+                        currentBevelStrength = IconBevelStrength.LOW,
+                        bevelSoftGlowEnabled = false,
+                        currentThemeMode = ThemeMode.SYSTEM,
+                        dynamicColorEnabled = false,
+                        onSelectIconSize = {},
+                        onToggleShowHomeLabels = {},
+                        onToggleEnhancedIcons = { enhancedIconsState = it },
+                        onToggleBevelEnabled = { iconBevelState = it },
+                        onSelectBevelStrength = {},
+                        onToggleBevelSoftGlow = {},
+                        onSelectThemeMode = {},
+                        onToggleDynamicColor = {},
+                        isReiEnabled = reiEnabledState,
+                        onToggleRei = { reiEnabledState = it },
+                    )
+                }
+            }
+        }
+
+        composeRule.waitForIdle()
+        // Enhanced OFF: Biseles switch remains enabled & ON, while REI switch is disabled & visually OFF
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().assertIsOff()
+        composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().assertIsEnabled().assertIsOn()
+        composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsNotEnabled().assertIsOff()
+        composeRule.onNodeWithTag("rei_shuffle_button").assertDoesNotExist()
+
+        // Toggling Biseles OFF while Enhanced Icons is OFF works independently
+        composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(iconBevelState)
+        composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().assertIsOff()
+
+        // Turning Enhanced Icons back ON unlocks REI and restores the user's saved REI state
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(enhancedIconsState)
+        composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsEnabled().assertIsOn()
+    }
+
+    @Test
+    fun iconDiskCache_migratesV1MetadataSilentlyWhileKeepingWarmMarker() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        IconDiskCache.clearAll(context)
+        val app = AppInfo(
+            label = "Legacy Cached",
+            packageName = "com.example.v1app",
+            activityName = "com.example.v1app.MainActivity",
+        )
+        val bmp = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+        }
+        IconDiskCache.writeProcessedIcon(
+            context = context,
+            app = app,
+            bitmap = bmp,
+            iconType = com.example.model.IconType.ADAPTIVE,
+            averageColor = Color.White,
+            dominantColor = Color.White,
+        )
+        IconDiskCache.markWarmCacheComplete(context)
+        assertTrue(IconDiskCache.hasWarmCache(context))
+        assertNotNull(IconDiskCache.readProcessedIcon(context, app))
+
+        // Downgrade metadata to v=1 on disk to simulate pre-fix user cache
+        val cacheDir = java.io.File(context.cacheDir, "repixel_icon_cache_v1")
+        cacheDir.listFiles()?.filter { it.name.endsWith(".meta") }?.forEach { metaFile ->
+            val downgraded = metaFile.readText().replace("v=2", "v=1")
+            metaFile.writeText(downgraded)
+        }
+
+        // Reading v1 entry expires it automatically so it refreshes in background, while warm marker remains intact
+        org.junit.Assert.assertNull(IconDiskCache.readProcessedIcon(context, app))
+        assertTrue(java.io.File(cacheDir, ".precache_complete").isFile)
     }
 }

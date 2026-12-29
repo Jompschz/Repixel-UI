@@ -747,14 +747,17 @@ internal data class IconBevelHslPalette(
 )
 
 private const val ACHROMATIC_SATURATION_THRESHOLD = 0.08f
-private val DEFAULT_BEVEL_MONET_FALLBACK = Color(0xFF4F6B95)
+private const val VERY_LIGHT_BEVEL_LUMINANCE_THRESHOLD = 0.84f
+private const val VERY_LIGHT_BEVEL_SATURATION_THRESHOLD = 0.22f
+internal val DEFAULT_BEVEL_MONET_FALLBACK = Color(0xFF4F6B95)
 
 /**
  * Derives color-theory HSL highlight and shadow tones for the icon bevel overlay:
- * - Full-color icons (`S >= 0.08`): shifts luminance up for top specular highlight and down with
- *   enriched saturation for bottom shadow, avoiding flat white/black/gray edges.
- * - Achromatic icons (`S < 0.08`): introduces a subtle hue anchor from [monetAccentColor] so white,
- *   gray, or black icons remain harmoniously lit instead of harsh flat white/black.
+ * - Full-color icons: shifts luminance up for top specular highlight and down with enriched
+ *   saturation for bottom shadow, avoiding flat white/black/gray edges.
+ * - White, achromatic, or very-light background icons: uses the cool slate-blue HSL anchor
+ *   ([DEFAULT_BEVEL_MONET_FALLBACK]) matching the Shape Picker preview so top highlights stay
+ *   vivid and crisp against white icon edges rather than blending into neutral white.
  * - Themed / Monet icons: derives both highlight and shadow directly from [monetAccentColor].
  */
 internal fun computeIconBevelHslPalette(
@@ -798,34 +801,31 @@ internal fun computeIconBevelHslPalette(
         )
     }
 
-    val effectiveBase = baseColor ?: monetAccentColor
+    val effectiveBase = baseColor ?: DEFAULT_BEVEL_MONET_FALLBACK
     ColorUtils.colorToHSL(effectiveBase.toArgb(), hsl)
-    val hue = hsl[0]
-    val sat = hsl[1]
-    val light = hsl[2]
+    var hue = hsl[0]
+    var sat = hsl[1]
+    var light = hsl[2]
 
-    if (sat < ACHROMATIC_SATURATION_THRESHOLD) {
-        val monetHsl = FloatArray(3)
-        ColorUtils.colorToHSL(monetAccentColor.toArgb(), monetHsl)
-        val neutralHue = monetHsl[0]
-        val subtleSat = 0.14f
-        val topHighlight = Color(ColorUtils.HSLToColor(floatArrayOf(neutralHue, subtleSat, 0.88f)))
-        val bottomShadow = Color(ColorUtils.HSLToColor(floatArrayOf(neutralHue, subtleSat, 0.16f)))
-        return IconBevelHslPalette(
-            topHighlight = topHighlight,
-            bottomShadow = bottomShadow,
-            topHighlightAlpha = 0.38f,
-            bottomShadowAlpha = 0.34f,
-            sheenTopAlpha = if (isDarkTheme) 0.12f else 0.14f,
-            sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.09f,
-            softBloomAlpha = 0.18f,
-        )
+    val isAchromaticOrVeryLight = sat < ACHROMATIC_SATURATION_THRESHOLD ||
+        (light >= VERY_LIGHT_BEVEL_LUMINANCE_THRESHOLD && sat < VERY_LIGHT_BEVEL_SATURATION_THRESHOLD)
+
+    if (isAchromaticOrVeryLight) {
+        ColorUtils.colorToHSL(DEFAULT_BEVEL_MONET_FALLBACK.toArgb(), hsl)
+        hue = hsl[0]
+        sat = hsl[1]
+        light = hsl[2]
     }
 
-    val topLight = if (isDarkTheme) {
-        (light + 0.28f).coerceIn(0.58f, 0.90f)
+    val topLight = when {
+        !isAchromaticOrVeryLight && light >= 0.82f -> 0.74f
+        isDarkTheme -> (light + 0.28f).coerceIn(0.58f, 0.90f)
+        else -> (light + 0.28f).coerceIn(0.62f, 0.94f)
+    }
+    val topSat = if (!isAchromaticOrVeryLight && light >= 0.82f) {
+        (sat * 0.90f).coerceIn(0.28f, 0.88f)
     } else {
-        (light + 0.28f).coerceIn(0.62f, 0.94f)
+        (sat * 0.85f).coerceIn(0.15f, 0.88f)
     }
     val bottomLight = if (isDarkTheme) {
         (light - 0.30f).coerceIn(0.06f, 0.30f)
@@ -836,7 +836,7 @@ internal fun computeIconBevelHslPalette(
         ColorUtils.HSLToColor(
             floatArrayOf(
                 hue,
-                (sat * 0.85f).coerceIn(0.15f, 0.88f),
+                topSat,
                 topLight,
             )
         )
@@ -1208,7 +1208,7 @@ fun AppIconGraphic(
     val customShapes = LocalCustomIconShapes.current
     val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
-    val isReiEnabled = LocalReiEnabled.current
+    val isReiEnabled = LocalReiEnabled.current && enhancedIcons
     val reiSeed = LocalReiSeed.current
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val reiBaseShape = LocalReiBaseShape.current
@@ -1290,10 +1290,12 @@ fun AppIconGraphic(
 
     val useUnclippedOrThemedLayer = activeDynamicType != DynamicIconType.NONE ||
         themedIconsEnabled ||
-        shapeOverride != null ||
-        activeOverride != null ||
-        endShape != IconShape.CIRCLE ||
-        liveMorph != null
+        (enhancedIcons && (
+            shapeOverride != null ||
+                activeOverride != null ||
+                endShape != IconShape.CIRCLE ||
+                liveMorph != null
+        ))
 
     if (useUnclippedOrThemedLayer) {
         val context = LocalContext.current
@@ -2960,10 +2962,11 @@ fun ActiveDragIconOverlay(
     val liftOffsetPx = with(density) { 10.dp.toPx() }
     val scrimColor = MaterialTheme.colorScheme.scrim
 
+    val enhancedIcons = LocalEnhancedIconsEnabled.current
     val customShapes = LocalCustomIconShapes.current
     val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
-    val isReiEnabled = LocalReiEnabled.current
+    val isReiEnabled = LocalReiEnabled.current && enhancedIcons
     val reiSeed = LocalReiSeed.current
     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
     val reiBaseShape = LocalReiBaseShape.current
@@ -3015,7 +3018,7 @@ fun ActiveDragIconOverlay(
             reiCategoryShapesConfig = reiCategoryShapesConfig,
         )
     }
-    val hasCustomDragMorph = restingIconShape != IconShape.CIRCLE
+    val hasCustomDragMorph = enhancedIcons && restingIconShape != IconShape.CIRCLE
     val dragMorph = remember(restingIconShape) {
         if (hasCustomDragMorph) {
             runCatching {

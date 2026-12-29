@@ -33,6 +33,8 @@ import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.IconType
 import com.example.model.ProcessedAppIcon
+import com.example.ui.components.DEFAULT_BEVEL_MONET_FALLBACK
+import com.example.ui.components.computeIconBevelHslPalette
 import com.example.ui.components.toRoundedPolygon
 import com.example.ui.util.UnclippedAppIconLoader
 import com.example.ui.util.UnclippedIconLayers
@@ -47,9 +49,9 @@ import kotlin.math.roundToInt
 
 /**
  * Exact-pixel pre-rasterized icon pair stored in [OptimizedDrawerIconCache]:
- * - [preMasked]: exact `sizePx x sizePx` bitmap pre-clipped to the REI resting [IconShape]
- *   with optical scale & optional bevel baked off-thread so scrolling items draw a single
- *   [ImageBitmap] without `clip()`, `shadow()`, or `RoundedPolygon`/`Morph` work.
+ * - [preMasked]: exact `sizePx x sizePx` bitmap pre-clipped to the resting [IconShape]
+ *   (or raw unzoomed system icon when `enhancedIcons` is false) with optional HSL bevel baked
+ *   off-thread so scrolling items draw a single [ImageBitmap] without per-frame polygon work.
  * - [unclipped]: exact `sizePx x sizePx` unclipped composite bitmap used only during active
  *   touch/press interactions when [androidx.graphics.shapes.Morph] + `rotationZ` animate in
  *   `graphicsLayer`.
@@ -72,6 +74,8 @@ data class OptimizedDrawerIconKey(
     val monetBgArgb: Int,
     val monetFgArgb: Int,
     val fallbackContainerArgb: Int,
+    val iconBevelEnabled: Boolean = true,
+    val monetAccentArgb: Int = DEFAULT_BEVEL_MONET_FALLBACK.toArgb(),
 )
 
 /**
@@ -128,16 +132,21 @@ object OptimizedDrawerIconCache {
             )
             val existingProcessed = getCachedIcon(app)
 
-            val resolvedUnclipped = existingUnclipped ?: runCatching {
-                UnclippedAppIconLoader.load(
-                    context = context,
-                    app = app,
-                    isThemed = key.isThemed,
-                    isDarkTheme = key.isDarkTheme,
-                )
-            }.getOrNull()
+            val useRawSystemIcon = !key.enhancedIcons && !key.isThemed
+            val resolvedUnclipped = if (useRawSystemIcon) {
+                existingUnclipped
+            } else {
+                existingUnclipped ?: runCatching {
+                    UnclippedAppIconLoader.load(
+                        context = context,
+                        app = app,
+                        isThemed = key.isThemed,
+                        isDarkTheme = key.isDarkTheme,
+                    )
+                }.getOrNull()
+            }
 
-            val resolvedProcessed = if (resolvedUnclipped == null) {
+            val resolvedProcessed = if (useRawSystemIcon || resolvedUnclipped == null) {
                 existingProcessed ?: runCatching { loadIcon(app) }.getOrNull()
             } else {
                 existingProcessed
@@ -146,7 +155,18 @@ object OptimizedDrawerIconCache {
             val entry = withContext(rasterizeDispatcher) {
                 entryCache.get(key)?.let { return@withContext it }
 
-                if (resolvedUnclipped != null) {
+                if (useRawSystemIcon) {
+                    if (resolvedProcessed != null) {
+                        rasterizeRawFromProcessed(
+                            processed = resolvedProcessed,
+                            bevelBaseColor = resolvedUnclipped?.bevelDominantColor
+                                ?: resolvedProcessed.dominantColor,
+                            key = key,
+                        )
+                    } else {
+                        rasterizeFromPackageManager(context = context, app = app, key = key)
+                    }
+                } else if (resolvedUnclipped != null) {
                     rasterizeFromUnclipped(layers = resolvedUnclipped, key = key)
                 } else if (resolvedProcessed != null) {
                     rasterizeFromProcessed(processed = resolvedProcessed, key = key)
@@ -189,6 +209,39 @@ object OptimizedDrawerIconCache {
         }
     }
 
+    private fun rasterizeRawFromProcessed(
+        processed: ProcessedAppIcon,
+        bevelBaseColor: Color?,
+        key: OptimizedDrawerIconKey,
+    ): OptimizedDrawerIconEntry {
+        val sizePx = key.sizePx.coerceAtLeast(1)
+        val rawBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(rawBitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val srcBitmap = processed.bitmap.asAndroidBitmap()
+        val destRect = fitCenteredRect(
+            srcWidth = srcBitmap.width,
+            srcHeight = srcBitmap.height,
+            targetSizePx = sizePx,
+        )
+        canvas.drawBitmap(srcBitmap, null, destRect, paint)
+
+        val preMaskedBitmap = if (key.iconBevelEnabled) {
+            buildPreMaskedBitmap(
+                unclippedSource = rawBitmap,
+                bevelBaseColor = bevelBaseColor,
+                key = key,
+                shapeOverride = IconShape.CIRCLE,
+            )
+        } else {
+            rawBitmap
+        }
+        return OptimizedDrawerIconEntry(
+            preMasked = preMaskedBitmap.asImageBitmap(),
+            unclipped = rawBitmap.asImageBitmap(),
+        )
+    }
+
     private fun rasterizeFromPackageManager(
         context: Context,
         app: AppInfo,
@@ -205,6 +258,27 @@ object OptimizedDrawerIconCache {
         val unclippedBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(unclippedBitmap)
 
+        if (!key.enhancedIcons && !key.isThemed) {
+            val fresh = drawable.constantState?.newDrawable()?.mutate() ?: drawable
+            fresh.setBounds(0, 0, sizePx, sizePx)
+            fresh.draw(canvas)
+            val bevelBaseColor = UnclippedAppIconLoader.extractDominantColor(unclippedBitmap)
+            val preMaskedBitmap = if (key.iconBevelEnabled) {
+                buildPreMaskedBitmap(
+                    unclippedSource = unclippedBitmap,
+                    bevelBaseColor = bevelBaseColor,
+                    key = key,
+                    shapeOverride = IconShape.CIRCLE,
+                )
+            } else {
+                unclippedBitmap
+            }
+            return OptimizedDrawerIconEntry(
+                preMasked = preMaskedBitmap.asImageBitmap(),
+                unclipped = unclippedBitmap.asImageBitmap(),
+            )
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && drawable is AdaptiveIconDrawable) {
             val safe = (drawable.constantState?.newDrawable()?.mutate() as? AdaptiveIconDrawable) ?: drawable
             drawScaledDrawable(safe.background, canvas, sizePx, ADAPTIVE_LAYER_SCALE * 1.12f)
@@ -217,7 +291,12 @@ object OptimizedDrawerIconCache {
             drawScaledDrawable(drawable, canvas, sizePx, 1.0f)
         }
 
-        val maskedBitmap = buildPreMaskedBitmap(unclippedBitmap, key)
+        val bevelBaseColor = UnclippedAppIconLoader.extractDominantColor(unclippedBitmap)
+        val maskedBitmap = buildPreMaskedBitmap(
+            unclippedSource = unclippedBitmap,
+            bevelBaseColor = bevelBaseColor,
+            key = key,
+        )
         return OptimizedDrawerIconEntry(
             preMasked = maskedBitmap.asImageBitmap(),
             unclipped = unclippedBitmap.asImageBitmap(),
@@ -316,7 +395,11 @@ object OptimizedDrawerIconCache {
             }
         }
 
-        val maskedBitmap = buildPreMaskedBitmap(unclippedBitmap, key)
+        val maskedBitmap = buildPreMaskedBitmap(
+            unclippedSource = unclippedBitmap,
+            bevelBaseColor = layers.bevelDominantColor,
+            key = key,
+        )
         return OptimizedDrawerIconEntry(
             preMasked = maskedBitmap.asImageBitmap(),
             unclipped = unclippedBitmap.asImageBitmap(),
@@ -368,7 +451,11 @@ object OptimizedDrawerIconCache {
             }
         }
 
-        val maskedBitmap = buildPreMaskedBitmap(unclippedBitmap, key)
+        val maskedBitmap = buildPreMaskedBitmap(
+            unclippedSource = unclippedBitmap,
+            bevelBaseColor = processed.dominantColor,
+            key = key,
+        )
         return OptimizedDrawerIconEntry(
             preMasked = maskedBitmap.asImageBitmap(),
             unclipped = unclippedBitmap.asImageBitmap(),
@@ -377,13 +464,16 @@ object OptimizedDrawerIconCache {
 
     private fun buildPreMaskedBitmap(
         unclippedSource: Bitmap,
+        bevelBaseColor: Color?,
         key: OptimizedDrawerIconKey,
+        shapeOverride: IconShape? = null,
     ): Bitmap {
         val sizePx = key.sizePx.coerceAtLeast(1)
         val maskedBitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(maskedBitmap)
 
-        val clipPath = key.shape.toRoundedPolygon().toPath()
+        val effectiveClipShape = shapeOverride ?: key.shape
+        val clipPath = effectiveClipShape.toRoundedPolygon().toPath()
         val matrix = Matrix().apply {
             setScale(sizePx.toFloat(), sizePx.toFloat())
         }
@@ -395,14 +485,17 @@ object OptimizedDrawerIconCache {
         val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(unclippedSource, null, Rect(0, 0, sizePx, sizePx), drawPaint)
 
-        if (key.enhancedIcons) {
+        if (key.iconBevelEnabled) {
             drawBakedBevelOverlay(
                 canvas = canvas,
                 clipPath = clipPath,
                 sizePx = sizePx,
                 isDarkTheme = key.isDarkTheme,
+                isThemed = key.isThemed,
                 strength = key.bevelStrength,
                 softGlowEnabled = key.bevelSoftGlow,
+                baseColor = bevelBaseColor,
+                monetAccentColor = Color(key.monetAccentArgb),
             )
         }
         canvas.restore()
@@ -415,23 +508,23 @@ object OptimizedDrawerIconCache {
         clipPath: Path,
         sizePx: Int,
         isDarkTheme: Boolean,
+        isThemed: Boolean,
         strength: IconBevelStrength,
         softGlowEnabled: Boolean,
+        baseColor: Color?,
+        monetAccentColor: Color,
     ) {
         val densityScale = (sizePx / 56f).coerceAtLeast(0.75f)
         val strokeWidthPx = (strength.strokeWidthDp * densityScale).coerceAtLeast(1.25f)
         val centerX = sizePx / 2f
-        val (topHighlightAlpha, bottomShadowAlpha) = if (isDarkTheme) {
-            0.36f to 0.40f
-        } else {
-            0.42f to 0.32f
-        }
+        val palette = computeIconBevelHslPalette(
+            baseColor = baseColor,
+            monetAccentColor = monetAccentColor,
+            isThemed = isThemed,
+            isDarkTheme = isDarkTheme,
+        )
 
         if (softGlowEnabled) {
-            val sheenTopAlpha = if (isDarkTheme) 0.14f else 0.18f
-            val sheenBottomAlpha = if (isDarkTheme) 0.12f else 0.08f
-            val softBloomAlpha = if (isDarkTheme) 0.18f else 0.22f
-
             val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.FILL
                 shader = LinearGradient(
@@ -440,11 +533,11 @@ object OptimizedDrawerIconCache {
                     centerX,
                     sizePx.toFloat(),
                     intArrayOf(
-                        Color.White.copy(alpha = sheenTopAlpha).toArgb(),
-                        Color.White.copy(alpha = sheenTopAlpha * 0.44f).toArgb(),
+                        palette.topHighlight.copy(alpha = palette.sheenTopAlpha).toArgb(),
+                        palette.topHighlight.copy(alpha = palette.sheenTopAlpha * 0.44f).toArgb(),
                         android.graphics.Color.TRANSPARENT,
                         android.graphics.Color.TRANSPARENT,
-                        Color.Black.copy(alpha = sheenBottomAlpha).toArgb(),
+                        palette.bottomShadow.copy(alpha = palette.sheenBottomAlpha).toArgb(),
                     ),
                     floatArrayOf(0.00f, 0.18f, 0.48f, 0.72f, 1.00f),
                     Shader.TileMode.CLAMP,
@@ -464,7 +557,7 @@ object OptimizedDrawerIconCache {
                     centerX,
                     sizePx.toFloat(),
                     intArrayOf(
-                        Color.White.copy(alpha = softBloomAlpha).toArgb(),
+                        palette.topHighlight.copy(alpha = palette.softBloomAlpha).toArgb(),
                         android.graphics.Color.TRANSPARENT,
                     ),
                     floatArrayOf(0.00f, 0.34f),
@@ -485,12 +578,12 @@ object OptimizedDrawerIconCache {
                 centerX,
                 sizePx.toFloat(),
                 intArrayOf(
-                    Color.White.copy(alpha = topHighlightAlpha).toArgb(),
-                    Color.White.copy(alpha = topHighlightAlpha * 0.72f).toArgb(),
+                    palette.topHighlight.copy(alpha = palette.topHighlightAlpha).toArgb(),
+                    palette.topHighlight.copy(alpha = palette.topHighlightAlpha * 0.70f).toArgb(),
                     android.graphics.Color.TRANSPARENT,
                     android.graphics.Color.TRANSPARENT,
-                    Color.Black.copy(alpha = bottomShadowAlpha * 0.72f).toArgb(),
-                    Color.Black.copy(alpha = bottomShadowAlpha).toArgb(),
+                    palette.bottomShadow.copy(alpha = palette.bottomShadowAlpha * 0.70f).toArgb(),
+                    palette.bottomShadow.copy(alpha = palette.bottomShadowAlpha).toArgb(),
                 ),
                 floatArrayOf(0.00f, 0.24f, 0.47f, 0.53f, 0.76f, 1.00f),
                 Shader.TileMode.CLAMP,
@@ -503,5 +596,20 @@ object OptimizedDrawerIconCache {
         val scaled = sizePx * scale
         val inset = (sizePx - scaled) / 2f
         return RectF(inset, inset, inset + scaled, inset + scaled)
+    }
+
+    private fun fitCenteredRect(srcWidth: Int, srcHeight: Int, targetSizePx: Int): RectF {
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            return RectF(0f, 0f, targetSizePx.toFloat(), targetSizePx.toFloat())
+        }
+        val scale = minOf(
+            targetSizePx.toFloat() / srcWidth.toFloat(),
+            targetSizePx.toFloat() / srcHeight.toFloat(),
+        )
+        val drawW = srcWidth * scale
+        val drawH = srcHeight * scale
+        val left = (targetSizePx - drawW) / 2f
+        val top = (targetSizePx - drawH) / 2f
+        return RectF(left, top, left + drawW, top + drawH)
     }
 }

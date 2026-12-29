@@ -765,10 +765,12 @@ fun IconShapePickerBottomSheet(
     val scope = rememberCoroutineScope()
 
     val enhancedIcons = LocalEnhancedIconsEnabled.current
+    val iconBevelEnabled = LocalIconBevelEnabled.current
     val themedIconsEnabled = LocalThemedIconsEnabled.current
     val isDarkTheme = LocalIconBevelDarkTheme.current
     val bevelStrength = LocalIconBevelStrength.current
     val bevelSoftGlowEnabled = LocalIconBevelSoftGlowEnabled.current
+    val monetAccentColor = MaterialTheme.colorScheme.primary
     val scrimColor = MaterialTheme.colorScheme.scrim
 
     // Load raw unclipped AdaptiveIconDrawable / monochrome / legacy layers keyed by
@@ -947,6 +949,11 @@ fun IconShapePickerBottomSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    val previewBevelBaseColor = if (themedIconsEnabled) {
+                        monetAccentColor
+                    } else {
+                        unclippedLayers?.bevelDominantColor ?: fallbackIcon?.dominantColor
+                    }
                     Box(
                         modifier = Modifier
                             .size(100.dp)
@@ -961,7 +968,7 @@ fun IconShapePickerBottomSheet(
                                 rotationZ = rotationZAnim.value
                                 scaleX = frameScale
                                 scaleY = frameScale
-                                shadowElevation = if (frameProgress <= 0.001f || frameProgress >= 0.999f) {
+                                shadowElevation = if (enhancedIcons && (frameProgress <= 0.001f || frameProgress >= 0.999f)) {
                                     previewShadowPx
                                 } else {
                                     0f
@@ -979,7 +986,7 @@ fun IconShapePickerBottomSheet(
                                 clip = true
                             }
                             .morphingIconBevelOverlay(
-                                enabled = enhancedIcons && (unclippedLayers != null || fallbackIcon != null),
+                                enabled = iconBevelEnabled && (unclippedLayers != null || fallbackIcon != null),
                                 startShape = startShape,
                                 endShape = selectedShape,
                                 activeMorph = activeMorph,
@@ -987,6 +994,9 @@ fun IconShapePickerBottomSheet(
                                 isDarkTheme = isDarkTheme,
                                 strength = bevelStrength,
                                 softGlowEnabled = bevelSoftGlowEnabled,
+                                baseColor = previewBevelBaseColor,
+                                monetAccentColor = monetAccentColor,
+                                isThemed = themedIconsEnabled,
                             )
                             .semantics {
                                 contentDescription = previewDescription

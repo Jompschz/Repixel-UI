@@ -219,6 +219,7 @@ class LauncherViewModel(
     val reiCustomShapes: StateFlow<Map<String, IconShape>> = _reiCustomShapes.asStateFlow()
 
     fun setReiEnabled(enabled: Boolean) {
+        if (enabled && !uiState.value.enhancedIconsEnabled) return
         if (_isReiEnabled.value == enabled) return
         _isReiEnabled.value = enabled
         uiShapePrefs.edit()

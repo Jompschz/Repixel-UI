@@ -420,23 +420,10 @@ object UnclippedAppIconLoader {
         fgDominant: Color?,
         fallbackBg: Color,
     ): Color {
-        if (bgDominant != null) {
-            val bgHsl = FloatArray(3)
-            ColorUtils.colorToHSL(bgDominant.toArgb(), bgHsl)
-            val isNearAchromaticWhite = bgHsl[1] < 0.08f && bgHsl[2] > 0.88f
-            if (!isNearAchromaticWhite) {
-                return bgDominant
-            }
-            if (fgDominant != null) {
-                val fgHsl = FloatArray(3)
-                ColorUtils.colorToHSL(fgDominant.toArgb(), fgHsl)
-                if (fgHsl[1] >= 0.08f) {
-                    return fgDominant
-                }
-            }
-            return bgDominant
-        }
-        return fgDominant ?: fallbackBg
+        // The bevel sits on the outer perimeter of the icon, so the adaptive background layer's
+        // dominant color directly determines edge contrast (allowing white/very-light backgrounds
+        // to trigger the cool slate-blue bevel consistently across Home, Drawer, and Preview).
+        return bgDominant ?: fgDominant ?: fallbackBg
     }
 
     private fun renderAdaptiveLayer(

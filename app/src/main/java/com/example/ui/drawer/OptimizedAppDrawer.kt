@@ -133,6 +133,7 @@ import com.example.ui.components.LocalDynamicIconsEnabled
 import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
 import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.LocalIconBevelEnabled
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.LocalReiBaseShape
@@ -716,6 +717,7 @@ fun OptimizedAppDrawer(
                                     }
 
                                     val enhancedIcons = LocalEnhancedIconsEnabled.current
+                                    val iconBevelEnabled = LocalIconBevelEnabled.current
                                     val themedIconsEnabled = LocalThemedIconsEnabled.current
                                     val dynamicIconsEnabled = LocalDynamicIconsEnabled.current
                                     val bevelStrength = LocalIconBevelStrength.current
@@ -723,14 +725,14 @@ fun OptimizedAppDrawer(
                                     val customShapes = LocalCustomIconShapes.current
                                     val reiCustomShapes = LocalReiCustomIconShapes.current
                                     val globalShape = LocalGlobalIconShape.current
-                                    val isReiEnabled = LocalReiEnabled.current
+                                    val isReiEnabled = LocalReiEnabled.current && enhancedIcons
                                     val reiSeed = LocalReiSeed.current
                                     val reiBaseShapeProbability = LocalReiBaseShapeProbability.current
                                     val reiBaseShape = LocalReiBaseShape.current
                                     val reiEnabledAccentShapes = LocalReiEnabledAccentShapes.current
                                     val reiCategoryShapesEnabled = LocalReiCategoryShapesEnabled.current
                                     val reiCategoryShapesConfig = LocalReiCategoryShapesConfig.current
-                                    val isShapePhysicsEnabled = LocalReiShapePhysicsEnabled.current
+                                    val isShapePhysicsEnabled = LocalReiShapePhysicsEnabled.current && isReiEnabled
                                     val shapePhysicsState = rememberDrawerShapePhysicsState(
                                         enabled = isShapePhysicsEnabled,
                                         gridState = gridState,
@@ -745,7 +747,11 @@ fun OptimizedAppDrawer(
                                             null
                                         }
                                     }
-                                    val baseShape = if (isReiEnabled) reiBaseShape else globalShape
+                                    val baseShape = when {
+                                        !enhancedIcons -> IconShape.CIRCLE
+                                        isReiEnabled -> reiBaseShape
+                                        else -> globalShape
+                                    }
 
                                     val monetBgArgb = (if (isDarkTheme) {
                                         MaterialTheme.colorScheme.surfaceContainerHighest
@@ -757,6 +763,7 @@ fun OptimizedAppDrawer(
                                     } else {
                                         MaterialTheme.colorScheme.onPrimaryContainer
                                     }).toArgb()
+                                    val monetAccentArgb = MaterialTheme.colorScheme.primary.toArgb()
                                     val fallbackContainerArgb = MaterialTheme.colorScheme.surfaceContainerHighest.toArgb()
 
                                     // Pre-warm exact-pixel pre-masked bitmaps off the Main thread on Dispatchers.Default
@@ -766,10 +773,12 @@ fun OptimizedAppDrawer(
                                         themedIconsEnabled,
                                         isDarkTheme,
                                         enhancedIcons,
+                                        iconBevelEnabled,
                                         bevelStrength,
                                         bevelSoftGlow,
                                         monetBgArgb,
                                         monetFgArgb,
+                                        monetAccentArgb,
                                         globalShape,
                                         customShapes,
                                         isReiEnabled,
@@ -785,21 +794,25 @@ fun OptimizedAppDrawer(
                                             context = context,
                                             apps = appList,
                                             keyForApp = { app ->
-                                                val shape = resolveEffectiveIconShape(
-                                                    componentKey = app.componentKey,
-                                                    packageName = app.packageName,
-                                                    globalIconShape = globalShape,
-                                                    customIconShapes = customShapes,
-                                                    isReiEnabled = isReiEnabled,
-                                                    reiSeed = reiSeed,
-                                                    reiCustomShapes = reiCustomShapes,
-                                                    reiBaseShapeProbability = reiBaseShapeProbability,
-                                                    reiBaseShape = reiBaseShape,
-                                                    reiEnabledAccentShapes = reiEnabledAccentShapes,
-                                                    appCategory = app.shapeCategory,
-                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
-                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
-                                                )
+                                                val shape = if (!enhancedIcons) {
+                                                    IconShape.CIRCLE
+                                                } else {
+                                                    resolveEffectiveIconShape(
+                                                        componentKey = app.componentKey,
+                                                        packageName = app.packageName,
+                                                        globalIconShape = globalShape,
+                                                        customIconShapes = customShapes,
+                                                        isReiEnabled = isReiEnabled,
+                                                        reiSeed = reiSeed,
+                                                        reiCustomShapes = reiCustomShapes,
+                                                        reiBaseShapeProbability = reiBaseShapeProbability,
+                                                        reiBaseShape = reiBaseShape,
+                                                        reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                        appCategory = app.shapeCategory,
+                                                        reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                        reiCategoryShapesConfig = reiCategoryShapesConfig,
+                                                    )
+                                                }
                                                 OptimizedDrawerIconKey(
                                                     componentKey = app.componentKey,
                                                     sizePx = targetIconSizePx,
@@ -812,6 +825,8 @@ fun OptimizedAppDrawer(
                                                     monetBgArgb = monetBgArgb,
                                                     monetFgArgb = monetFgArgb,
                                                     fallbackContainerArgb = fallbackContainerArgb,
+                                                    iconBevelEnabled = iconBevelEnabled,
+                                                    monetAccentArgb = monetAccentArgb,
                                                 )
                                             },
                                             loadIcon = loadIcon,
@@ -1006,6 +1021,7 @@ fun OptimizedAppDrawer(
                                                                 app.componentKey,
                                                                 app.packageName,
                                                                 app.shapeCategory,
+                                                                enhancedIcons,
                                                                 globalShape,
                                                                 manualOverride,
                                                                 isReiEnabled,
@@ -1017,21 +1033,25 @@ fun OptimizedAppDrawer(
                                                                 reiCategoryShapesEnabled,
                                                                 reiCategoryShapesConfig,
                                                             ) {
-                                                                resolveEffectiveIconShape(
-                                                                    componentKey = app.componentKey,
-                                                                    packageName = app.packageName,
-                                                                    globalIconShape = globalShape,
-                                                                    customIconShapes = customShapes,
-                                                                    isReiEnabled = isReiEnabled,
-                                                                    reiSeed = reiSeed,
-                                                                    reiCustomShapes = reiCustomShapes,
-                                                                    reiBaseShapeProbability = reiBaseShapeProbability,
-                                                                    reiBaseShape = reiBaseShape,
-                                                                    reiEnabledAccentShapes = reiEnabledAccentShapes,
-                                                                    appCategory = app.shapeCategory,
-                                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
-                                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
-                                                                )
+                                                                if (!enhancedIcons) {
+                                                                    IconShape.CIRCLE
+                                                                } else {
+                                                                    resolveEffectiveIconShape(
+                                                                        componentKey = app.componentKey,
+                                                                        packageName = app.packageName,
+                                                                        globalIconShape = globalShape,
+                                                                        customIconShapes = customShapes,
+                                                                        isReiEnabled = isReiEnabled,
+                                                                        reiSeed = reiSeed,
+                                                                        reiCustomShapes = reiCustomShapes,
+                                                                        reiBaseShapeProbability = reiBaseShapeProbability,
+                                                                        reiBaseShape = reiBaseShape,
+                                                                        reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                                        appCategory = app.shapeCategory,
+                                                                        reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                                        reiCategoryShapesConfig = reiCategoryShapesConfig,
+                                                                    )
+                                                                }
                                                             }
                                                             val iconKey = remember(
                                                                 app.componentKey,
@@ -1040,10 +1060,12 @@ fun OptimizedAppDrawer(
                                                                 isDarkTheme,
                                                                 effectiveShape,
                                                                 enhancedIcons,
+                                                                iconBevelEnabled,
                                                                 bevelStrength,
                                                                 bevelSoftGlow,
                                                                 monetBgArgb,
                                                                 monetFgArgb,
+                                                                monetAccentArgb,
                                                                 fallbackContainerArgb,
                                                             ) {
                                                                 OptimizedDrawerIconKey(
@@ -1058,6 +1080,8 @@ fun OptimizedAppDrawer(
                                                                     monetBgArgb = monetBgArgb,
                                                                     monetFgArgb = monetFgArgb,
                                                                     fallbackContainerArgb = fallbackContainerArgb,
+                                                                    iconBevelEnabled = iconBevelEnabled,
+                                                                    monetAccentArgb = monetAccentArgb,
                                                                 )
                                                             }
                                                             val onItemClick = remember(app) {
@@ -1156,6 +1180,7 @@ fun OptimizedAppDrawer(
                                                 app.componentKey,
                                                 app.packageName,
                                                 app.shapeCategory,
+                                                enhancedIcons,
                                                 globalShape,
                                                 manualOverride,
                                                 isReiEnabled,
@@ -1167,21 +1192,25 @@ fun OptimizedAppDrawer(
                                                 reiCategoryShapesEnabled,
                                                 reiCategoryShapesConfig,
                                             ) {
-                                                resolveEffectiveIconShape(
-                                                    componentKey = app.componentKey,
-                                                    packageName = app.packageName,
-                                                    globalIconShape = globalShape,
-                                                    customIconShapes = customShapes,
-                                                    isReiEnabled = isReiEnabled,
-                                                    reiSeed = reiSeed,
-                                                    reiCustomShapes = reiCustomShapes,
-                                                    reiBaseShapeProbability = reiBaseShapeProbability,
-                                                    reiBaseShape = reiBaseShape,
-                                                    reiEnabledAccentShapes = reiEnabledAccentShapes,
-                                                    appCategory = app.shapeCategory,
-                                                    reiCategoryShapesEnabled = reiCategoryShapesEnabled,
-                                                    reiCategoryShapesConfig = reiCategoryShapesConfig,
-                                                )
+                                                if (!enhancedIcons) {
+                                                    IconShape.CIRCLE
+                                                } else {
+                                                    resolveEffectiveIconShape(
+                                                        componentKey = app.componentKey,
+                                                        packageName = app.packageName,
+                                                        globalIconShape = globalShape,
+                                                        customIconShapes = customShapes,
+                                                        isReiEnabled = isReiEnabled,
+                                                        reiSeed = reiSeed,
+                                                        reiCustomShapes = reiCustomShapes,
+                                                        reiBaseShapeProbability = reiBaseShapeProbability,
+                                                        reiBaseShape = reiBaseShape,
+                                                        reiEnabledAccentShapes = reiEnabledAccentShapes,
+                                                        appCategory = app.shapeCategory,
+                                                        reiCategoryShapesEnabled = reiCategoryShapesEnabled,
+                                                        reiCategoryShapesConfig = reiCategoryShapesConfig,
+                                                    )
+                                                }
                                             }
                                             val iconKey = remember(
                                                 app.componentKey,
@@ -1190,10 +1219,12 @@ fun OptimizedAppDrawer(
                                                 isDarkTheme,
                                                 effectiveShape,
                                                 enhancedIcons,
+                                                iconBevelEnabled,
                                                 bevelStrength,
                                                 bevelSoftGlow,
                                                 monetBgArgb,
                                                 monetFgArgb,
+                                                monetAccentArgb,
                                                 fallbackContainerArgb,
                                             ) {
                                                 OptimizedDrawerIconKey(
@@ -1208,6 +1239,8 @@ fun OptimizedAppDrawer(
                                                     monetBgArgb = monetBgArgb,
                                                     monetFgArgb = monetFgArgb,
                                                     fallbackContainerArgb = fallbackContainerArgb,
+                                                    iconBevelEnabled = iconBevelEnabled,
+                                                    monetAccentArgb = monetAccentArgb,
                                                 )
                                             }
 
@@ -1586,8 +1619,10 @@ private fun OptimizedDrawerAppItem(
             themedIconsEnabled = iconKey.isThemed,
             isDarkTheme = iconKey.isDarkTheme,
             enhancedIcons = iconKey.enhancedIcons,
+            iconBevelEnabled = iconKey.iconBevelEnabled,
             bevelStrength = iconKey.bevelStrength,
             bevelSoftGlowEnabled = iconKey.bevelSoftGlow,
+            monetAccentColor = Color(iconKey.monetAccentArgb),
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
                 .testTag(iconTestTag),
@@ -1624,13 +1659,15 @@ private fun OptimizedDrawerIconGraphic(
     themedIconsEnabled: Boolean = false,
     isDarkTheme: Boolean = false,
     enhancedIcons: Boolean = true,
+    iconBevelEnabled: Boolean = true,
     bevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     bevelSoftGlowEnabled: Boolean = false,
+    monetAccentColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
     if (activeDynamicType != DynamicIconType.NONE) {
-        val activeMorph = remember(effectiveShape, baseShape) {
-            if (effectiveShape != baseShape) {
+        val activeMorph = remember(effectiveShape, baseShape, enhancedIcons) {
+            if (enhancedIcons && effectiveShape != baseShape) {
                 getCachedIconMorph(startShape = effectiveShape, endShape = baseShape)
             } else {
                 null
@@ -1638,7 +1675,7 @@ private fun OptimizedDrawerIconGraphic(
         }
         val morphPath = remember(effectiveShape, baseShape) { Path() }
         val morphMatrix = remember(effectiveShape, baseShape) { Matrix() }
-        val restingShape = effectiveShape.toComposeShape()
+        val restingShape = if (enhancedIcons) effectiveShape.toComposeShape() else IconShape.CIRCLE.toComposeShape()
 
         Box(
             modifier = modifier
@@ -1651,8 +1688,10 @@ private fun OptimizedDrawerIconGraphic(
                             stop = baseShape.visualScale,
                             fraction = p,
                         )
-                    } else {
+                    } else if (enhancedIcons) {
                         effectiveShape.visualScale
+                    } else {
+                        1f
                     }
                     val pressScale = baseScale * floatLerp(1f, 0.93f, p)
                     val physicsTilt = scrollPhysicsTiltProvider?.invoke() ?: 0f
@@ -1677,11 +1716,14 @@ private fun OptimizedDrawerIconGraphic(
                     clip = true
                 }
                 .iconBevelOverlay(
-                    enabled = enhancedIcons && !isMorphRenderingActive,
+                    enabled = iconBevelEnabled && !isMorphRenderingActive,
                     shape = restingShape,
                     isDarkTheme = isDarkTheme,
                     strength = bevelStrength,
                     softGlowEnabled = bevelSoftGlowEnabled,
+                    baseColor = monetAccentColor,
+                    monetAccentColor = monetAccentColor,
+                    isThemed = themedIconsEnabled,
                 ),
             contentAlignment = Alignment.Center,
         ) {
@@ -1701,7 +1743,8 @@ private fun OptimizedDrawerIconGraphic(
     val contentDescriptionText = stringResource(R.string.cd_app_icon, appLabel)
 
     if (entry == null) {
-        val opticalScale = effectiveShape.visualScale
+        val opticalScale = if (enhancedIcons) effectiveShape.visualScale else 1f
+        val placeholderShape = if (enhancedIcons) effectiveShape.toComposeShape() else IconShape.CIRCLE.toComposeShape()
         Box(
             modifier = modifier
                 .size(iconSize)
@@ -1717,15 +1760,15 @@ private fun OptimizedDrawerIconGraphic(
                     rotationZ = physicsTilt
                     clip = false
                 }
-                .clip(effectiveShape.toComposeShape())
+                .clip(placeholderShape)
                 .background(placeholderColor),
         )
         return
     }
 
-    if (!isMorphRenderingActive || effectiveShape == baseShape) {
-        // Resting / scrolling path, or icon already in baseShape (press scale only, no random shape swap)
-        val opticalScale = effectiveShape.visualScale
+    if (!isMorphRenderingActive || effectiveShape == baseShape || !enhancedIcons) {
+        // Resting / scrolling path, raw unenhanced mode, or icon already in baseShape
+        val opticalScale = if (enhancedIcons) effectiveShape.visualScale else 1f
         val restingModifier = if (isMorphRenderingActive || opticalScale != 1f || scrollPhysicsTiltProvider != null) {
             modifier
                 .size(iconSize)

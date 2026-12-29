@@ -108,6 +108,7 @@
     <string name="settings_section_icon_shapes">Icon shapes</string>
     <string name="settings_rei_title">Random Expressive Icons (REI)</string>
     <string name="settings_rei_desc">Assign a fixed Material 3 Expressive shape to each app deterministically.</string>
+    <string name="settings_rei_requires_enhanced_icons">Requires Enhanced Icons to be turned on.</string>
     <string name="settings_rei_shuffle_desc">Generate a new random distribution for Home, Dock, and Drawer icons.</string>
     <string name="settings_rei_shuffle_button">Shuffle</string>
     <string name="settings_rei_base_shape_title">Base shape</string>

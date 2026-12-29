@@ -232,7 +232,7 @@ internal fun IconsAppearanceSettingsContent(
         baseShape = reiBaseShape,
         onSelectBaseShape = onSelectReiBaseShape,
         customShapesCount = customShapesCount,
-        isReiEnabled = isReiEnabled,
+        isReiEnabled = isReiEnabled && enhancedIconsEnabled,
         onResetCustomShapes = onResetCustomShapes,
     )
 
@@ -300,6 +300,7 @@ internal fun IconsAppearanceSettingsContent(
 
     ReiSettingsCard(
         isReiEnabled = isReiEnabled,
+        enhancedIconsEnabled = enhancedIconsEnabled,
         onToggleRei = onToggleRei,
         onShuffleReiSeed = onShuffleReiSeed,
         reiBaseShape = reiBaseShape,
@@ -986,6 +987,7 @@ private fun BaseShapeSettingsCard(
 @Composable
 private fun ReiSettingsCard(
     isReiEnabled: Boolean,
+    enhancedIconsEnabled: Boolean = true,
     onToggleRei: (Boolean) -> Unit,
     onShuffleReiSeed: () -> Unit,
     reiBaseShape: IconShape,
@@ -1004,6 +1006,7 @@ private fun ReiSettingsCard(
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
 ) {
     val reiTitle = stringResource(R.string.settings_rei_title)
+    val effectiveReiEnabled = isReiEnabled && enhancedIconsEnabled
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -1021,7 +1024,9 @@ private fun ReiSettingsCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .clickable { onToggleRei(!isReiEnabled) },
+                    .clickable(enabled = enhancedIconsEnabled) {
+                        onToggleRei(!effectiveReiEnabled)
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -1033,17 +1038,30 @@ private fun ReiSettingsCard(
                     Text(
                         text = reiTitle,
                         style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (enhancedIconsEnabled) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                        },
                     )
                     Text(
-                        text = stringResource(R.string.settings_rei_desc),
+                        text = if (enhancedIconsEnabled) {
+                            stringResource(R.string.settings_rei_desc)
+                        } else {
+                            stringResource(R.string.settings_rei_requires_enhanced_icons)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 ExpressiveSwitch(
-                    checked = isReiEnabled,
-                    onCheckedChange = onToggleRei,
+                    checked = effectiveReiEnabled,
+                    onCheckedChange = { checked ->
+                        if (enhancedIconsEnabled) {
+                            onToggleRei(checked)
+                        }
+                    },
+                    enabled = enhancedIconsEnabled,
                     modifier = Modifier
                         .semantics { contentDescription = reiTitle }
                         .testTag("rei_enabled_switch"),
@@ -1051,7 +1069,7 @@ private fun ReiSettingsCard(
             }
 
             AnimatedVisibility(
-                visible = isReiEnabled,
+                visible = effectiveReiEnabled,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
@@ -1066,7 +1084,7 @@ private fun ReiSettingsCard(
                     )
                     FilledTonalButton(
                         onClick = onShuffleReiSeed,
-                        enabled = isReiEnabled,
+                        enabled = effectiveReiEnabled,
                         shape = RoundedCornerShape(20.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,

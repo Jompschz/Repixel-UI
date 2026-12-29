@@ -493,7 +493,17 @@ class InstalledAppsRepository(private val context: Context) {
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, ICON_RENDER_SIZE_PX, ICON_RENDER_SIZE_PX)
             drawable.draw(canvas)
-            val dominantColor = UnclippedAppIconLoader.extractDominantColor(bitmap)
+            val bgLayer = drawable.background
+            val dominantColor = if (bgLayer != null) {
+                val bgSample = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+                val bgCanvas = Canvas(bgSample)
+                val freshBg = bgLayer.constantState?.newDrawable()?.mutate() ?: bgLayer
+                freshBg.setBounds(0, 0, 48, 48)
+                freshBg.draw(bgCanvas)
+                UnclippedAppIconLoader.extractDominantColor(bgSample).also { bgSample.recycle() }
+            } else {
+                UnclippedAppIconLoader.extractDominantColor(bitmap)
+            }
             return ProcessedIconWithBitmap(
                 processed = ProcessedAppIcon(
                     bitmap = bitmap.asImageBitmap(),

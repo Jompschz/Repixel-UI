@@ -29,7 +29,7 @@ object IconDiskCache {
 
     private const val CACHE_DIR_NAME = "repixel_icon_cache_v1"
     private const val WARM_MARKER_FILE = ".precache_complete"
-    private const val FORMAT_VERSION = 1
+    private const val FORMAT_VERSION = 2
 
     enum class UnclippedKind {
         THEMED_MONOCHROME,
