@@ -1115,6 +1115,9 @@ fun RepixelLauncherRoot(
     } else {
         rawActiveModeWidgets
     }
+    val liveUiStateRef = rememberUpdatedState(uiState)
+    val liveHomeOnlyItemsRef = rememberUpdatedState(effectiveHomeOnlyItems)
+    val liveActiveModeWidgetsRef = rememberUpdatedState(activeModeWidgets)
     val activeWidgetBlockedCells = remember(activeModeWidgets, uiState.homeGridSize) {
         LauncherLayoutEngine.cellItemWidgetsOccupiedCells(activeModeWidgets, uiState.homeGridSize)
     }
@@ -1861,9 +1864,10 @@ fun RepixelLauncherRoot(
         updatedPlacements: List<HomeItemPlacement>,
         baselineItems: List<ResolvedHomeItem>,
     ): List<ResolvedHomeItem> {
+        val liveAllApps = liveUiStateRef.value.allApps
         val byId = baselineItems.associateBy { it.id }
-        val byComponent = uiState.allApps.associateBy { it.componentKey }
-        val byPackage = uiState.allApps.groupBy { it.packageName }
+        val byComponent = liveAllApps.associateBy { it.componentKey }
+        val byPackage = liveAllApps.groupBy { it.packageName }
         return updatedPlacements.mapNotNull { placement ->
             val app = byId[placement.id]?.app
                 ?: byComponent[placement.componentKey]
@@ -1875,17 +1879,42 @@ fun RepixelLauncherRoot(
 
     val lastWidgetDragDiagLogMs = remember { longArrayOf(0L) }
 
-    fun currentDisplayedItemsSize(): Int {
-        val activeOverride = previewItems ?: previewItemsForWidget ?: committedOverrideItems
-        return when {
-            activeOverride != null -> activeOverride.size
-            uiState.launcherMode == LauncherMode.HOME_ONLY -> effectiveHomeOnlyItems.size
-            else -> uiState.homeItems.size
+    fun resolveNonEmptyOverride(
+        baseItems: List<ResolvedHomeItem>,
+        vararg candidates: List<ResolvedHomeItem>?,
+    ): List<ResolvedHomeItem>? {
+        for (candidate in candidates) {
+            if (candidate != null) {
+                if (candidate.isNotEmpty() || baseItems.isEmpty()) {
+                    return candidate
+                }
+            }
+        }
+        return null
+    }
+
+    fun currentLiveBaseItems(): List<ResolvedHomeItem> {
+        val liveUiState = liveUiStateRef.value
+        return if (liveUiState.launcherMode == LauncherMode.HOME_ONLY) {
+            liveHomeOnlyItemsRef.value
+        } else {
+            liveUiState.homeItems
         }
     }
 
+    fun currentDisplayedItemsSize(): Int {
+        val baseItems = currentLiveBaseItems()
+        val activeOverride = resolveNonEmptyOverride(
+            baseItems,
+            previewItems,
+            previewItemsForWidget,
+            committedOverrideItems,
+        )
+        return (activeOverride ?: baseItems).size
+    }
+
     fun logWidgetDragDiag(phase: String, fingerRootPos: Offset) {
-        val displayedLabel = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+        val displayedLabel = if (liveUiStateRef.value.launcherMode == LauncherMode.HOME_ONLY) {
             "displayedHomeOnlyItems"
         } else {
             "displayedHomeItems"
@@ -1906,6 +1935,7 @@ fun RepixelLauncherRoot(
         val current = widgetDragState
         val dragged = current.draggedWidget
         if (!current.isDragging || dragged == null) return
+        val liveUiState = liveUiStateRef.value
         widgetDragFingerPosition = fingerRootPos
         val metrics = homeGridMetrics
         val targetPage = currentHomePage
@@ -1915,7 +1945,7 @@ fun RepixelLauncherRoot(
                 metrics = metrics,
                 spanX = dragged.spanX,
                 spanY = dragged.spanY,
-                gridSize = uiState.homeGridSize,
+                gridSize = liveUiState.homeGridSize,
             )
         } else {
             current.previewCol to current.previewRow
@@ -1926,10 +1956,11 @@ fun RepixelLauncherRoot(
             row != current.previewRow
         var isValid = current.isDropValid
         if (anchorChanged) {
-            val isHomeOnly = uiState.launcherMode == LauncherMode.HOME_ONLY
-            val baseline = committedOverrideItems
-                ?: if (isHomeOnly) effectiveHomeOnlyItems else uiState.homeItems
-            val currentPlacements = activeModeWidgets.map { it.toPlacement() }
+            val isHomeOnly = liveUiState.launcherMode == LauncherMode.HOME_ONLY
+            val liveBaseItems = if (isHomeOnly) liveHomeOnlyItemsRef.value else liveUiState.homeItems
+            val baseline = committedOverrideItems?.takeIf { it.isNotEmpty() || liveBaseItems.isEmpty() }
+                ?: liveBaseItems
+            val currentPlacements = liveActiveModeWidgetsRef.value.map { it.toPlacement() }
             val outcome = LauncherLayoutEngine.moveWidgetWithHorizontalCascade(
                 currentPlacements = baseline.map { it.placement },
                 currentWidgets = currentPlacements,
@@ -1937,8 +1968,8 @@ fun RepixelLauncherRoot(
                 targetPage = targetPage,
                 targetCol = col,
                 targetRow = row,
-                gridSize = uiState.homeGridSize,
-                autoArrange = isHomeOnly && uiState.autoArrangeHomeOnly,
+                gridSize = liveUiState.homeGridSize,
+                autoArrange = isHomeOnly && liveUiState.autoArrangeHomeOnly,
                 fallbackTarget = dragged.toPlacement(),
             )
             if (outcome != null) {
@@ -1953,10 +1984,13 @@ fun RepixelLauncherRoot(
                     col = outcome.placedWidget.column,
                     row = outcome.placedWidget.row,
                 )
-                previewItemsForWidget = resolveWidgetCascadePreviewItems(
+                val resolvedPreview = resolveWidgetCascadePreviewItems(
                     updatedPlacements = outcome.updatedPlacements,
                     baselineItems = baseline,
                 )
+                if (resolvedPreview.isNotEmpty() || baseline.isEmpty()) {
+                    previewItemsForWidget = resolvedPreview
+                }
             } else {
                 isValid = false
                 val fallbackAnchor = lastValidWidgetDragAnchor
@@ -1997,11 +2031,12 @@ fun RepixelLauncherRoot(
         fingerRootPos: Offset,
         grabOffsetInWidget: Offset,
     ) {
+        val liveUiState = liveUiStateRef.value
         if (!debugFlags.experimentalWidgetsEnabled ||
             dragState.isDragging ||
             widgetDragState.isDragging ||
-            uiState.isDrawerOpen ||
-            uiState.isSettingsOpen
+            liveUiState.isDrawerOpen ||
+            liveUiState.isSettingsOpen
         ) {
             return
         }
@@ -2043,8 +2078,10 @@ fun RepixelLauncherRoot(
             lastValidWidgetDragAnchor ?: dragged?.let { Triple(it.page, it.col, it.row) }
         }
         val cascadedPreview = previewItemsForWidget
-        val committedWidgetsSnapshot = if (dragged != null && finalAnchor != null) {
-            activeModeWidgets.map { w ->
+        val liveBaseItems = currentLiveBaseItems()
+        val liveWidgets = liveActiveModeWidgetsRef.value
+        val committedWidgetsSnapshot = if (dragged != null && finalAnchor != null && liveWidgets.isNotEmpty()) {
+            liveWidgets.map { w ->
                 if (w.id == dragged.id) {
                     w.copy(
                         page = finalAnchor.first,
@@ -2059,7 +2096,10 @@ fun RepixelLauncherRoot(
             null
         }
         Snapshot.withMutableSnapshot {
-            if (cascadedPreview != null && snapshot.isDropValid) {
+            if (cascadedPreview != null &&
+                snapshot.isDropValid &&
+                (cascadedPreview.isNotEmpty() || liveBaseItems.isEmpty())
+            ) {
                 committedOverrideItems = cascadedPreview
             }
             if (committedWidgetsSnapshot != null) {
@@ -2105,9 +2145,20 @@ fun RepixelLauncherRoot(
         }
     }
 
-    val currentCommitDrop by rememberUpdatedState(::commitDrop)
-    val currentUpdateWidgetDrag by rememberUpdatedState(::updateWidgetDrag)
-    val currentCommitWidgetDrag by rememberUpdatedState(::commitWidgetDrag)
+    // Use a non-state callback holder updated on every composition instead of
+    // rememberUpdatedState(::localFunction): Kotlin FunctionReference.equals() ignores captured
+    // locals of local functions, which previously froze ::updateWidgetDrag/::commitWidgetDrag
+    // onto Frame 0's empty uiState/effectiveHomeOnlyItems.
+    val rootDragCallbacks = remember {
+        object {
+            var commitDrop: (Offset) -> Unit = {}
+            var updateWidgetDrag: (Offset) -> Unit = {}
+            var commitWidgetDrag: (Offset) -> Unit = {}
+        }
+    }
+    rootDragCallbacks.commitDrop = { pos -> commitDrop(pos) }
+    rootDragCallbacks.updateWidgetDrag = { pos -> updateWidgetDrag(pos) }
+    rootDragCallbacks.commitWidgetDrag = { pos -> commitWidgetDrag(pos) }
 
     val launchWithFeedback: (AppInfo) -> Unit = { app ->
         homeContextMenuState = null
@@ -2181,13 +2232,13 @@ fun RepixelLauncherRoot(
                         if (activeWidgetDrag.isDragging) {
                             val pressedPointer = event.changes.firstOrNull { it.pressed }
                             if (pressedPointer != null) {
-                                currentUpdateWidgetDrag(pressedPointer.position)
+                                rootDragCallbacks.updateWidgetDrag(pressedPointer.position)
                                 pressedPointer.consume()
                             } else {
                                 val releasePos = event.changes.firstOrNull()?.position
                                     ?: widgetDragFingerPosition
                                 event.changes.forEach { it.consume() }
-                                currentCommitWidgetDrag(releasePos)
+                                rootDragCallbacks.commitWidgetDrag(releasePos)
                             }
                             continue
                         }
@@ -2224,7 +2275,7 @@ fun RepixelLauncherRoot(
                             event.changes.forEach { it.consume() }
                             lastPointerTimeMs = 0L
                             lastPointerX = Float.NaN
-                            currentCommitDrop(releasePos)
+                            rootDragCallbacks.commitDrop(releasePos)
                         }
                     }
                 }
@@ -2395,7 +2446,17 @@ fun RepixelLauncherRoot(
                 else -> {
                 val clampedOverview = overviewProgress.coerceIn(0f, 1f)
 
-                val activeOverride = previewItems ?: previewItemsForWidget ?: committedOverrideItems
+                val activeBaseItems = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+                    effectiveHomeOnlyItems
+                } else {
+                    uiState.homeItems
+                }
+                val activeOverride = resolveNonEmptyOverride(
+                    activeBaseItems,
+                    previewItems,
+                    previewItemsForWidget,
+                    committedOverrideItems,
+                )
                 val displayedHomeItems = if (uiState.launcherMode == LauncherMode.APP_DRAWER && activeOverride != null) {
                     activeOverride
                 } else {
@@ -2407,12 +2468,12 @@ fun RepixelLauncherRoot(
                     effectiveHomeOnlyItems
                 }
                 val baseHomeWidgets = if (uiState.launcherMode == LauncherMode.APP_DRAWER && committedOverrideWidgets != null) {
-                    committedOverrideWidgets!!
+                    committedOverrideWidgets!!.takeIf { it.isNotEmpty() || activeHomeWidgets.isEmpty() } ?: activeHomeWidgets
                 } else {
                     activeHomeWidgets
                 }
                 val baseHomeOnlyWidgets = if (uiState.launcherMode == LauncherMode.HOME_ONLY && committedOverrideWidgets != null) {
-                    committedOverrideWidgets!!
+                    committedOverrideWidgets!!.takeIf { it.isNotEmpty() || activeHomeOnlyWidgets.isEmpty() } ?: activeHomeOnlyWidgets
                 } else {
                     activeHomeOnlyWidgets
                 }
@@ -2657,14 +2718,16 @@ fun RepixelLauncherRoot(
                                 WidgetDragState()
                             },
                             onRegisterHomeGridMetrics = { metrics -> homeGridMetrics = metrics },
-                            onStartWidgetDrag = ::startWidgetDrag,
+                            onStartWidgetDrag = { widget, fingerPos, grabOffset ->
+                                startWidgetDrag(widget, fingerPos, grabOffset)
+                            },
                             onMoveWidgetDrag = { pos ->
                                 if (!widgetDragState.isDragging) {
                                     updateWidgetDrag(pos)
                                 }
                             },
-                            onEndWidgetDrag = ::commitWidgetDrag,
-                            onCancelWidgetDrag = ::cancelWidgetDrag,
+                            onEndWidgetDrag = { pos -> commitWidgetDrag(pos) },
+                            onCancelWidgetDrag = { cancelWidgetDrag() },
                         )
                     }
 
@@ -2832,14 +2895,16 @@ fun RepixelLauncherRoot(
                                 WidgetDragState()
                             },
                             onRegisterHomeGridMetrics = { metrics -> homeGridMetrics = metrics },
-                            onStartWidgetDrag = ::startWidgetDrag,
+                            onStartWidgetDrag = { widget, fingerPos, grabOffset ->
+                                startWidgetDrag(widget, fingerPos, grabOffset)
+                            },
                             onMoveWidgetDrag = { pos ->
                                 if (!widgetDragState.isDragging) {
                                     updateWidgetDrag(pos)
                                 }
                             },
-                            onEndWidgetDrag = ::commitWidgetDrag,
-                            onCancelWidgetDrag = ::cancelWidgetDrag,
+                            onEndWidgetDrag = { pos -> commitWidgetDrag(pos) },
+                            onCancelWidgetDrag = { cancelWidgetDrag() },
                         )
                     }
                 }
@@ -3568,7 +3633,9 @@ fun RepixelLauncherRoot(
                     previewWidgetOverride = null
                     previewItemsForWidget = null
                 },
-                onStartWidgetDrag = ::startWidgetDrag,
+                onStartWidgetDrag = { widget, fingerPos, grabOffset ->
+                    startWidgetDrag(widget, fingerPos, grabOffset)
+                },
                 onDismiss = {
                     activeResizeWidgetId = null
                     widgetContextMenuState = null

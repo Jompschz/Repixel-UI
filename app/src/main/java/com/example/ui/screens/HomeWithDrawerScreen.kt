@@ -174,8 +174,6 @@ fun HomeWithDrawerScreen(
     var currentPage by remember { mutableIntStateOf(0) }
     var hasCreatedNewPageThisDrag by remember { mutableStateOf(false) }
 
-    val debugDisableTargetFootprint = true
-    val debugDisableEdgeDropZones = true
     val anyDragActive = dragState.isDragging || isWidgetDragging
     LaunchedEffect(anyDragActive) {
         if (!anyDragActive) {
@@ -687,8 +685,7 @@ fun HomeWithDrawerScreen(
                                             }
 
                                             val draggedPreviewWidget = widgetDragState.draggedWidget
-                                            if (!debugDisableTargetFootprint &&
-                                                isWidgetDragging &&
+                                            if (isWidgetDragging &&
                                                 draggedPreviewWidget != null &&
                                                 widgetDragState.previewPage == pageIndex &&
                                                 gridMaxWidth > 0.dp &&
@@ -858,7 +855,7 @@ fun HomeWithDrawerScreen(
                         }
 
                         EdgeDropZonesOverlay(
-                            isDragging = if (debugDisableEdgeDropZones) false else anyDragActive,
+                            isDragging = anyDragActive,
                             fingerPosition = if (isWidgetDragging) widgetDragFingerPosition else dragState.fingerPosition,
                             fingerPositionProvider = if (isWidgetDragging) widgetDragFingerPositionProvider else null,
                             pagerState = pagerState,
