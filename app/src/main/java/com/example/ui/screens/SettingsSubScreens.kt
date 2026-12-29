@@ -79,7 +79,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -207,7 +209,7 @@ internal fun IconsAppearanceSettingsContent(
     onShuffleReiSeed: () -> Unit = {},
     reiBaseShape: IconShape = IconShape.CIRCLE,
     onSelectReiBaseShape: (IconShape) -> Unit = {},
-    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     onToggleReiAccentShape: (IconShape) -> Unit = {},
     customShapesCount: Int = 0,
     onResetCustomShapes: () -> Unit = {},
@@ -750,6 +752,7 @@ private fun EnhancedIconsCard(
     val toggleTitle = stringResource(R.string.settings_enhanced_icons_title)
     val options = listOf(
         Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
+        Triple(IconBevelStrength.BALANCED, stringResource(R.string.bevel_strength_balanced_label), "bevel_strength_balanced_option"),
         Triple(IconBevelStrength.MEDIUM, stringResource(R.string.bevel_strength_medium_label), "bevel_strength_medium_option"),
     )
 
@@ -837,7 +840,7 @@ private fun EnhancedIconsCard(
                             .fillMaxWidth()
                             .height(IntrinsicSize.Max)
                             .testTag("bevel_style_selector"),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         options.forEach { (strength, label, tag) ->
                             val isSelected = currentBevelStrength == strength
@@ -1247,14 +1250,17 @@ private fun BevelStyleOptionCard(
         shape = RoundedCornerShape(20.dp),
         color = containerColor,
         modifier = modifier
-            .heightIn(min = 98.dp)
-            .semantics { this.selected = selected }
+            .heightIn(min = 96.dp)
+            .semantics {
+                this.selected = selected
+                this.role = Role.RadioButton
+            }
             .testTag(testTag),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 14.dp),
+                .padding(horizontal = 8.dp, vertical = 12.dp),
         ) {
             if (selected) {
                 Icon(
@@ -1263,7 +1269,7 @@ private fun BevelStyleOptionCard(
                     tint = contentColor,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(18.dp)
+                        .size(16.dp)
                         .testTag("${testTag}_check"),
                 )
             }
@@ -1277,7 +1283,7 @@ private fun BevelStyleOptionCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(42.dp)
                         .shadow(
                             elevation = 3.dp,
                             shape = CircleShape,
@@ -1300,13 +1306,13 @@ private fun BevelStyleOptionCard(
                         imageVector = Icons.Rounded.Android,
                         contentDescription = null,
                         tint = iconGlyphTint,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(24.dp),
                     )
                 }
 
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     color = contentColor,
                     textAlign = TextAlign.Center,
                     maxLines = 1,

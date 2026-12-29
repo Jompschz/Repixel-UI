@@ -93,7 +93,7 @@
     <string name="settings_show_drawer_labels_desc">Muestra los nombres debajo de los íconos en el cajón de apps.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
     <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
-    <string name="settings_bevel_strength_title">Estilo de bisel</string>
+    <string name="settings_bevel_strength_title">Grosor del bisel</string>
     <string name="bevel_strength_low_label">Suave</string>
     <string name="bevel_strength_balanced_label">Intermedio</string>
     <string name="bevel_strength_medium_label">Duro</string>
@@ -283,8 +283,6 @@
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
     <string name="settings_debug_morph_threshold_label">Umbral inicio morph (Debug): %1$s</string>
-    <string name="settings_debug_bevel_strength_title">Grosor de bisel (Debug)</string>
-    <string name="settings_debug_bevel_strength_desc">Prueba el bisel 3D suave, intermedio o duro en los íconos.</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->
     <string name="cd_repixel_logo">Logo de RepixelUI</string>

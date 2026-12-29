@@ -977,7 +977,7 @@ fun RepixelLauncherRoot(
     reiSeed: Long = DEFAULT_REI_SEED,
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     reiBaseShape: IconShape = IconShape.CIRCLE,
-    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     isDrawerIconMorphEnabled: Boolean = true,
     reiCategoryShapesEnabled: Boolean = false,
     reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),

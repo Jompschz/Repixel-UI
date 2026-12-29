@@ -65,7 +65,7 @@ enum class IconBevelStrength(val strokeWidthDp: Float) {
             "BALANCED", "INTERMEDIATE" -> BALANCED
             "MEDIUM", "HIGH", "HARD" -> MEDIUM
             "LOW", "SOFT" -> LOW
-            else -> BALANCED
+            else -> LOW
         }
     }
 }
@@ -95,6 +95,12 @@ enum class IconShape(val visualScale: Float) {
             null -> CIRCLE
             else -> entries.firstOrNull { it.name == rawName } ?: CIRCLE
         }
+        val DEFAULT_REI_DISABLED_ACCENT_SHAPES: Set<IconShape> = setOf(ROUNDED_HEXAGON)
+
+        fun defaultReiEnabledAccentShapes(baseShape: IconShape): Set<IconShape> =
+            entries.filterTo(LinkedHashSet()) { shape ->
+                shape != baseShape && shape !in DEFAULT_REI_DISABLED_ACCENT_SHAPES
+            }
     }
 }
 
@@ -481,7 +487,7 @@ data class LauncherUiState(
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
     val dynamicIconsEnabled: Boolean = true,
-    val iconBevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
+    val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,
     val searchSpherePosition: SearchSpherePosition = SearchSpherePosition.LEFT,

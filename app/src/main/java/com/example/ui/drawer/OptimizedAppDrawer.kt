@@ -1614,7 +1614,7 @@ private fun OptimizedDrawerIconGraphic(
     themedIconsEnabled: Boolean = false,
     isDarkTheme: Boolean = false,
     enhancedIcons: Boolean = true,
-    bevelStrength: IconBevelStrength = IconBevelStrength.BALANCED,
+    bevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     bevelSoftGlowEnabled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {

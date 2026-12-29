@@ -1022,11 +1022,12 @@ class IconShapeMorphingTest {
             )
         }
         assertTrue(noCircle.none { it == IconShape.CIRCLE })
-        val expressiveOnly = IconShape.entries.filter { it != IconShape.CIRCLE }
-        assertEquals(expressiveOnly.toSet(), noCircle.toSet())
-        expressiveOnly.forEach { shape ->
+        val defaultAccents = IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE)
+        assertFalse(IconShape.ROUNDED_HEXAGON in defaultAccents)
+        assertEquals(defaultAccents, noCircle.toSet())
+        defaultAccents.forEach { shape ->
             val count = noCircle.count { it == shape }
-            assertTrue("Expected roughly even count for $shape, got $count", count in 20..65)
+            assertTrue("Expected roughly even count for $shape, got $count", count in 30..75)
         }
 
         // 50% -> balanced split between baseShape and expressive shapes
@@ -1486,15 +1487,15 @@ class IconShapeMorphingTest {
         assertEquals(IconShape.CIRCLE, initialVm.globalIconShape.value)
         assertEquals(IconShape.CIRCLE, initialVm.reiBaseShape.value)
         assertEquals(
-            IconShape.entries.filter { it != IconShape.CIRCLE }.toSet(),
+            IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE),
             initialVm.reiEnabledAccentShapes.value,
         )
+        assertFalse(IconShape.ROUNDED_HEXAGON in initialVm.reiEnabledAccentShapes.value)
 
-        // Disable 4 accents, leaving only COOKIE_12_SIDED as the single active accent
+        // Disable remaining 3 accents (ROUNDED_HEXAGON is already off by default), leaving only COOKIE_12_SIDED
         listOf(
             IconShape.SQUIRCLE,
             IconShape.COOKIE_6_SIDED,
-            IconShape.ROUNDED_HEXAGON,
             IconShape.SLANTED_PILL,
         ).forEach { initialVm.toggleReiAccentShape(it) }
         assertEquals(setOf(IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
@@ -1556,8 +1557,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val vm = LauncherViewModel(app)
-        // User manually turns off ROUNDED_HEXAGON in REI accents
-        vm.toggleReiAccentShape(IconShape.ROUNDED_HEXAGON)
+        // ROUNDED_HEXAGON starts off by default in REI accents
         assertFalse(IconShape.ROUNDED_HEXAGON in vm.reiEnabledAccentShapes.value)
 
         // User selects ROUNDED_HEXAGON as global base shape

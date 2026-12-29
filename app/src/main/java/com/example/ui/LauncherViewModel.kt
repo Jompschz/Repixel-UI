@@ -626,12 +626,12 @@ class LauncherViewModel(
                 uiShapePrefs.getStringSet(KEY_REI_ENABLED_ACCENT_SHAPES, null).orEmpty()
             uiShapePrefs.contains(KEY_REI_ENABLED_SHAPES) ->
                 uiShapePrefs.getStringSet(KEY_REI_ENABLED_SHAPES, null).orEmpty()
-            else -> return emptySet()
+            else -> return IconShape.DEFAULT_REI_DISABLED_ACCENT_SHAPES
         }
         val parsedEnabled = legacyEnabledNames
             .mapNotNull { raw -> IconShape.entries.firstOrNull { it.name == raw } }
             .filterTo(LinkedHashSet()) { it != baseShape }
-        if (parsedEnabled.isEmpty()) return emptySet()
+        if (parsedEnabled.isEmpty()) return IconShape.DEFAULT_REI_DISABLED_ACCENT_SHAPES
         return IconShape.entries.filterTo(LinkedHashSet()) { shape ->
             shape != baseShape && shape !in parsedEnabled
         }

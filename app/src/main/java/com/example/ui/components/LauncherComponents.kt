@@ -316,7 +316,7 @@ private class CoordsHolder(var coords: LayoutCoordinates? = null)
 
 val LocalEnhancedIconsEnabled = compositionLocalOf { true }
 val LocalIconBevelDarkTheme = compositionLocalOf { false }
-val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.BALANCED }
+val LocalIconBevelStrength = compositionLocalOf { IconBevelStrength.LOW }
 val LocalIconBevelSoftGlowEnabled = compositionLocalOf { false }
 val LocalBlurredWallpaper = compositionLocalOf<ImageBitmap?> { null }
 val LocalUseBlurredSurfaces = compositionLocalOf { false }

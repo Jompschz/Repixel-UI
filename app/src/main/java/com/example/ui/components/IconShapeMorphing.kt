@@ -120,7 +120,7 @@ val LocalReiBaseShapeProbability = compositionLocalOf { DEFAULT_REI_BASE_SHAPE_P
 val LocalReiBaseShape = compositionLocalOf { IconShape.CIRCLE }
 
 val LocalReiEnabledAccentShapes = compositionLocalOf<Set<IconShape>> {
-    IconShape.entries.filterTo(LinkedHashSet()) { it != IconShape.CIRCLE }
+    IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE)
 }
 
 val LocalDrawerIconMorphEnabled = compositionLocalOf { true }
@@ -146,7 +146,7 @@ fun resolveReiIconShape(
     reiSeed: Long,
     baseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     baseShape: IconShape = IconShape.CIRCLE,
-    enabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != baseShape },
+    enabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(baseShape),
     appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
     categoryShapesEnabled: Boolean = false,
     componentKey: String = packageName,
@@ -196,7 +196,7 @@ fun resolveEffectiveIconShape(
     reiCustomShapes: Map<String, IconShape> = emptyMap(),
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
     reiBaseShape: IconShape = globalIconShape,
-    reiEnabledAccentShapes: Set<IconShape> = IconShape.entries.filterTo(LinkedHashSet()) { it != reiBaseShape },
+    reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
     reiCategoryShapesEnabled: Boolean = false,
     reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),

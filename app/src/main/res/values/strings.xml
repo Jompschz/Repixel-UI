@@ -93,7 +93,7 @@
     <string name="settings_show_drawer_labels_desc">Show app names below icons in the app drawer.</string>
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
     <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
-    <string name="settings_bevel_strength_title">Bevel style</string>
+    <string name="settings_bevel_strength_title">Bevel thickness</string>
     <string name="bevel_strength_low_label">Soft</string>
     <string name="bevel_strength_balanced_label">Intermediate</string>
     <string name="bevel_strength_medium_label">Hard</string>
@@ -310,8 +310,6 @@
     <string name="settings_debug_optimized_drawer_title">Optimized app drawer</string>
     <string name="settings_debug_optimized_drawer_desc">Use experimental high-FPS drawer with pre-rasterized icons and dynamic background blur.</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Optimized drawer opacity: %1$d%%</string>
-    <string name="settings_debug_bevel_strength_title">Bevel strength (Debug)</string>
-    <string name="settings_debug_bevel_strength_desc">Test soft, intermediate, or hard 3D inner bevel on icons.</string>
 
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>

@@ -3504,7 +3504,7 @@ class RepixelLauncherTest {
     @Test
     fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
         assertTrue(LauncherUiState().enhancedIconsEnabled)
-        assertEquals(IconBevelStrength.BALANCED, LauncherUiState().iconBevelStrength)
+        assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
         var enhancedState by mutableStateOf(false)
@@ -3572,7 +3572,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
         assertFalse(enhancedState)
 
-        // Enable Enhanced Icons -> Bevel style 2-card selector (Soft / Hard) and Soft bevel glow toggle become visible
+        // Enable Enhanced Icons -> Bevel thickness 3-card selector (Soft / Intermediate / Hard) and Soft bevel glow toggle become visible
         composeRule.onNodeWithTag("enhanced_icons_switch").performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedState)
@@ -3580,33 +3580,45 @@ class RepixelLauncherTest {
 
         composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
         composeRule.onNodeWithTag("bevel_strength_high_option").assertDoesNotExist()
-        composeRule.onNodeWithText("Bevel style").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Bevel thickness").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_style_selector").performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasTestTag("bevel_strength_low_option") and hasText("Soft"))
             .assertIsDisplayed()
+            .assertIsSelected()
         composeRule.onNodeWithTag("bevel_strength_low_option_preview", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_balanced_option") and hasText("Intermediate"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_strength_balanced_option_preview", useUnmergedTree = true)
             .assertIsDisplayed()
         composeRule.onNode(hasTestTag("bevel_strength_medium_option") and hasText("Hard"))
             .assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_strength_medium_option_preview", useUnmergedTree = true)
             .assertIsDisplayed()
 
-        // 3 bevel strengths exist (Soft < Intermediate < Hard), and legacy HIGH migrates safely to Hard
+        // 3 bevel strengths exist (Soft < Intermediate < Hard), null defaults to Soft (LOW), and legacy HIGH migrates safely to Hard
         assertEquals(3, IconBevelStrength.entries.size)
         assertTrue(IconBevelStrength.LOW.strokeWidthDp < IconBevelStrength.BALANCED.strokeWidthDp)
         assertTrue(IconBevelStrength.BALANCED.strokeWidthDp < IconBevelStrength.MEDIUM.strokeWidthDp)
+        assertEquals(IconBevelStrength.LOW, IconBevelStrength.fromPersistedName(null))
         assertEquals(IconBevelStrength.BALANCED, IconBevelStrength.fromPersistedName("BALANCED"))
         assertEquals(IconBevelStrength.BALANCED, IconBevelStrength.fromPersistedName("INTERMEDIATE"))
         assertEquals(IconBevelStrength.MEDIUM, IconBevelStrength.fromPersistedName("HIGH"))
 
-        // Default is Soft (LOW) -> tap Hard (MEDIUM) -> tap Soft (LOW)
+        // Default is Soft (LOW) -> tap Intermediate (BALANCED) -> tap Hard (MEDIUM) -> tap Soft (LOW)
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_balanced_option").performClick()
+        composeRule.waitForIdle()
+        assertEquals(IconBevelStrength.BALANCED, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_balanced_option").assertIsSelected()
         composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_medium_option").assertIsSelected()
         composeRule.onNodeWithTag("bevel_strength_low_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.LOW, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_low_option").assertIsSelected()
 
         // Soft bevel glow toggle with Experimental badge (OFF by default -> toggles ON)
         composeRule.onNodeWithTag("bevel_soft_glow_row").performScrollTo().assertIsDisplayed()
@@ -7060,7 +7072,7 @@ class RepixelLauncherTest {
 
     @Test
     fun settingsDebugOpacitySlider_snapsTo50_70_90AndDrivesDynamicDrawerBlur() {
-        assertEquals(0.90f, DebugFlags().optimizedDrawerOpacity, 0.001f)
+        assertEquals(0.70f, DebugFlags().optimizedDrawerOpacity, 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.10f), 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.59f), 0.001f)
         assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.61f), 0.001f)
@@ -7122,11 +7134,11 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Default 90% shown on slider label; changing to 50% and 70% updates cleanly
+        // Default 70% shown on slider label; changing to 50% and 90% updates cleanly
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("90%", substring = true)
+            .assertTextContains("70%", substring = true)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsDisplayed()
@@ -7136,10 +7148,10 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .assertTextContains("50%", substring = true)
 
-        opacity = 0.70f
+        opacity = 0.90f
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
-            .assertTextContains("70%", substring = true)
+            .assertTextContains("90%", substring = true)
 
         // Returning to launcher with open optimized drawer activates dynamic background blur backdrop
         isSettingsOpen = false
@@ -7149,9 +7161,9 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun settingsDebugBevelSelector_exposesThreeOptionsIncludingIntermediate() {
+    fun settingsBevelSelector_removedFromDebugAndUnifiedInEnhancedIconsWithSoftDefault() {
         var bevelStrengthState by mutableStateOf(LauncherUiState().iconBevelStrength)
-        assertEquals(IconBevelStrength.BALANCED, bevelStrengthState)
+        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
         val dummyBitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
             .apply { eraseColor(android.graphics.Color.CYAN) }
             .asImageBitmap()
@@ -7197,27 +7209,35 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("debug_bevel_style_selector").performScrollTo().assertIsDisplayed()
-        composeRule.onNode(hasTestTag("debug_bevel_strength_low_option") and hasText("Soft"))
-            .assertIsDisplayed()
-        composeRule.onNode(hasTestTag("debug_bevel_strength_balanced_option") and hasText("Intermediate"))
+        // Debug section no longer exposes the duplicate Bevel thickness selector
+        composeRule.onNodeWithTag("settings_debug_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("debug_bevel_style_selector").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_bevel_strength_low_option").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_bevel_strength_balanced_option").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_bevel_strength_medium_option").assertDoesNotExist()
+
+        // Icons & appearance -> Enhanced icons hosts all 3 options with Soft selected by default
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("bevel_style_selector").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_low_option") and hasText("Soft"))
             .assertIsDisplayed()
             .assertIsSelected()
-        composeRule.onNode(hasTestTag("debug_bevel_strength_medium_option") and hasText("Hard"))
+        composeRule.onNode(hasTestTag("bevel_strength_balanced_option") and hasText("Intermediate"))
+            .assertIsDisplayed()
+        composeRule.onNode(hasTestTag("bevel_strength_medium_option") and hasText("Hard"))
             .assertIsDisplayed()
 
-        composeRule.onNodeWithTag("debug_bevel_strength_balanced_option_preview", useUnmergedTree = true)
-            .assertIsDisplayed()
-
-        composeRule.onNodeWithTag("debug_bevel_strength_low_option").performClick()
+        composeRule.onNodeWithTag("bevel_strength_balanced_option").performClick()
         composeRule.waitForIdle()
-        assertEquals(IconBevelStrength.LOW, bevelStrengthState)
-        composeRule.onNodeWithTag("debug_bevel_strength_low_option").assertIsSelected()
+        assertEquals(IconBevelStrength.BALANCED, bevelStrengthState)
+        composeRule.onNodeWithTag("bevel_strength_balanced_option").assertIsSelected()
 
-        composeRule.onNodeWithTag("debug_bevel_strength_medium_option").performClick()
+        composeRule.onNodeWithTag("bevel_strength_medium_option").performClick()
         composeRule.waitForIdle()
         assertEquals(IconBevelStrength.MEDIUM, bevelStrengthState)
-        composeRule.onNodeWithTag("debug_bevel_strength_medium_option").assertIsSelected()
+        composeRule.onNodeWithTag("bevel_strength_medium_option").assertIsSelected()
     }
 
     @Test
