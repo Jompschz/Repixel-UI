@@ -1099,7 +1099,7 @@ private fun ReiDebugSettingsCard(
 
             val clampedOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(optimizedDrawerOpacity)
             val displayedOpacityPercent = (
-                DebugFlags.resolveEffectiveDrawerOpacity(
+                DebugFlags.resolveEffectiveSurfaceOpacity(
                     configuredOpacity = clampedOpacity,
                     isBlurConfigured = isDrawerBlurConfigured,
                 ) * 100f

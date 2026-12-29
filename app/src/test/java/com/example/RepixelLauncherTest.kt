@@ -6853,13 +6853,14 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("Drawer opacity: 100%", substring = false)
+            .assertTextContains("Surface opacity: 100%", substring = false)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsNotEnabled()
         composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertTextContains("Dock", substring = true)
 
         blurConfigured = true
         composeRule.waitForIdle()
@@ -6869,7 +6870,7 @@ class RepixelLauncherTest {
             .assertIsEnabled()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
-            .assertTextContains("Drawer opacity: 70%", substring = false)
+            .assertTextContains("Surface opacity: 70%", substring = false)
     }
 
     @Test
@@ -7099,12 +7100,34 @@ class RepixelLauncherTest {
         assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.79f), 0.001f)
         assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(0.81f), 0.001f)
         assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(1.00f), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveSurfaceOpacity(0.50f, isBlurConfigured = false), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveSurfaceOpacity(0.70f, isBlurConfigured = false), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveSurfaceOpacity(0.90f, isBlurConfigured = false), 0.001f)
+        assertEquals(0.50f, DebugFlags.resolveEffectiveSurfaceOpacity(0.50f, isBlurConfigured = true), 0.001f)
+        assertEquals(0.70f, DebugFlags.resolveEffectiveSurfaceOpacity(0.70f, isBlurConfigured = true), 0.001f)
+        assertEquals(0.90f, DebugFlags.resolveEffectiveSurfaceOpacity(0.90f, isBlurConfigured = true), 0.001f)
         assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.50f, isBlurConfigured = false), 0.001f)
-        assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.70f, isBlurConfigured = false), 0.001f)
-        assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.90f, isBlurConfigured = false), 0.001f)
         assertEquals(0.50f, DebugFlags.resolveEffectiveDrawerOpacity(0.50f, isBlurConfigured = true), 0.001f)
-        assertEquals(0.70f, DebugFlags.resolveEffectiveDrawerOpacity(0.70f, isBlurConfigured = true), 0.001f)
-        assertEquals(0.90f, DebugFlags.resolveEffectiveDrawerOpacity(0.90f, isBlurConfigured = true), 0.001f)
+        assertEquals(
+            1.00f,
+            FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(0.50f, useBlurredSurfaces = false),
+            0.001f,
+        )
+        assertEquals(
+            0.50f,
+            FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(0.50f, useBlurredSurfaces = true),
+            0.001f,
+        )
+        assertEquals(
+            0.70f,
+            FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(0.70f, useBlurredSurfaces = true),
+            0.001f,
+        )
+        assertEquals(
+            0.90f,
+            FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(0.90f, useBlurredSurfaces = true),
+            0.001f,
+        )
 
         var opacity by mutableStateOf(DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY)
         var isSettingsOpen by mutableStateOf(true)
@@ -7166,7 +7189,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("100%", substring = true)
+            .assertTextContains("Surface opacity: 100%", substring = false)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsNotEnabled()
@@ -7188,7 +7211,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("70%", substring = true)
+            .assertTextContains("Surface opacity: 70%", substring = false)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsDisplayed()
@@ -7197,18 +7220,27 @@ class RepixelLauncherTest {
         opacity = 0.50f
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
-            .assertTextContains("50%", substring = true)
+            .assertTextContains("Surface opacity: 50%", substring = false)
 
         opacity = 0.90f
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
-            .assertTextContains("90%", substring = true)
+            .assertTextContains("Surface opacity: 90%", substring = false)
 
-        // Returning to launcher with configured blur activates dynamic background blur backdrop
+        // Returning to launcher with configured blur renders dynamic drawer backdrop + Dock + Search Bar cleanly
         isSettingsOpen = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()
         composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
+
+        // Closing drawer exposes Home Dock + Search Bar driven by the same surface opacity
+        isDrawerOpen = false
+        opacity = 0.50f
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dock_container").assertIsDisplayed()
+        composeRule.onNodeWithTag("open_drawer_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("web_search_circle_button").assertIsDisplayed()
     }
 
     @Test

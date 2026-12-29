@@ -2972,7 +2972,7 @@ fun RepixelLauncherRoot(
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
                 showAppLabels = uiState.showDrawerAppLabels,
-                backgroundOpacity = DebugFlags.resolveEffectiveDrawerOpacity(
+                backgroundOpacity = DebugFlags.resolveEffectiveSurfaceOpacity(
                     configuredOpacity = debugFlags.optimizedDrawerOpacity,
                     isBlurConfigured = useBlurredSurfaces,
                 ),

@@ -159,6 +159,7 @@ import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.DynamicIconType
 import com.example.model.HomeContextMenuState
 import com.example.model.HomeGridSize
@@ -167,6 +168,7 @@ import com.example.model.HomeLandingOverlayState
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.IconType
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
@@ -360,6 +362,14 @@ internal object FrostedGlassTokens {
     } else {
         SOLID_SURFACE_ALPHA
     }
+
+    fun resolveBlurredSurfaceTintAlpha(
+        configuredSurfaceOpacity: Float,
+        useBlurredSurfaces: Boolean,
+    ): Float = DebugFlags.resolveEffectiveSurfaceOpacity(
+        configuredOpacity = configuredSurfaceOpacity,
+        isBlurConfigured = useBlurredSurfaces,
+    )
 
     fun resolveDrawerSurfaceAlpha(
         useBlurredSurfaces: Boolean,
@@ -1849,9 +1859,13 @@ fun DockBar(
 
     val showSolidPill = showDockBackground || (isDragging && !hasAnyApp)
     val useBlurredSurfaces = LocalUseBlurredSurfaces.current
+    val debugFlags = LocalDebugFlags.current
+    val dockSurfaceAlpha = FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(
+        configuredSurfaceOpacity = debugFlags.optimizedDrawerOpacity,
+        useBlurredSurfaces = useBlurredSurfaces,
+    )
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
-    val isDarkTheme = LocalIconBevelDarkTheme.current
     val fallbackTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
     var dockBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
 
@@ -1882,12 +1896,8 @@ fun DockBar(
                 boundsInRoot = dockBoundsInRoot,
                 rootSize = rootLayoutSize,
                 tintColor = fallbackTintColor,
-                tintAlphaWhenBlurred = FrostedGlassTokens.homeSurfaceTintAlpha(isDarkTheme),
-                tintAlphaFallback = if (useBlurredSurfaces) {
-                    FrostedGlassTokens.homeSurfaceFallbackAlpha(isDarkTheme)
-                } else {
-                    FrostedGlassTokens.SOLID_SURFACE_ALPHA
-                },
+                tintAlphaWhenBlurred = dockSurfaceAlpha,
+                tintAlphaFallback = dockSurfaceAlpha,
                 blurRadius = if (showSolidPill && useBlurredSurfaces) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp,
                 modifier = Modifier.matchParentSize(),
             )
@@ -2148,6 +2158,11 @@ fun UnifiedSearchBar(
     val webSearchCd = stringResource(R.string.cd_web_search)
     val openDrawerCd = stringResource(R.string.cd_open_app_drawer)
     val useBlurredSurfaces = LocalUseBlurredSurfaces.current
+    val debugFlags = LocalDebugFlags.current
+    val searchSurfaceAlpha = FrostedGlassTokens.resolveBlurredSurfaceTintAlpha(
+        configuredSurfaceOpacity = debugFlags.optimizedDrawerOpacity,
+        useBlurredSurfaces = useBlurredSurfaces,
+    )
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
     val webSphereTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
@@ -2161,18 +2176,10 @@ fun UnifiedSearchBar(
     val searchPillPressedColor = MaterialTheme.colorScheme.primaryContainer
     val searchPillPressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
     val searchCursorColor = MaterialTheme.colorScheme.primary
-    val homeBlurTintAlpha = FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
-    val homeFallbackTintAlpha = if (useBlurredSurfaces) {
-        FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
-    } else {
-        FrostedGlassTokens.SOLID_SURFACE_ALPHA
-    }
-    val expandedBlurTintAlpha = FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
-    val expandedFallbackTintAlpha = if (useBlurredSurfaces) {
-        FrostedGlassTokens.HOME_SEARCH_BAR_BLUR_TINT_ALPHA
-    } else {
-        FrostedGlassTokens.SOLID_SURFACE_ALPHA
-    }
+    val homeBlurTintAlpha = searchSurfaceAlpha
+    val homeFallbackTintAlpha = searchSurfaceAlpha
+    val expandedBlurTintAlpha = searchSurfaceAlpha
+    val expandedFallbackTintAlpha = searchSurfaceAlpha
     val activeBarBlurRadius = if (useBlurredSurfaces) FrostedGlassTokens.HOME_SURFACE_BLUR_RADIUS else 0.dp
     val searchSurfaceProgress: () -> Float = {
         val live = drawerProgress().coerceIn(0f, 1f)

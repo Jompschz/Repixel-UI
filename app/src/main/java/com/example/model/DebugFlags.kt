@@ -27,7 +27,7 @@ data class DebugFlags(
             }
         }
 
-        fun resolveEffectiveDrawerOpacity(
+        fun resolveEffectiveSurfaceOpacity(
             configuredOpacity: Float,
             isBlurConfigured: Boolean,
         ): Float = if (isBlurConfigured) {
@@ -35,6 +35,14 @@ data class DebugFlags(
         } else {
             1.0f
         }
+
+        fun resolveEffectiveDrawerOpacity(
+            configuredOpacity: Float,
+            isBlurConfigured: Boolean,
+        ): Float = resolveEffectiveSurfaceOpacity(
+            configuredOpacity = configuredOpacity,
+            isBlurConfigured = isBlurConfigured,
+        )
     }
 }
 
