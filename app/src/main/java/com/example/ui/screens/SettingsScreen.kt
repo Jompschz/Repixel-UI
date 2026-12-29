@@ -339,6 +339,7 @@ fun SettingsScreen(
                                     }
                                 },
                                 debugFlags = debugFlags,
+                                isDrawerBlurConfigured = realBlurEnabled && hasBlurWallpaperFile,
                                 onChangeOptimizedDrawerOpacity = { opacity ->
                                     val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(opacity)
                                     if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
@@ -687,6 +688,7 @@ private fun SettingsMainMenu(
     reiBaseShapeProbability: Int = 80,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
+    isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
@@ -806,6 +808,7 @@ private fun SettingsMainMenu(
         reiBaseShapeProbability = reiBaseShapeProbability,
         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
         optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
+        isDrawerBlurConfigured = isDrawerBlurConfigured,
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
@@ -984,6 +987,7 @@ private fun ReiDebugSettingsCard(
     reiBaseShapeProbability: Int,
     onChangeReiBaseShapeProbability: (Int) -> Unit,
     optimizedDrawerOpacity: Float,
+    isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
@@ -1094,27 +1098,38 @@ private fun ReiDebugSettingsCard(
             Spacer(modifier = Modifier.height(4.dp))
 
             val clampedOpacity = DebugFlags.normalizeOptimizedDrawerOpacity(optimizedDrawerOpacity)
-            val opacityPercent = (clampedOpacity * 100f).roundToInt()
+            val displayedOpacityPercent = (
+                DebugFlags.resolveEffectiveDrawerOpacity(
+                    configuredOpacity = clampedOpacity,
+                    isBlurConfigured = isDrawerBlurConfigured,
+                ) * 100f
+                ).roundToInt()
             val opacityLabel = stringResource(
                 R.string.settings_debug_optimized_drawer_opacity_label,
-                opacityPercent,
+                displayedOpacityPercent,
             )
 
             Text(
                 text = opacityLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = if (isDrawerBlurConfigured) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.testTag("debug_optimized_drawer_opacity_value"),
             )
 
             Slider(
                 value = clampedOpacity,
                 onValueChange = { rawValue ->
+                    if (!isDrawerBlurConfigured) return@Slider
                     val normalized = DebugFlags.normalizeOptimizedDrawerOpacity(rawValue)
                     if (abs(normalized - clampedOpacity) >= 0.001f) {
                         onChangeOptimizedDrawerOpacity(normalized)
                     }
                 },
+                enabled = isDrawerBlurConfigured,
                 valueRange = DebugFlags.MIN_OPTIMIZED_DRAWER_OPACITY..DebugFlags.MAX_OPTIMIZED_DRAWER_OPACITY,
                 steps = 1,
                 colors = SliderDefaults.colors(
@@ -1123,6 +1138,11 @@ private fun ReiDebugSettingsCard(
                     inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                     activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
                     inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                    disabledThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                    disabledActiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+                    disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledActiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+                    disabledInactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1130,6 +1150,11 @@ private fun ReiDebugSettingsCard(
                     .testTag("debug_optimized_drawer_opacity_slider"),
             )
 
+            val tickLabelColor = if (isDrawerBlurConfigured) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1137,17 +1162,26 @@ private fun ReiDebugSettingsCard(
                 Text(
                     text = stringResource(R.string.settings_debug_percent_label, 50),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tickLabelColor,
                 )
                 Text(
                     text = stringResource(R.string.settings_debug_percent_label, 70),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tickLabelColor,
                 )
                 Text(
                     text = stringResource(R.string.settings_debug_percent_label, 90),
                     style = MaterialTheme.typography.labelSmall,
+                    color = tickLabelColor,
+                )
+            }
+
+            if (!isDrawerBlurConfigured) {
+                Text(
+                    text = stringResource(R.string.settings_debug_drawer_opacity_requires_blur),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("debug_drawer_opacity_blur_notice"),
                 )
             }
 

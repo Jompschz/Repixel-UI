@@ -1379,8 +1379,19 @@ fun RepixelLauncherRoot(
             }
     }
 
+    val hasSavedBlurWallpaper = uiState.hasBlurWallpaper || hasBlurWallpaperFile
+    val useBlurredSurfaces = uiState.blurEnabled && hasSavedBlurWallpaper && blurredWallpaper != null
+    val effectiveBlurredWallpaper = if (useBlurredSurfaces) blurredWallpaper else null
+    val isHomeOnlyMode = uiState.launcherMode == LauncherMode.HOME_ONLY
+    val shouldBlurGlobalWallpaper = FrostedGlassTokens.shouldBlurGlobalWallpaper(
+        hasWallpaperScreenshot = useBlurredSurfaces,
+        isHomeOnlyMode = isHomeOnlyMode,
+        blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+    )
+
     val maxWindowBlurPx = with(density) { 24.dp.toPx().roundToInt() }.coerceAtLeast(0)
     val shouldApplyDynamicWindowBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        useBlurredSurfaces &&
         !uiState.isSettingsOpen &&
         !uiState.isCapturingBlurWallpaper &&
         uiState.launcherMode == LauncherMode.APP_DRAWER
@@ -2204,16 +2215,6 @@ fun RepixelLauncherRoot(
         }
     }
 
-    val hasSavedBlurWallpaper = uiState.hasBlurWallpaper || hasBlurWallpaperFile
-    val useBlurredSurfaces = uiState.blurEnabled && hasSavedBlurWallpaper && blurredWallpaper != null
-    val effectiveBlurredWallpaper = if (useBlurredSurfaces) blurredWallpaper else null
-    val isHomeOnlyMode = uiState.launcherMode == LauncherMode.HOME_ONLY
-    val shouldBlurGlobalWallpaper = FrostedGlassTokens.shouldBlurGlobalWallpaper(
-        hasWallpaperScreenshot = useBlurredSurfaces,
-        isHomeOnlyMode = isHomeOnlyMode,
-        blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
-    )
-
     CompositionLocalProvider(
         LocalEnhancedIconsEnabled provides uiState.enhancedIconsEnabled,
         LocalThemedIconsEnabled provides uiState.themedIconsEnabled,
@@ -2333,7 +2334,7 @@ fun RepixelLauncherRoot(
             uiState.launcherMode == LauncherMode.APP_DRAWER &&
             !shouldBlurGlobalWallpaper
         ) {
-            effectiveBlurredWallpaper ?: if (uiState.blurEnabled) blurredWallpaper else null
+            effectiveBlurredWallpaper
         } else {
             null
         }
@@ -2710,7 +2711,7 @@ fun RepixelLauncherRoot(
                             },
                             onRegisterResolvedGridIconSize = { size -> resolvedHomeGridIconSize = size },
                             onOpenSettings = onOpenSettings,
-                            blurWithDrawerProgress = true,
+                            blurWithDrawerProgress = useBlurredSurfaces,
                             overviewProgress = clampedOverview,
                             isOverviewActive = isOverviewVisible,
                             widgets = displayedHomeWidgets,
@@ -2971,7 +2972,10 @@ fun RepixelLauncherRoot(
                 searchQuery = uiState.searchQuery,
                 isDrawerOpen = uiState.isDrawerOpen,
                 showAppLabels = uiState.showDrawerAppLabels,
-                backgroundOpacity = debugFlags.optimizedDrawerOpacity,
+                backgroundOpacity = DebugFlags.resolveEffectiveDrawerOpacity(
+                    configuredOpacity = debugFlags.optimizedDrawerOpacity,
+                    isBlurConfigured = useBlurredSurfaces,
+                ),
                 drawerProgress = drawerProgress,
                 containerHeightPx = rootHeightPx,
                 loadIcon = loadIcon,

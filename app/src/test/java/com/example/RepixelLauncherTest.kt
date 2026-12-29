@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -6808,6 +6809,7 @@ class RepixelLauncherTest {
 
     @Test
     fun settingsDebug_hidesRemovedLegacyDrawerSwitchAndRenamesOpacityLabel() {
+        var blurConfigured by mutableStateOf(false)
         composeRule.setContent {
             RepixelTheme {
                 RepixelLauncherRoot(
@@ -6817,7 +6819,10 @@ class RepixelLauncherTest {
                         filteredApps = sampleApps,
                         dockSlots = sampleApps.take(4),
                         isSettingsOpen = true,
+                        realBlurEnabled = blurConfigured,
+                        hasBlurWallpaper = blurConfigured,
                     ),
+                    hasBlurWallpaperFile = blurConfigured,
                     debugFlags = DebugFlags(),
                     loadIcon = { null },
                     getCachedIcon = { null },
@@ -6848,6 +6853,22 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertTextContains("Drawer opacity: 100%", substring = false)
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        blurConfigured = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice").assertDoesNotExist()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .assertIsEnabled()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .performScrollTo()
             .assertTextContains("Drawer opacity: 70%", substring = false)
     }
 
@@ -7078,10 +7099,17 @@ class RepixelLauncherTest {
         assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.79f), 0.001f)
         assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(0.81f), 0.001f)
         assertEquals(0.90f, DebugFlags.normalizeOptimizedDrawerOpacity(1.00f), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.50f, isBlurConfigured = false), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.70f, isBlurConfigured = false), 0.001f)
+        assertEquals(1.00f, DebugFlags.resolveEffectiveDrawerOpacity(0.90f, isBlurConfigured = false), 0.001f)
+        assertEquals(0.50f, DebugFlags.resolveEffectiveDrawerOpacity(0.50f, isBlurConfigured = true), 0.001f)
+        assertEquals(0.70f, DebugFlags.resolveEffectiveDrawerOpacity(0.70f, isBlurConfigured = true), 0.001f)
+        assertEquals(0.90f, DebugFlags.resolveEffectiveDrawerOpacity(0.90f, isBlurConfigured = true), 0.001f)
 
         var opacity by mutableStateOf(DebugFlags.DEFAULT_OPTIMIZED_DRAWER_OPACITY)
         var isSettingsOpen by mutableStateOf(true)
         var isDrawerOpen by mutableStateOf(true)
+        var hasBlurWallpaper by mutableStateOf(false)
         val dummyBitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
             .apply { eraseColor(android.graphics.Color.BLUE) }
             .asImageBitmap()
@@ -7103,7 +7131,9 @@ class RepixelLauncherTest {
                         isSettingsOpen = isSettingsOpen,
                         isDrawerOpen = isDrawerOpen,
                         realBlurEnabled = true,
+                        hasBlurWallpaper = hasBlurWallpaper,
                     ),
+                    hasBlurWallpaperFile = hasBlurWallpaper,
                     debugFlags = DebugFlags(
                         optimizedDrawerOpacity = opacity,
                     ),
@@ -7132,7 +7162,29 @@ class RepixelLauncherTest {
         }
         composeRule.waitForIdle()
 
-        // Default 70% shown on slider label; changing to 50% and 90% updates cleanly
+        // Without saved blur wallpaper capture: slider is disabled, shows 100%, and launcher skips drawer blur backdrop
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("100%", substring = true)
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        isSettingsOpen = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
+        composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
+
+        // Once blur wallpaper capture exists: slider enables with saved 70% and updates to 50% / 90%
+        hasBlurWallpaper = true
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
@@ -7140,6 +7192,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsDisplayed()
+            .assertIsEnabled()
 
         opacity = 0.50f
         composeRule.waitForIdle()
@@ -7151,7 +7204,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .assertTextContains("90%", substring = true)
 
-        // Returning to launcher with open optimized drawer activates dynamic background blur backdrop
+        // Returning to launcher with configured blur activates dynamic background blur backdrop
         isSettingsOpen = false
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertExists()

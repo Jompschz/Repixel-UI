@@ -26,6 +26,15 @@ data class DebugFlags(
                 else -> 0.90f
             }
         }
+
+        fun resolveEffectiveDrawerOpacity(
+            configuredOpacity: Float,
+            isBlurConfigured: Boolean,
+        ): Float = if (isBlurConfigured) {
+            normalizeOptimizedDrawerOpacity(configuredOpacity)
+        } else {
+            1.0f
+        }
     }
 }
 

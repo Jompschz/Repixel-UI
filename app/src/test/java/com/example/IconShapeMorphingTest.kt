@@ -1777,6 +1777,7 @@ class IconShapeMorphingTest {
         assertEquals(0.70f, vm.debugFlags.value.optimizedDrawerOpacity, 0.0001f)
 
         var debugFlagsState by mutableStateOf(vm.debugFlags.value)
+        var isBlurConfigured by mutableStateOf(false)
 
         composeRule.setContent {
             RepixelTheme {
@@ -1806,6 +1807,8 @@ class IconShapeMorphingTest {
                     onOpenDefaultLauncherSettings = {},
                     onResetDock = {},
                     onBack = {},
+                    realBlurEnabled = isBlurConfigured,
+                    hasBlurWallpaperFile = isBlurConfigured,
                     debugFlags = debugFlagsState,
                     onChangeOptimizedDrawerOpacity = { next ->
                         vm.setOptimizedDrawerOpacity(next)
@@ -1820,12 +1823,29 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("debug_use_optimized_drawer_row").assertDoesNotExist()
         composeRule.onNodeWithTag("debug_use_optimized_drawer_switch").assertDoesNotExist()
 
+        // Without blur configured: slider is disabled, label reflects 100% opaque drawer, notice is shown
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .performScrollTo()
+            .assertTextEquals("Opacidad del cajón: 100%")
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
+            .performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Configure blur -> slider enables, notice disappears, saved 70% resumes and can be updated
+        isBlurConfigured = true
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertTextEquals("Opacidad del cajón: 70%")
 
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
+            .assertIsEnabled()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0.50f) }
         composeRule.waitForIdle()
 
@@ -1833,6 +1853,13 @@ class IconShapeMorphingTest {
         assertEquals(0.50f, vm.debugFlags.value.optimizedDrawerOpacity, 0.001f)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .assertTextEquals("Opacidad del cajón: 50%")
+
+        // Disabling blur again forces 100% display while preserving saved 50%
+        isBlurConfigured = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
+            .assertTextEquals("Opacidad del cajón: 100%")
+        composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider").assertIsNotEnabled()
 
         val reloaded = LauncherViewModel(app)
         assertEquals(0.50f, reloaded.debugFlags.value.optimizedDrawerOpacity, 0.001f)
