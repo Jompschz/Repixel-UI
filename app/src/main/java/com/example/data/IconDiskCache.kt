@@ -43,6 +43,7 @@ object IconDiskCache {
         val primaryBitmap: Bitmap?,
         val secondaryBitmap: Bitmap?,
         val colorArgb: Int,
+        val bevelColorArgb: Int = colorArgb,
     )
 
     private val packageVersionCache = ConcurrentHashMap<String, String>()
@@ -136,6 +137,7 @@ object IconDiskCache {
             return null
         }
         val colorArgb = meta["color"]?.toIntOrNull() ?: 0
+        val bevelColorArgb = meta["bevelColor"]?.toIntOrNull() ?: colorArgb
         val hasPrimary = meta["hasP"] == "1"
         val hasSecondary = meta["hasS"] == "1"
 
@@ -161,6 +163,7 @@ object IconDiskCache {
             primaryBitmap = primaryBitmap,
             secondaryBitmap = secondaryBitmap,
             colorArgb = colorArgb,
+            bevelColorArgb = bevelColorArgb,
         )
     }
 
@@ -201,6 +204,7 @@ object IconDiskCache {
                 append("pkgVer=").append(pkgVer).append('\n')
                 append("kind=").append(record.kind.name).append('\n')
                 append("color=").append(record.colorArgb).append('\n')
+                append("bevelColor=").append(record.bevelColorArgb).append('\n')
                 append("hasP=").append(if (record.primaryBitmap != null) "1" else "0").append('\n')
                 append("hasS=").append(if (record.secondaryBitmap != null) "1" else "0").append('\n')
             }
@@ -243,11 +247,26 @@ object IconDiskCache {
             return null
         }
         val avgColor = meta["avgColor"]?.toIntOrNull()?.let { Color(it) }
+        val persistedDomColor = meta["domColor"]?.toIntOrNull()?.let { Color(it) }
+        val resolvedDomColor = persistedDomColor
+            ?: com.example.ui.util.UnclippedAppIconLoader.extractDominantColor(bitmap).also { computed ->
+                val upgradedMeta = buildString {
+                    append("v=").append(FORMAT_VERSION).append('\n')
+                    append("pkgVer=").append(expectedPkgVer).append('\n')
+                    append("iconType=").append(iconType.name).append('\n')
+                    if (avgColor != null) {
+                        append("avgColor=").append(avgColor.toArgb()).append('\n')
+                    }
+                    append("domColor=").append(computed.toArgb()).append('\n')
+                }
+                writeTextAtomically(metaFile, upgradedMeta)
+            }
 
         return ProcessedAppIcon(
             bitmap = bitmap.asImageBitmap(),
             iconType = iconType,
             averageColor = avgColor,
+            dominantColor = resolvedDomColor,
         )
     }
 
@@ -257,6 +276,7 @@ object IconDiskCache {
         bitmap: Bitmap,
         iconType: IconType,
         averageColor: Color?,
+        dominantColor: Color? = averageColor,
     ) {
         runCatching {
             val dir = ensureCacheDir(context) ?: return
@@ -275,6 +295,9 @@ object IconDiskCache {
                 append("iconType=").append(iconType.name).append('\n')
                 if (averageColor != null) {
                     append("avgColor=").append(averageColor.toArgb()).append('\n')
+                }
+                if (dominantColor != null) {
+                    append("domColor=").append(dominantColor.toArgb()).append('\n')
                 }
             }
             writeTextAtomically(File(dir, "$stem.meta"), metaContent)

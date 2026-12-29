@@ -169,6 +169,7 @@ class InstalledAppsRepository(private val context: Context) {
             bitmap = processedWithBitmap.rawBitmap,
             iconType = processedWithBitmap.processed.iconType,
             averageColor = processedWithBitmap.processed.averageColor,
+            dominantColor = processedWithBitmap.processed.dominantColor,
         )
         iconCache.put(app.componentKey, processedWithBitmap.processed)
         return processedWithBitmap.processed
@@ -492,10 +493,12 @@ class InstalledAppsRepository(private val context: Context) {
             val canvas = Canvas(bitmap)
             drawable.setBounds(0, 0, ICON_RENDER_SIZE_PX, ICON_RENDER_SIZE_PX)
             drawable.draw(canvas)
+            val dominantColor = UnclippedAppIconLoader.extractDominantColor(bitmap)
             return ProcessedIconWithBitmap(
                 processed = ProcessedAppIcon(
                     bitmap = bitmap.asImageBitmap(),
                     iconType = IconType.ADAPTIVE,
+                    dominantColor = dominantColor,
                 ),
                 rawBitmap = bitmap,
             )
@@ -503,11 +506,13 @@ class InstalledAppsRepository(private val context: Context) {
 
         val bitmap = drawableToBitmap(drawable, ICON_RENDER_SIZE_PX)
         val analysis = analyzeLegacyIconBitmap(bitmap)
+        val dominantColor = UnclippedAppIconLoader.extractDominantColor(bitmap)
         return ProcessedIconWithBitmap(
             processed = ProcessedAppIcon(
                 bitmap = bitmap.asImageBitmap(),
                 iconType = analysis.iconType,
                 averageColor = analysis.averageColor,
+                dominantColor = dominantColor,
             ),
             rawBitmap = bitmap,
         )

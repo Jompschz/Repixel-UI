@@ -648,6 +648,7 @@ class LauncherViewModel(
         val showDrawerAppLabels: Boolean,
         val enhancedIconsEnabled: Boolean,
         val themedIconsEnabled: Boolean,
+        val iconBevelEnabled: Boolean,
         val iconBevelStrength: IconBevelStrength,
         val iconBevelSoftGlowEnabled: Boolean,
         val showDockBackground: Boolean,
@@ -750,12 +751,14 @@ class LauncherViewModel(
                 preferencesRepository.iconBevelStrength,
                 preferencesRepository.iconBevelSoftGlowEnabled,
                 preferencesRepository.themedIconsEnabled,
-            ) { enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled, themedIconsEnabled ->
+                preferencesRepository.iconBevelEnabled,
+            ) { enhancedIconsEnabled, iconBevelStrength, iconBevelSoftGlowEnabled, themedIconsEnabled, iconBevelEnabled ->
                 listOf(
                     enhancedIconsEnabled,
                     iconBevelStrength,
                     iconBevelSoftGlowEnabled,
                     themedIconsEnabled,
+                    iconBevelEnabled,
                 )
             },
         ) { showDockBackground, searchSpherePosition, hapticsEnabled, iconStyle ->
@@ -767,6 +770,7 @@ class LauncherViewModel(
                 iconStyle[1],
                 iconStyle[2],
                 iconStyle[3],
+                iconStyle[4],
             )
         },
     ) { mode, gridSize, iconSizeOption, labelPair, dockAndSearch ->
@@ -783,6 +787,7 @@ class LauncherViewModel(
             dockAndSearch[5],
             labelPair.second,
             dockAndSearch[6],
+            dockAndSearch[7],
         )
     }
 
@@ -828,6 +833,7 @@ class LauncherViewModel(
             showDrawerAppLabels = display[10] as Boolean,
             enhancedIconsEnabled = display[7] as Boolean,
             themedIconsEnabled = display[11] as Boolean,
+            iconBevelEnabled = display[12] as Boolean,
             iconBevelStrength = display[8] as IconBevelStrength,
             iconBevelSoftGlowEnabled = display[9] as Boolean,
             showDockBackground = display[4] as Boolean,
@@ -1055,6 +1061,7 @@ class LauncherViewModel(
             enhancedIconsEnabled = prefs.enhancedIconsEnabled,
             themedIconsEnabled = prefs.themedIconsEnabled,
             dynamicIconsEnabled = prefs.dynamicIconsEnabled,
+            iconBevelEnabled = prefs.iconBevelEnabled,
             iconBevelStrength = prefs.iconBevelStrength,
             iconBevelSoftGlowEnabled = prefs.iconBevelSoftGlowEnabled,
             showDockBackground = prefs.showDockBackground,
@@ -2285,6 +2292,12 @@ class LauncherViewModel(
                     prefs = prefs,
                 )
             }
+        }
+    }
+
+    fun setIconBevelEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setIconBevelEnabled(enabled)
         }
     }
 

@@ -3521,12 +3521,14 @@ class RepixelLauncherTest {
     }
 
     @Test
-    fun enhancedIcons_unifies3DBevelInSingleSwitch_offByDefaultAndPreservesIconCache() {
+    fun enhancedIconsAndBevels_areCompletelyIndependentSwitchesAndPreserveIconCache() {
         assertTrue(LauncherUiState().enhancedIconsEnabled)
+        assertTrue(LauncherUiState().iconBevelEnabled)
         assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
         var enhancedState by mutableStateOf(false)
+        var bevelEnabledState by mutableStateOf(false)
         var bevelStrengthState by mutableStateOf(IconBevelStrength.LOW)
         var bevelSoftGlowState by mutableStateOf(false)
         var loadIconCalls = 0
@@ -3536,6 +3538,7 @@ class RepixelLauncherTest {
         val cachedIcon = com.example.model.ProcessedAppIcon(
             bitmap = sampleBitmap.asImageBitmap(),
             iconType = IconType.ADAPTIVE,
+            dominantColor = Color(90, 120, 190),
         )
 
         composeRule.setContent {
@@ -3548,6 +3551,7 @@ class RepixelLauncherTest {
                         dockSlots = sampleApps.take(4),
                         isSettingsOpen = true,
                         enhancedIconsEnabled = enhancedState,
+                        iconBevelEnabled = bevelEnabledState,
                         iconBevelStrength = bevelStrengthState,
                         iconBevelSoftGlowEnabled = bevelSoftGlowState,
                     ),
@@ -3573,6 +3577,7 @@ class RepixelLauncherTest {
                     onDismissAppActions = {},
                     onResetDock = {},
                     onToggleEnhancedIcons = { enhancedState = it },
+                    onToggleBevelEnabled = { bevelEnabledState = it },
                     onSelectBevelStrength = { bevelStrengthState = it },
                     onToggleBevelSoftGlow = { bevelSoftGlowState = it },
                 )
@@ -3582,23 +3587,31 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Single unified Enhanced Icons switch with Experimental badge (sub-controls hidden while OFF)
+        // Both cards exist independently; bevel sub-controls hidden only because icon_bevel_switch is OFF
         composeRule.onNodeWithTag("enhanced_icons_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("enhanced_icons_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("icon_bevel_card").assertDoesNotExist()
-        composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
+        composeRule.onNodeWithTag("icon_bevels_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("icon_bevels_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
         composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
         assertFalse(enhancedState)
+        assertFalse(bevelEnabledState)
 
-        // Enable Enhanced Icons -> Bevel thickness 3-card selector (Soft / Intermediate / Hard) and Soft bevel glow toggle become visible
-        composeRule.onNodeWithTag("enhanced_icons_switch").performClick()
+        // Enabling Enhanced Icons alone does NOT enable or reveal Bevels sub-controls
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedState)
+        assertFalse(bevelEnabledState)
+        composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
         assertEquals(0, loadIconCalls)
 
-        composeRule.onNodeWithTag("icon_bevel_strength_slider").assertDoesNotExist()
-        composeRule.onNodeWithTag("bevel_strength_high_option").assertDoesNotExist()
+        // Turning Enhanced Icons OFF and Bevels ON -> Bevels sub-controls still appear independently
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
+        composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(enhancedState)
+        assertTrue(bevelEnabledState)
+        assertEquals(0, loadIconCalls)
+
         composeRule.onNodeWithText("Bevel thickness").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("bevel_style_selector").performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasTestTag("bevel_strength_low_option") and hasText("Soft"))

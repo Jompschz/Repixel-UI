@@ -176,6 +176,7 @@ internal fun IconsAppearanceSettingsContent(
     enhancedIconsEnabled: Boolean,
     themedIconsEnabled: Boolean = false,
     dynamicIconsEnabled: Boolean = false,
+    iconBevelEnabled: Boolean = true,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -191,6 +192,7 @@ internal fun IconsAppearanceSettingsContent(
     onToggleEnhancedIcons: (Boolean) -> Unit,
     onToggleThemedIcons: (Boolean) -> Unit = {},
     onToggleDynamicIcons: (Boolean) -> Unit = {},
+    onToggleBevelEnabled: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -204,7 +206,7 @@ internal fun IconsAppearanceSettingsContent(
     isReiEnabled: Boolean = true,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
-    reiBaseShape: IconShape = IconShape.CIRCLE,
+    reiBaseShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     onSelectReiBaseShape: (IconShape) -> Unit = {},
     reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     onToggleReiAccentShape: (IconShape) -> Unit = {},
@@ -261,9 +263,14 @@ internal fun IconsAppearanceSettingsContent(
 
     EnhancedIconsCard(
         enabled = enhancedIconsEnabled,
+        onToggleEnabled = onToggleEnhancedIcons,
+    )
+
+    IconBevelsCard(
+        enabled = iconBevelEnabled,
         currentBevelStrength = currentBevelStrength,
         bevelSoftGlowEnabled = bevelSoftGlowEnabled,
-        onToggleEnabled = onToggleEnhancedIcons,
+        onToggleEnabled = onToggleBevelEnabled,
         onSelectBevelStrength = onSelectBevelStrength,
         onToggleBevelSoftGlow = onToggleBevelSoftGlow,
     )
@@ -696,13 +703,63 @@ private fun WallpaperBlurFallbackCard(
 @Composable
 private fun EnhancedIconsCard(
     enabled: Boolean,
+    onToggleEnabled: (Boolean) -> Unit,
+) {
+    val toggleTitle = stringResource(R.string.settings_enhanced_icons_title)
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("enhanced_icons_card"),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .clickable { onToggleEnabled(!enabled) }
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SettingsIconBadge(Icons.Rounded.AutoAwesome)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = toggleTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.settings_enhanced_icons_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            ExpressiveSwitch(
+                checked = enabled,
+                onCheckedChange = onToggleEnabled,
+                modifier = Modifier
+                    .semantics { contentDescription = toggleTitle }
+                    .testTag("enhanced_icons_switch"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IconBevelsCard(
+    enabled: Boolean,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
 ) {
-    val toggleTitle = stringResource(R.string.settings_enhanced_icons_title)
+    val toggleTitle = stringResource(R.string.settings_icon_bevels_title)
     val options = listOf(
         Triple(IconBevelStrength.LOW, stringResource(R.string.bevel_strength_low_label), "bevel_strength_low_option"),
         Triple(IconBevelStrength.BALANCED, stringResource(R.string.bevel_strength_balanced_label), "bevel_strength_balanced_option"),
@@ -714,7 +771,7 @@ private fun EnhancedIconsCard(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("enhanced_icons_card"),
+            .testTag("icon_bevels_card"),
     ) {
         Column(
             modifier = Modifier
@@ -730,7 +787,7 @@ private fun EnhancedIconsCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                SettingsIconBadge(Icons.Rounded.AutoAwesome)
+                SettingsIconBadge(Icons.Rounded.Layers)
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
@@ -748,7 +805,7 @@ private fun EnhancedIconsCard(
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                            modifier = Modifier.testTag("enhanced_icons_experimental_badge"),
+                            modifier = Modifier.testTag("icon_bevels_experimental_badge"),
                         ) {
                             Text(
                                 text = stringResource(R.string.experimental_badge),
@@ -759,7 +816,7 @@ private fun EnhancedIconsCard(
                         }
                     }
                     Text(
-                        text = stringResource(R.string.settings_enhanced_icons_desc),
+                        text = stringResource(R.string.settings_icon_bevels_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -769,7 +826,7 @@ private fun EnhancedIconsCard(
                     onCheckedChange = onToggleEnabled,
                     modifier = Modifier
                         .semantics { contentDescription = toggleTitle }
-                        .testTag("enhanced_icons_switch"),
+                        .testTag("icon_bevel_switch"),
                 )
             }
 
@@ -1251,6 +1308,8 @@ private fun BevelStyleOptionCard(
                             isDarkTheme = isDarkTheme,
                             strength = strength,
                             softGlowEnabled = bevelSoftGlowEnabled,
+                            baseColor = iconBackdropColor,
+                            monetAccentColor = iconBackdropColor,
                         )
                         .testTag("${testTag}_preview"),
                     contentAlignment = Alignment.Center,

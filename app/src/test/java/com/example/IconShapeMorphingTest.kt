@@ -25,8 +25,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -52,6 +55,7 @@ import androidx.graphics.shapes.Morph
 import androidx.test.core.app.ApplicationProvider
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import com.example.data.IconDiskCache
 import com.example.data.InstalledAppsRepository
 import com.example.data.LauncherPreferencesRepository
 import com.example.data.ReiCategoryConfigCodec
@@ -94,6 +98,7 @@ import com.example.ui.components.LocalReiCustomIconShapes
 import com.example.ui.components.LocalReiEnabled
 import com.example.ui.components.LocalReiSeed
 import com.example.ui.components.MorphPolygonShape
+import com.example.ui.components.computeIconBevelHslPalette
 import com.example.ui.components.resolveEffectiveIconShape
 import com.example.ui.components.resolveReiIconShape
 import com.example.ui.components.rei.BaseShapePicker
@@ -381,8 +386,19 @@ class IconShapeMorphingTest {
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("SOFT_DIAMOND"))
         assertEquals(IconShape.COOKIE_12_SIDED, IconShape.fromPersistedName("DIAMOND"))
         assertEquals(IconShape.SLANTED_PILL, IconShape.fromPersistedName("TEARDROP"))
-        assertEquals(IconShape.CIRCLE, IconShape.fromPersistedName("UNKNOWN_REMOVED_SHAPE"))
-        assertEquals(IconShape.CIRCLE, IconShape.fromPersistedName(null))
+        assertEquals(IconShape.SQUIRCLE, IconShape.fromPersistedName("UNKNOWN_REMOVED_SHAPE"))
+        assertEquals(IconShape.SQUIRCLE, IconShape.fromPersistedName(null))
+        assertEquals(IconShape.SQUIRCLE, IconShape.DEFAULT_BASE_SHAPE)
+        val defaultSquircleAccents = IconShape.defaultReiEnabledAccentShapes()
+        assertTrue(IconShape.CIRCLE in defaultSquircleAccents)
+        assertFalse(IconShape.SQUIRCLE in defaultSquircleAccents)
+        assertFalse(IconShape.ROUNDED_HEXAGON in defaultSquircleAccents)
+        assertEquals(
+            IconShape.SQUIRCLE,
+            ReiCategoryShapesConfig.defaultRules()
+                .first { it.id == ReiCategoryShapesConfig.ID_GAMES }
+                .shape,
+        )
 
         IconShape.entries.forEach { shape ->
             assertEquals(shape, IconShape.fromPersistedName(shape.name))
@@ -745,11 +761,11 @@ class IconShapeMorphingTest {
         val reiShape = resolveReiIconShape(testApp.packageName, seed)
         // REI disabled -> ignores reiCustomShapes and falls back to globalIconShape unless customIconShapes has entry
         assertEquals(
-            IconShape.CIRCLE,
+            IconShape.SQUIRCLE,
             resolveEffectiveIconShape(
                 componentKey = testApp.componentKey,
                 packageName = testApp.packageName,
-                globalIconShape = IconShape.CIRCLE,
+                globalIconShape = IconShape.SQUIRCLE,
                 customIconShapes = emptyMap(),
                 isReiEnabled = false,
                 reiSeed = seed,
@@ -761,7 +777,7 @@ class IconShapeMorphingTest {
             resolveEffectiveIconShape(
                 componentKey = testApp.componentKey,
                 packageName = testApp.packageName,
-                globalIconShape = IconShape.CIRCLE,
+                globalIconShape = IconShape.SQUIRCLE,
                 customIconShapes = mapOf(testApp.packageName to IconShape.ROUNDED_HEXAGON),
                 isReiEnabled = false,
                 reiSeed = seed,
@@ -775,24 +791,24 @@ class IconShapeMorphingTest {
             resolveEffectiveIconShape(
                 componentKey = testApp.componentKey,
                 packageName = testApp.packageName,
-                globalIconShape = IconShape.CIRCLE,
+                globalIconShape = IconShape.SQUIRCLE,
                 customIconShapes = mapOf(testApp.componentKey to IconShape.ROUNDED_HEXAGON),
                 isReiEnabled = true,
                 reiSeed = seed,
                 reiCustomShapes = emptyMap(),
             ),
         )
-        // reiCustomShapes (even CIRCLE, keyed by packageName or componentKey) takes precedence over REI seed
+        // reiCustomShapes (even base SQUIRCLE, keyed by packageName or componentKey) takes precedence over REI seed
         assertEquals(
-            IconShape.CIRCLE,
+            IconShape.SQUIRCLE,
             resolveEffectiveIconShape(
                 componentKey = testApp.componentKey,
                 packageName = testApp.packageName,
-                globalIconShape = IconShape.CIRCLE,
+                globalIconShape = IconShape.SQUIRCLE,
                 customIconShapes = mapOf(testApp.componentKey to IconShape.ROUNDED_HEXAGON),
                 isReiEnabled = true,
                 reiSeed = seed,
-                reiCustomShapes = mapOf(testApp.packageName to IconShape.CIRCLE),
+                reiCustomShapes = mapOf(testApp.packageName to IconShape.SQUIRCLE),
             ),
         )
     }
@@ -807,40 +823,41 @@ class IconShapeMorphingTest {
 
         val initialVm = LauncherViewModel(app)
         assertTrue(initialVm.isReiEnabled.value)
+        assertEquals(IconShape.SQUIRCLE, initialVm.globalIconShape.value)
         assertTrue(initialVm.customIconShapes.value.isEmpty())
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
         val initialSeed = initialVm.reiSeed.value
         assertNotEquals(0L, initialSeed)
 
-        // Disable REI to verify Normal mode: save manual override -> writes ONLY to customIconShapes, leaves reiCustomShapes empty
+        // Disable REI to verify Normal mode: save manual override (distinct from default SQUIRCLE) -> writes ONLY to customIconShapes, leaves reiCustomShapes empty
         initialVm.setReiEnabled(false)
-        initialVm.setCustomIconShape(testApp.componentKey, IconShape.SQUIRCLE)
-        assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
+        initialVm.setCustomIconShape(testApp.componentKey, IconShape.COOKIE_6_SIDED)
+        assertEquals(IconShape.COOKIE_6_SIDED, initialVm.customIconShapes.value[testApp.componentKey])
         assertTrue(initialVm.reiCustomShapes.value.isEmpty())
 
-        // Enable REI -> save manual override (CIRCLE) -> writes ONLY to reiCustomShapes, keeps customIconShapes intact
+        // Enable REI -> save manual override (base SQUIRCLE) -> writes ONLY to reiCustomShapes, keeps customIconShapes intact
         initialVm.setReiEnabled(true)
-        initialVm.setCustomIconShape(testApp.componentKey, IconShape.CIRCLE)
-        assertEquals(IconShape.CIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
-        assertEquals(IconShape.SQUIRCLE, initialVm.customIconShapes.value[testApp.componentKey])
+        initialVm.setCustomIconShape(testApp.componentKey, IconShape.SQUIRCLE)
+        assertEquals(IconShape.SQUIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
+        assertEquals(IconShape.COOKIE_6_SIDED, initialVm.customIconShapes.value[testApp.componentKey])
 
         // Shuffle seed -> changes reiSeed while keeping reiCustomShapes intact
         initialVm.shuffleReiSeed()
         val shuffledSeed = initialVm.reiSeed.value
         assertNotEquals(initialSeed, shuffledSeed)
-        assertEquals(IconShape.CIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
+        assertEquals(IconShape.SQUIRCLE, initialVm.reiCustomShapes.value[testApp.componentKey])
 
         // New ViewModel instance restores all persisted values & both independent exception maps
         val reloadedVm = LauncherViewModel(app)
         assertTrue(reloadedVm.isReiEnabled.value)
         assertEquals(shuffledSeed, reloadedVm.reiSeed.value)
-        assertEquals(IconShape.CIRCLE, reloadedVm.reiCustomShapes.value[testApp.componentKey])
-        assertEquals(IconShape.SQUIRCLE, reloadedVm.customIconShapes.value[testApp.componentKey])
+        assertEquals(IconShape.SQUIRCLE, reloadedVm.reiCustomShapes.value[testApp.componentKey])
+        assertEquals(IconShape.COOKIE_6_SIDED, reloadedVm.customIconShapes.value[testApp.componentKey])
 
         // Reset in REI mode removes ONLY from reiCustomShapes (normal customIconShapes stays intact)
         reloadedVm.resetCustomIconShape(testApp.componentKey)
         assertFalse(reloadedVm.reiCustomShapes.value.containsKey(testApp.componentKey))
-        assertEquals(IconShape.SQUIRCLE, reloadedVm.customIconShapes.value[testApp.componentKey])
+        assertEquals(IconShape.COOKIE_6_SIDED, reloadedVm.customIconShapes.value[testApp.componentKey])
 
         // Switch back to normal mode and Reset removes from customIconShapes
         reloadedVm.setReiEnabled(false)
@@ -1106,7 +1123,7 @@ class IconShapeMorphingTest {
         composeRule.onNodeWithTag("settings_debug_header").assertTextEquals("Debug")
         composeRule.onNodeWithTag("rei_base_probability_value")
             .performScrollTo()
-            .assertTextEquals("Probabilidad forma base (círculo): 50%")
+            .assertTextEquals("Probabilidad forma base: 50%")
 
         composeRule.onNodeWithTag("rei_base_probability_slider")
             .performScrollTo()
@@ -1116,7 +1133,7 @@ class IconShapeMorphingTest {
         assertEquals(100, probabilityState)
         assertEquals(IconShape.CIRCLE, lastObservedEffectiveShape)
         composeRule.onNodeWithTag("rei_base_probability_value")
-            .assertTextEquals("Probabilidad forma base (círculo): 100%")
+            .assertTextEquals("Probabilidad forma base: 100%")
 
         composeRule.onNodeWithTag("rei_base_probability_slider")
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
@@ -1125,7 +1142,7 @@ class IconShapeMorphingTest {
         assertEquals(0, probabilityState)
         assertTrue(lastObservedEffectiveShape != IconShape.CIRCLE)
         composeRule.onNodeWithTag("rei_base_probability_value")
-            .assertTextEquals("Probabilidad forma base (círculo): 0%")
+            .assertTextEquals("Probabilidad forma base: 0%")
     }
 
     @Test
@@ -1422,33 +1439,34 @@ class IconShapeMorphingTest {
             .commit()
 
         val initialVm = LauncherViewModel(app)
-        assertEquals(IconShape.CIRCLE, initialVm.globalIconShape.value)
-        assertEquals(IconShape.CIRCLE, initialVm.reiBaseShape.value)
+        assertEquals(IconShape.SQUIRCLE, initialVm.globalIconShape.value)
+        assertEquals(IconShape.SQUIRCLE, initialVm.reiBaseShape.value)
         assertEquals(
-            IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE),
+            IconShape.defaultReiEnabledAccentShapes(IconShape.SQUIRCLE),
             initialVm.reiEnabledAccentShapes.value,
         )
+        assertTrue(IconShape.CIRCLE in initialVm.reiEnabledAccentShapes.value)
         assertFalse(IconShape.ROUNDED_HEXAGON in initialVm.reiEnabledAccentShapes.value)
 
         // Disable remaining 3 accents (ROUNDED_HEXAGON is already off by default), leaving only COOKIE_12_SIDED
         listOf(
-            IconShape.SQUIRCLE,
+            IconShape.CIRCLE,
             IconShape.COOKIE_6_SIDED,
             IconShape.SLANTED_PILL,
         ).forEach { initialVm.toggleReiAccentShape(it) }
         assertEquals(setOf(IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
 
         // Attempting to toggle baseShape or uncheck the last accent is ignored
-        initialVm.toggleReiAccentShape(IconShape.CIRCLE)
+        initialVm.toggleReiAccentShape(IconShape.SQUIRCLE)
         initialVm.toggleReiAccentShape(IconShape.COOKIE_12_SIDED)
         assertEquals(setOf(IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
 
         // Switching baseShape to COOKIE_12_SIDED (the only accent) updates BOTH globalIconShape & reiBaseShape,
-        // removes it from accents, and automatically promotes the old baseShape (CIRCLE) into accents -> always 2 active shapes!
+        // removes it from accents, and automatically promotes the old baseShape (SQUIRCLE) into accents -> always 2 active shapes!
         initialVm.setReiBaseShape(IconShape.COOKIE_12_SIDED)
         assertEquals(IconShape.COOKIE_12_SIDED, initialVm.globalIconShape.value)
         assertEquals(IconShape.COOKIE_12_SIDED, initialVm.reiBaseShape.value)
-        assertEquals(setOf(IconShape.CIRCLE), initialVm.reiEnabledAccentShapes.value)
+        assertEquals(setOf(IconShape.SQUIRCLE), initialVm.reiEnabledAccentShapes.value)
         assertFalse(initialVm.reiBaseShape.value in initialVm.reiEnabledAccentShapes.value)
 
         // With REI OFF, resolveEffectiveIconShape uses the updated globalIconShape directly
@@ -1465,21 +1483,16 @@ class IconShapeMorphingTest {
             ),
         )
 
-        // Add SQUIRCLE as a second accent, then switch baseShape to SQUIRCLE:
-        // SQUIRCLE is removed from accents, while old base (COOKIE_12_SIDED) returns to accents alongside CIRCLE
-        initialVm.toggleReiAccentShape(IconShape.SQUIRCLE)
-        assertEquals(setOf(IconShape.CIRCLE, IconShape.SQUIRCLE), initialVm.reiEnabledAccentShapes.value)
-        initialVm.setReiBaseShape(IconShape.SQUIRCLE)
-        assertEquals(IconShape.SQUIRCLE, initialVm.globalIconShape.value)
-        assertEquals(IconShape.SQUIRCLE, initialVm.reiBaseShape.value)
-        assertEquals(setOf(IconShape.CIRCLE, IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
-
-        // Switching back to CIRCLE restores SQUIRCLE to accents and keeps COOKIE_12_SIDED active
+        // Add CIRCLE as a second accent, then switch baseShape to CIRCLE:
+        // CIRCLE is removed from accents, while old base (COOKIE_12_SIDED) returns to accents alongside SQUIRCLE
+        initialVm.toggleReiAccentShape(IconShape.CIRCLE)
+        assertEquals(setOf(IconShape.SQUIRCLE, IconShape.CIRCLE), initialVm.reiEnabledAccentShapes.value)
         initialVm.setReiBaseShape(IconShape.CIRCLE)
         assertEquals(IconShape.CIRCLE, initialVm.globalIconShape.value)
+        assertEquals(IconShape.CIRCLE, initialVm.reiBaseShape.value)
         assertEquals(setOf(IconShape.SQUIRCLE, IconShape.COOKIE_12_SIDED), initialVm.reiEnabledAccentShapes.value)
 
-        // Reloading ViewModel preserves globalIconShape, reiBaseShape, and reiEnabledAccentShapes
+        // Reloading ViewModel preserves explicit saved CIRCLE globalIconShape, reiBaseShape, and reiEnabledAccentShapes
         val reloadedVm = LauncherViewModel(app)
         assertEquals(IconShape.CIRCLE, reloadedVm.globalIconShape.value)
         assertEquals(IconShape.CIRCLE, reloadedVm.reiBaseShape.value)
@@ -2590,5 +2603,116 @@ class IconShapeMorphingTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rei_category_switch_builtin_games").performScrollTo().assertIsOff()
         composeRule.onNodeWithTag("rei_category_shapes_switch").performScrollTo().assertIsOff()
+    }
+
+    @Test
+    fun iconBevelHslPalette_derivesHarmonicColorTheoryTonesWithoutFlatWhiteOrBlack() {
+        val brandGreen = Color(0xFF1DB954)
+        val monetBlue = Color(0xFF3A6EA5)
+
+        // 1. Full-color icon: preserves icon hue, raises top luminance, lowers bottom luminance with richer saturation
+        val fullColorPalette = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = false,
+            isDarkTheme = false,
+        )
+        val baseHsl = FloatArray(3).also { ColorUtils.colorToHSL(brandGreen.toArgb(), it) }
+        val topHsl = FloatArray(3).also { ColorUtils.colorToHSL(fullColorPalette.topHighlight.toArgb(), it) }
+        val bottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(fullColorPalette.bottomShadow.toArgb(), it) }
+
+        assertNotEquals(Color.White, fullColorPalette.topHighlight)
+        assertNotEquals(Color.Black, fullColorPalette.bottomShadow)
+        assertTrue("Top highlight luminance should exceed base", topHsl[2] > baseHsl[2])
+        assertTrue("Bottom shadow luminance should sit below base", bottomHsl[2] < baseHsl[2])
+        assertTrue("Highlight should retain green brand hue", kotlin.math.abs(topHsl[0] - baseHsl[0]) < 8f)
+        assertTrue("Shadow should retain green brand hue", kotlin.math.abs(bottomHsl[0] - baseHsl[0]) < 8f)
+        assertTrue("Highlight should stay chromatic", topHsl[1] >= 0.15f)
+        assertTrue("Shadow should stay chromatic", bottomHsl[1] >= 0.20f)
+
+        // 2. Achromatic white/black icon: avoids flat white/black by gently anchoring hue to Monet
+        val whiteIconPalette = computeIconBevelHslPalette(
+            baseColor = Color.White,
+            monetAccentColor = monetBlue,
+            isThemed = false,
+            isDarkTheme = true,
+        )
+        val neutralTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteIconPalette.topHighlight.toArgb(), it) }
+        val neutralBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteIconPalette.bottomShadow.toArgb(), it) }
+        assertNotEquals(Color.White, whiteIconPalette.topHighlight)
+        assertNotEquals(Color.Black, whiteIconPalette.bottomShadow)
+        assertTrue("Neutral highlight should carry subtle tint", neutralTopHsl[1] >= 0.08f)
+        assertTrue("Neutral shadow should carry subtle tint", neutralBottomHsl[1] >= 0.08f)
+
+        // 3. Themed / Monet mode: ignores icon brand hue and derives highlight/shadow strictly from Monet accent
+        val themedPalette = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = true,
+            isDarkTheme = false,
+        )
+        val monetHsl = FloatArray(3).also { ColorUtils.colorToHSL(monetBlue.toArgb(), it) }
+        val themedTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(themedPalette.topHighlight.toArgb(), it) }
+        val themedBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(themedPalette.bottomShadow.toArgb(), it) }
+        assertTrue("Themed highlight must match Monet hue", kotlin.math.abs(themedTopHsl[0] - monetHsl[0]) < 8f)
+        assertTrue("Themed shadow must match Monet hue", kotlin.math.abs(themedBottomHsl[0] - monetHsl[0]) < 8f)
+        assertTrue(themedTopHsl[2] > themedBottomHsl[2])
+    }
+
+    @Test
+    fun iconCaches_extractAndPersistDominantColorOnceForAdaptiveAndLegacyIcons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        IconDiskCache.clearAll(context)
+        UnclippedAppIconLoader.clearCache()
+
+        // 1. Adaptive icon with near-white background and vibrant orange foreground -> uses chromatic foreground for bevel
+        val whiteBg = ColorDrawable(AndroidColor.WHITE)
+        val orangeFg = ColorDrawable(AndroidColor.rgb(245, 110, 20))
+        val adaptiveWhiteBg = AdaptiveIconDrawable(whiteBg, orangeFg)
+        val adaptiveLayers = UnclippedAppIconLoader.extractUnclippedLayers(
+            drawable = adaptiveWhiteBg,
+            sizePx = 96,
+            isThemed = false,
+        ) as UnclippedIconLayers.Adaptive
+        val adaptiveHsl = FloatArray(3).also {
+            ColorUtils.colorToHSL(adaptiveLayers.bevelDominantColor.toArgb(), it)
+        }
+        assertTrue(
+            "Expected white-bg adaptive icon to pick chromatic orange foreground hue, got sat=${adaptiveHsl[1]}",
+            adaptiveHsl[1] > 0.5f,
+        )
+
+        // 2. InstalledAppsRepository.processDrawableIcon caches dominantColor for ADAPTIVE & LEGACY_SOLID
+        val repo = InstalledAppsRepository(context)
+        val coloredAdaptive = AdaptiveIconDrawable(
+            ColorDrawable(AndroidColor.rgb(30, 120, 230)),
+            ColorDrawable(AndroidColor.WHITE),
+        )
+        val processedAdaptive = repo.processDrawableIcon(coloredAdaptive)
+        assertNotNull("Expected cached dominantColor on ProcessedAppIcon for ADAPTIVE", processedAdaptive.dominantColor)
+
+        val solidPurpleBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(138, 43, 226))
+        }
+        val processedSolid = repo.processDrawableIcon(BitmapDrawable(context.resources, solidPurpleBitmap))
+        assertNotNull("Expected cached dominantColor on ProcessedAppIcon for LEGACY_SOLID", processedSolid.dominantColor)
+
+        // 3. IconDiskCache persists and restores dominantColor for ProcessedAppIcon without re-decoding PackageManager
+        val dummyApp = AppInfo(
+            label = "Purple App",
+            packageName = "com.example.purple",
+            activityName = "com.example.purple.MainActivity",
+        )
+        IconDiskCache.writeProcessedIcon(
+            context = context,
+            app = dummyApp,
+            bitmap = solidPurpleBitmap,
+            iconType = processedSolid.iconType,
+            averageColor = processedSolid.averageColor,
+            dominantColor = processedSolid.dominantColor,
+        )
+        val restored = IconDiskCache.readProcessedIcon(context, dummyApp)
+        assertNotNull(restored)
+        assertEquals(processedSolid.dominantColor, restored?.dominantColor)
     }
 }

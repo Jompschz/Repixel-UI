@@ -190,6 +190,7 @@ import com.example.ui.components.LocalEnhancedIconsEnabled
 import com.example.ui.components.LocalGlobalIconShape
 import com.example.ui.components.LocalGlobalWallpaperBlurActive
 import com.example.ui.components.LocalIconBevelDarkTheme
+import com.example.ui.components.LocalIconBevelEnabled
 import com.example.ui.components.LocalIconBevelSoftGlowEnabled
 import com.example.ui.components.LocalIconBevelStrength
 import com.example.ui.components.DEFAULT_REI_BASE_SHAPE_PROBABILITY
@@ -398,6 +399,7 @@ class MainActivity : ComponentActivity() {
                     onToggleEnhancedIcons = viewModel::setEnhancedIconsEnabled,
                     onToggleThemedIcons = viewModel::setThemedIconsEnabled,
                     onToggleDynamicIcons = viewModel::setDynamicIconsEnabled,
+                    onToggleBevelEnabled = viewModel::setIconBevelEnabled,
                     onSelectBevelStrength = viewModel::setIconBevelStrength,
                     onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
                     blurredWallpaper = wallpaperBlurState.bitmap,
@@ -946,6 +948,7 @@ fun RepixelLauncherRoot(
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     onToggleThemedIcons: (Boolean) -> Unit = {},
     onToggleDynamicIcons: (Boolean) -> Unit = {},
+    onToggleBevelEnabled: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     blurredWallpaper: ImageBitmap? = null,
@@ -961,7 +964,7 @@ fun RepixelLauncherRoot(
     onDismissBlurWallpaperOutdated: () -> Unit = {},
     blurGlobalWallpaperInDrawerMode: Boolean = false,
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
-    globalIconShape: IconShape = IconShape.CIRCLE,
+    globalIconShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     customIconShapes: Map<String, IconShape> = emptyMap(),
     reiCustomShapes: Map<String, IconShape> = emptyMap(),
     onSelectCustomIconShape: (String, IconShape) -> Unit = { _, _ -> },
@@ -970,7 +973,7 @@ fun RepixelLauncherRoot(
     isReiEnabled: Boolean = true,
     reiSeed: Long = DEFAULT_REI_SEED,
     reiBaseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
-    reiBaseShape: IconShape = IconShape.CIRCLE,
+    reiBaseShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     reiCategoryShapesEnabled: Boolean = false,
     reiCategoryShapesConfig: ReiCategoryShapesConfig = ReiCategoryShapesConfig(),
@@ -2224,6 +2227,7 @@ fun RepixelLauncherRoot(
         LocalThemedIconsEnabled provides uiState.themedIconsEnabled,
         LocalDynamicIconsEnabled provides uiState.dynamicIconsEnabled,
         LocalIconBevelDarkTheme provides isDarkTheme,
+        LocalIconBevelEnabled provides uiState.iconBevelEnabled,
         LocalIconBevelStrength provides uiState.iconBevelStrength,
         LocalIconBevelSoftGlowEnabled provides uiState.iconBevelSoftGlowEnabled,
         LocalGlobalIconShape provides globalIconShape,
@@ -2418,6 +2422,8 @@ fun RepixelLauncherRoot(
                         onToggleThemedIcons = onToggleThemedIcons,
                         dynamicIconsEnabled = uiState.dynamicIconsEnabled,
                         onToggleDynamicIcons = onToggleDynamicIcons,
+                        iconBevelEnabled = uiState.iconBevelEnabled,
+                        onToggleBevelEnabled = onToggleBevelEnabled,
                         iconBevelStrength = uiState.iconBevelStrength,
                         onSelectBevelStrength = onSelectBevelStrength,
                         iconBevelSoftGlowEnabled = uiState.iconBevelSoftGlowEnabled,

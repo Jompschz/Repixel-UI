@@ -80,24 +80,26 @@ enum class IconShape(val visualScale: Float) {
     ;
 
     companion object {
+        val DEFAULT_BASE_SHAPE: IconShape = SQUIRCLE
+
         /**
          * Safely resolves a persisted [IconShape] name, migrating legacy shape identifiers
          * (`PILL_ARCH` -> [ROUNDED_HEXAGON], `COOKIE_4_SIDED` -> [COOKIE_6_SIDED],
          * `CLOVER_4_LEAF` / `SOFT_DIAMOND` / `DIAMOND` -> [COOKIE_12_SIDED],
-         * `TEARDROP` -> [SLANTED_PILL]) and falling back to [CIRCLE] for unknown values
-         * instead of throwing.
+         * `TEARDROP` -> [SLANTED_PILL]) and falling back to [DEFAULT_BASE_SHAPE] ([SQUIRCLE])
+         * on first launch or unknown values instead of throwing.
          */
         fun fromPersistedName(rawName: String?): IconShape = when (rawName) {
             "PILL_ARCH" -> ROUNDED_HEXAGON
             "COOKIE_4_SIDED" -> COOKIE_6_SIDED
             "CLOVER_4_LEAF", "SOFT_DIAMOND", "DIAMOND" -> COOKIE_12_SIDED
             "TEARDROP" -> SLANTED_PILL
-            null -> CIRCLE
-            else -> entries.firstOrNull { it.name == rawName } ?: CIRCLE
+            null -> DEFAULT_BASE_SHAPE
+            else -> entries.firstOrNull { it.name == rawName } ?: DEFAULT_BASE_SHAPE
         }
         val DEFAULT_REI_DISABLED_ACCENT_SHAPES: Set<IconShape> = setOf(ROUNDED_HEXAGON)
 
-        fun defaultReiEnabledAccentShapes(baseShape: IconShape): Set<IconShape> =
+        fun defaultReiEnabledAccentShapes(baseShape: IconShape = DEFAULT_BASE_SHAPE): Set<IconShape> =
             entries.filterTo(LinkedHashSet()) { shape ->
                 shape != baseShape && shape !in DEFAULT_REI_DISABLED_ACCENT_SHAPES
             }
@@ -254,6 +256,7 @@ data class ProcessedAppIcon(
     val bitmap: ImageBitmap,
     val iconType: IconType,
     val averageColor: Color? = null,
+    val dominantColor: Color? = averageColor,
 )
 
 @Immutable
@@ -487,6 +490,7 @@ data class LauncherUiState(
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
     val dynamicIconsEnabled: Boolean = false,
+    val iconBevelEnabled: Boolean = true,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,

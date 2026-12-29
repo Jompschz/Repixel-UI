@@ -92,7 +92,9 @@
     <string name="settings_show_drawer_labels_title">Show app labels in drawer</string>
     <string name="settings_show_drawer_labels_desc">Show app names below icons in the app drawer.</string>
     <string name="settings_enhanced_icons_title">Enhanced icons</string>
-    <string name="settings_enhanced_icons_desc">Apply circular framing, tonal backdrops, and subtle 3D bevel inner lighting to app icons.</string>
+    <string name="settings_enhanced_icons_desc">Adapt icon framing, zoom bleed, tonal backdrops, and filters so icons fill their shape cleanly without base frames.</string>
+    <string name="settings_icon_bevels_title">Bevels</string>
+    <string name="settings_icon_bevels_desc">Optional color-adapted inner lighting and shadow derived from each icon\'s dominant color or Monet accent.</string>
     <string name="settings_bevel_strength_title">Bevel thickness</string>
     <string name="bevel_strength_low_label">Soft</string>
     <string name="bevel_strength_balanced_label">Intermediate</string>
@@ -294,7 +296,7 @@
     <!-- Debug: REI Calibration -->
     <string name="settings_section_debug">Debug</string>
     <string name="settings_debug_rei_title">Random Expressive Icons (REI)</string>
-    <string name="settings_debug_rei_base_prob">Base shape probability (circle): %1$d%%</string>
+    <string name="settings_debug_rei_base_prob">Base shape probability: %1$d%%</string>
     <string name="settings_debug_rei_slider_desc">Calibrate live how often REI keeps the base shape versus expressive shapes.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
     <string name="settings_debug_logs_title">Debug / Logs</string>

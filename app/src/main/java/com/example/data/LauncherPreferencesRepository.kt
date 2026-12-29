@@ -39,6 +39,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val SHOW_DRAWER_LABELS = booleanPreferencesKey("show_drawer_labels")
         val ENHANCED_ICONS_ENABLED = booleanPreferencesKey("enhanced_icons_enabled")
         val THEMED_ICONS_ENABLED = booleanPreferencesKey("themed_icons_enabled")
+        val ICON_BEVEL_ENABLED = booleanPreferencesKey("icon_bevel_enabled")
         val ICON_BEVEL_STRENGTH = stringPreferencesKey("icon_bevel_strength")
         val ICON_BEVEL_SOFT_GLOW = booleanPreferencesKey("icon_bevel_soft_glow")
         val SHOW_DOCK_BACKGROUND = booleanPreferencesKey("show_dock_background")
@@ -105,6 +106,10 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val dynamicIconsEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
         prefs[Keys.DYNAMIC_ICONS_ENABLED] ?: false
+    }
+
+    val iconBevelEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
+        prefs[Keys.ICON_BEVEL_ENABLED] ?: true
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->
@@ -283,6 +288,12 @@ class LauncherPreferencesRepository(private val context: Context) {
     suspend fun setDynamicIconsEnabled(enabled: Boolean) {
         context.repixelDataStore.edit { prefs ->
             prefs[Keys.DYNAMIC_ICONS_ENABLED] = enabled
+        }
+    }
+
+    suspend fun setIconBevelEnabled(enabled: Boolean) {
+        context.repixelDataStore.edit { prefs ->
+            prefs[Keys.ICON_BEVEL_ENABLED] = enabled
         }
     }
 

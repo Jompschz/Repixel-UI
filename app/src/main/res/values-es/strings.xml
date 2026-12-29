@@ -92,7 +92,9 @@
     <string name="settings_show_drawer_labels_title">Mostrar nombres de apps en el cajón</string>
     <string name="settings_show_drawer_labels_desc">Muestra los nombres debajo de los íconos en el cajón de apps.</string>
     <string name="settings_enhanced_icons_title">Iconos mejorados</string>
-    <string name="settings_enhanced_icons_desc">Aplica recorte circular, fondos tonales y un sutil bisel 3D con brillo y sombra interior a los íconos.</string>
+    <string name="settings_enhanced_icons_desc">Adapta el encuadre, el zoom y los fondos tonales para que los íconos llenen bien la forma sin marcos base.</string>
+    <string name="settings_icon_bevels_title">Biseles</string>
+    <string name="settings_icon_bevels_desc">Capa opcional de brillo y sombra interior derivada del color dominante de cada ícono o del acento Monet.</string>
     <string name="settings_bevel_strength_title">Grosor del bisel</string>
     <string name="bevel_strength_low_label">Suave</string>
     <string name="bevel_strength_balanced_label">Intermedio</string>
@@ -277,7 +279,7 @@
     <!-- Debug: Calibración REI -->
     <string name="settings_section_debug">Debug</string>
     <string name="settings_debug_rei_title">Random Expressive Icons (REI)</string>
-    <string name="settings_debug_rei_base_prob">Probabilidad forma base (círculo): %1$d%%</string>
+    <string name="settings_debug_rei_base_prob">Probabilidad forma base: %1$d%%</string>
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Opacidad de superficies: %1$d%%</string>

@@ -156,6 +156,8 @@ fun SettingsScreen(
     onToggleThemedIcons: (Boolean) -> Unit = {},
     dynamicIconsEnabled: Boolean = false,
     onToggleDynamicIcons: (Boolean) -> Unit = {},
+    iconBevelEnabled: Boolean = true,
+    onToggleBevelEnabled: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     iconBevelSoftGlowEnabled: Boolean = false,
@@ -176,7 +178,7 @@ fun SettingsScreen(
     isReiEnabled: Boolean = true,
     onToggleRei: (Boolean) -> Unit = {},
     onShuffleReiSeed: () -> Unit = {},
-    reiBaseShape: IconShape = IconShape.CIRCLE,
+    reiBaseShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     onSelectReiBaseShape: (IconShape) -> Unit = {},
     reiEnabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(reiBaseShape),
     onToggleReiAccentShape: (IconShape) -> Unit = {},
@@ -388,6 +390,7 @@ fun SettingsScreen(
                                 enhancedIconsEnabled = enhancedIconsEnabled,
                                 themedIconsEnabled = themedIconsEnabled,
                                 dynamicIconsEnabled = dynamicIconsEnabled,
+                                iconBevelEnabled = iconBevelEnabled,
                                 currentBevelStrength = iconBevelStrength,
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
                                 currentThemeMode = currentThemeMode,
@@ -431,6 +434,12 @@ fun SettingsScreen(
                                     if (dynamicIconsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleDynamicIcons(enabled)
+                                    }
+                                },
+                                onToggleBevelEnabled = { enabled ->
+                                    if (iconBevelEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleBevelEnabled(enabled)
                                     }
                                 },
                                 onSelectBevelStrength = { strength ->

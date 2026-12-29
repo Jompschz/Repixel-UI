@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 import com.example.data.IconDiskCache
 import com.example.model.AppInfo
 import kotlinx.coroutines.CompletableDeferred
@@ -49,13 +50,21 @@ data class IconLayerCacheKey(
 @Immutable
 sealed interface UnclippedIconLayers {
     /**
+     * Cached dominant color extracted once off the main thread for color-theory HSL bevels.
+     * Null for [ThemedMonochrome], which derives its bevel directly from Monet accent tokens.
+     */
+    val bevelDominantColor: Color?
+
+    /**
      * Android 13+ Material You monochrome layer extracted from [AdaptiveIconDrawable.getMonochrome].
      * Tinted dynamically in Compose with Monet `ColorScheme` tokens over a solid Monet surface.
      */
     @Immutable
     data class ThemedMonochrome(
         val monochrome: ImageBitmap,
-    ) : UnclippedIconLayers
+    ) : UnclippedIconLayers {
+        override val bevelDominantColor: Color? get() = null
+    }
 
     /**
      * Separate full-bleed background and foreground bitmaps rasterized from an [AdaptiveIconDrawable]
@@ -66,7 +75,10 @@ sealed interface UnclippedIconLayers {
         val background: ImageBitmap?,
         val foreground: ImageBitmap?,
         val fallbackBackgroundColor: Color,
-    ) : UnclippedIconLayers
+        val dominantColor: Color = fallbackBackgroundColor,
+    ) : UnclippedIconLayers {
+        override val bevelDominantColor: Color get() = dominantColor
+    }
 
     /**
      * Legacy opaque square icon that fills its entire bounds edge-to-edge.
@@ -75,7 +87,9 @@ sealed interface UnclippedIconLayers {
     data class LegacySolid(
         val bitmap: ImageBitmap,
         val dominantColor: Color,
-    ) : UnclippedIconLayers
+    ) : UnclippedIconLayers {
+        override val bevelDominantColor: Color get() = dominantColor
+    }
 
     /**
      * Legacy non-adaptive transparent/freeform icon paired with a solid dominant background color
@@ -85,7 +99,10 @@ sealed interface UnclippedIconLayers {
     data class LegacyTransparent(
         val bitmap: ImageBitmap,
         val backgroundColor: Color,
-    ) : UnclippedIconLayers
+        val dominantColor: Color = backgroundColor,
+    ) : UnclippedIconLayers {
+        override val bevelDominantColor: Color get() = dominantColor
+    }
 }
 
 /**
@@ -256,6 +273,7 @@ object UnclippedAppIconLoader {
                     background = primaryBitmap?.asImageBitmap(),
                     foreground = secondaryBitmap?.asImageBitmap(),
                     fallbackBackgroundColor = Color(colorArgb),
+                    dominantColor = Color(bevelColorArgb),
                 )
             }
             IconDiskCache.UnclippedKind.LEGACY_SOLID -> {
@@ -270,6 +288,7 @@ object UnclippedAppIconLoader {
                 UnclippedIconLayers.LegacyTransparent(
                     bitmap = bmp.asImageBitmap(),
                     backgroundColor = Color(colorArgb),
+                    dominantColor = Color(bevelColorArgb),
                 )
             }
         }
@@ -333,21 +352,30 @@ object UnclippedAppIconLoader {
                     extraScale = 1.0f,
                 )
             }
-            val fallbackBg = bgBitmap?.let { extractDominantColor(it) }
-                ?: fgBitmap?.let { deriveHarmoniousBackdrop(extractDominantColor(it), it) }
+            val bgDominant = bgBitmap?.let { extractDominantColor(it) }
+            val fgDominant = fgBitmap?.let { extractDominantColor(it) }
+            val fallbackBg = bgDominant
+                ?: fgDominant?.let { fgDom -> fgBitmap?.let { deriveHarmoniousBackdrop(fgDom, it) } }
                 ?: Color.White
+            val bevelDominant = resolveAdaptiveBevelDominantColor(
+                bgDominant = bgDominant,
+                fgDominant = fgDominant,
+                fallbackBg = fallbackBg,
+            )
 
             return ExtractedLayersResult(
                 layers = UnclippedIconLayers.Adaptive(
                     background = bgBitmap?.asImageBitmap(),
                     foreground = fgBitmap?.asImageBitmap(),
                     fallbackBackgroundColor = fallbackBg,
+                    dominantColor = bevelDominant,
                 ),
                 diskRecord = IconDiskCache.UnclippedLayersRecord(
                     kind = IconDiskCache.UnclippedKind.ADAPTIVE,
                     primaryBitmap = bgBitmap,
                     secondaryBitmap = fgBitmap,
                     colorArgb = fallbackBg.toArgb(),
+                    bevelColorArgb = bevelDominant.toArgb(),
                 ),
             )
         }
@@ -365,6 +393,7 @@ object UnclippedAppIconLoader {
                     primaryBitmap = rawBitmap,
                     secondaryBitmap = null,
                     colorArgb = dominantColor.toArgb(),
+                    bevelColorArgb = dominantColor.toArgb(),
                 ),
             )
         } else {
@@ -373,15 +402,41 @@ object UnclippedAppIconLoader {
                 layers = UnclippedIconLayers.LegacyTransparent(
                     bitmap = rawBitmap.asImageBitmap(),
                     backgroundColor = backdropColor,
+                    dominantColor = dominantColor,
                 ),
                 diskRecord = IconDiskCache.UnclippedLayersRecord(
                     kind = IconDiskCache.UnclippedKind.LEGACY_TRANSPARENT,
                     primaryBitmap = rawBitmap,
                     secondaryBitmap = null,
                     colorArgb = backdropColor.toArgb(),
+                    bevelColorArgb = dominantColor.toArgb(),
                 ),
             )
         }
+    }
+
+    private fun resolveAdaptiveBevelDominantColor(
+        bgDominant: Color?,
+        fgDominant: Color?,
+        fallbackBg: Color,
+    ): Color {
+        if (bgDominant != null) {
+            val bgHsl = FloatArray(3)
+            ColorUtils.colorToHSL(bgDominant.toArgb(), bgHsl)
+            val isNearAchromaticWhite = bgHsl[1] < 0.08f && bgHsl[2] > 0.88f
+            if (!isNearAchromaticWhite) {
+                return bgDominant
+            }
+            if (fgDominant != null) {
+                val fgHsl = FloatArray(3)
+                ColorUtils.colorToHSL(fgDominant.toArgb(), fgHsl)
+                if (fgHsl[1] >= 0.08f) {
+                    return fgDominant
+                }
+            }
+            return bgDominant
+        }
+        return fgDominant ?: fallbackBg
     }
 
     private fun renderAdaptiveLayer(

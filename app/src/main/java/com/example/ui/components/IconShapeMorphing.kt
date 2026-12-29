@@ -104,7 +104,7 @@ import java.util.concurrent.ConcurrentHashMap
 const val DEFAULT_REI_SEED = 0x5245504958454C4CL
 const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
 
-val LocalGlobalIconShape = compositionLocalOf { IconShape.CIRCLE }
+val LocalGlobalIconShape = compositionLocalOf { IconShape.DEFAULT_BASE_SHAPE }
 
 val LocalCustomIconShapes = compositionLocalOf<Map<String, IconShape>> { emptyMap() }
 
@@ -116,10 +116,10 @@ val LocalReiSeed = compositionLocalOf { DEFAULT_REI_SEED }
 
 val LocalReiBaseShapeProbability = compositionLocalOf { DEFAULT_REI_BASE_SHAPE_PROBABILITY }
 
-val LocalReiBaseShape = compositionLocalOf { IconShape.CIRCLE }
+val LocalReiBaseShape = compositionLocalOf { IconShape.DEFAULT_BASE_SHAPE }
 
 val LocalReiEnabledAccentShapes = compositionLocalOf<Set<IconShape>> {
-    IconShape.defaultReiEnabledAccentShapes(IconShape.CIRCLE)
+    IconShape.defaultReiEnabledAccentShapes(IconShape.DEFAULT_BASE_SHAPE)
 }
 
 val LocalReiCategoryShapesEnabled = compositionLocalOf { false }
@@ -142,7 +142,7 @@ fun resolveReiIconShape(
     packageName: String,
     reiSeed: Long,
     baseShapeProbability: Int = DEFAULT_REI_BASE_SHAPE_PROBABILITY,
-    baseShape: IconShape = IconShape.CIRCLE,
+    baseShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     enabledAccentShapes: Set<IconShape> = IconShape.defaultReiEnabledAccentShapes(baseShape),
     appCategory: AppShapeCategory = AppShapeCategory.DEFAULT,
     categoryShapesEnabled: Boolean = false,
