@@ -210,7 +210,6 @@ import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.UnifiedSearchBar
 import com.example.ui.components.WidgetContextMenu
-import com.example.ui.components.WidgetDragPreviewOverlay
 import com.example.ui.components.WidgetPickerOption
 import com.example.ui.components.WidgetResizeFrameOverlay
 import com.example.ui.components.computeWidgetDropAnchor
@@ -1086,6 +1085,7 @@ fun RepixelLauncherRoot(
     var previewWidgetOverride by remember { mutableStateOf<CellItem.Widget?>(null) }
     var previewItemsForWidget by remember { mutableStateOf<List<ResolvedHomeItem>?>(null) }
     var widgetDragState by remember { mutableStateOf(WidgetDragState()) }
+    var widgetDragFingerPosition by remember { mutableStateOf(Offset.Zero) }
     var lastValidWidgetDragAnchor by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var homeGridMetrics by remember { mutableStateOf(HomeGridLayoutMetrics()) }
     var becomeWidgetPickerTarget by remember { mutableStateOf<Pair<AppInfo, HomeItemPlacement?>?>(null) }
@@ -1138,6 +1138,7 @@ fun RepixelLauncherRoot(
                 committedOverrideWidgets = null
             }
             widgetDragState = WidgetDragState()
+            widgetDragFingerPosition = Offset.Zero
             lastValidWidgetDragAnchor = null
         }
         if (!debugFlags.experimentalWidgetsEnabled ||
@@ -1179,6 +1180,7 @@ fun RepixelLauncherRoot(
             context = context,
             providers = providers,
             gridSize = uiState.homeGridSize,
+            gridMetrics = homeGridMetrics.takeIf { it.isValid },
         )
     }
 
@@ -1209,6 +1211,7 @@ fun RepixelLauncherRoot(
             providers = providers,
             allApps = uiState.allApps,
             gridSize = uiState.homeGridSize,
+            gridMetrics = homeGridMetrics.takeIf { it.isValid },
         )
         isAllAppsWidgetsLoading = false
     }
@@ -1870,10 +1873,40 @@ fun RepixelLauncherRoot(
         }
     }
 
+    val lastWidgetDragDiagLogMs = remember { longArrayOf(0L) }
+
+    fun currentDisplayedItemsSize(): Int {
+        val activeOverride = previewItems ?: previewItemsForWidget ?: committedOverrideItems
+        return when {
+            activeOverride != null -> activeOverride.size
+            uiState.launcherMode == LauncherMode.HOME_ONLY -> effectiveHomeOnlyItems.size
+            else -> uiState.homeItems.size
+        }
+    }
+
+    fun logWidgetDragDiag(phase: String, fingerRootPos: Offset) {
+        val displayedLabel = if (uiState.launcherMode == LauncherMode.HOME_ONLY) {
+            "displayedHomeOnlyItems"
+        } else {
+            "displayedHomeItems"
+        }
+        AppDebugLog.log(
+            "WIDGET_DRAG_DIAG",
+            "phase=$phase isDragging=${widgetDragState.isDragging} " +
+                "activeDraggingItemId=$activeDraggingItemId " +
+                "currentHomePage=$currentHomePage pagerPage=${homeGridMetrics.page} " +
+                "preview=(${previewWidgetOverride?.page},${previewWidgetOverride?.col},${previewWidgetOverride?.row}) " +
+                "previewItemsForWidget=${previewItemsForWidget?.size} " +
+                "$displayedLabel=${currentDisplayedItemsSize()} " +
+                "finger=(${fingerRootPos.x.roundToInt()},${fingerRootPos.y.roundToInt()})",
+        )
+    }
+
     fun updateWidgetDrag(fingerRootPos: Offset) {
         val current = widgetDragState
         val dragged = current.draggedWidget
         if (!current.isDragging || dragged == null) return
+        widgetDragFingerPosition = fingerRootPos
         val metrics = homeGridMetrics
         val targetPage = currentHomePage
         val (col, row) = if (metrics.isValid) {
@@ -1915,13 +1948,25 @@ fun RepixelLauncherRoot(
                     outcome.placedWidget.column,
                     outcome.placedWidget.row,
                 )
+                previewWidgetOverride = dragged.copy(
+                    page = outcome.placedWidget.page,
+                    col = outcome.placedWidget.column,
+                    row = outcome.placedWidget.row,
+                )
                 previewItemsForWidget = resolveWidgetCascadePreviewItems(
                     updatedPlacements = outcome.updatedPlacements,
                     baselineItems = baseline,
                 )
             } else {
                 isValid = false
-                previewItemsForWidget = null
+                val fallbackAnchor = lastValidWidgetDragAnchor
+                if (fallbackAnchor != null) {
+                    previewWidgetOverride = dragged.copy(
+                        page = fallbackAnchor.first,
+                        col = fallbackAnchor.second,
+                        row = fallbackAnchor.third,
+                    )
+                }
                 val msg = "Widget drag rejected for id=${dragged.id} appWidgetId=${dragged.appWidgetId} " +
                     "target=($targetPage,$col,$row span=${dragged.spanX}x${dragged.spanY}) " +
                     "others=${currentPlacements.filterNot { it.id == dragged.id }.joinToString { "(${it.id},aw=${it.appWidgetId},p=${it.page},c=${it.column},r=${it.row},s=${it.spanX}x${it.spanY})" }}"
@@ -1931,13 +1976,20 @@ fun RepixelLauncherRoot(
             RepixelHaptics.performSubtleTick(view, haptic)
         }
 
-        widgetDragState = current.copy(
-            fingerPosition = fingerRootPos,
-            previewPage = targetPage,
-            previewCol = col,
-            previewRow = row,
-            isDropValid = isValid,
-        )
+        if (anchorChanged || isValid != current.isDropValid) {
+            widgetDragState = current.copy(
+                previewPage = targetPage,
+                previewCol = col,
+                previewRow = row,
+                isDropValid = isValid,
+            )
+        }
+
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (anchorChanged || (nowMs - lastWidgetDragDiagLogMs[0]) >= 120L) {
+            lastWidgetDragDiagLogMs[0] = nowMs
+            logWidgetDragDiag(phase = "update", fingerRootPos = fingerRootPos)
+        }
     }
 
     fun startWidgetDrag(
@@ -1957,9 +2009,12 @@ fun RepixelLauncherRoot(
             homeContextMenuState = null
             widgetContextMenuState = null
             activeResizeWidgetId = null
-            previewWidgetOverride = null
+            activeDraggingItemId = null
+            landingOverlayState = null
+            previewWidgetOverride = widget
             previewItemsForWidget = null
             lastValidWidgetDragAnchor = Triple(widget.page, widget.col, widget.row)
+            widgetDragFingerPosition = fingerRootPos
             widgetDragState = WidgetDragState(
                 isDragging = true,
                 draggedWidget = widget,
@@ -1971,6 +2026,8 @@ fun RepixelLauncherRoot(
                 isDropValid = true,
             )
         }
+        lastWidgetDragDiagLogMs[0] = android.os.SystemClock.uptimeMillis()
+        logWidgetDragDiag(phase = "start", fingerRootPos = fingerRootPos)
         RepixelHaptics.performSubtleTick(view, haptic)
         updateWidgetDrag(fingerRootPos)
     }
@@ -2009,9 +2066,12 @@ fun RepixelLauncherRoot(
                 committedOverrideWidgets = committedWidgetsSnapshot
             }
             widgetDragState = WidgetDragState()
+            widgetDragFingerPosition = Offset.Zero
+            previewWidgetOverride = null
             previewItemsForWidget = null
             lastValidWidgetDragAnchor = null
         }
+        logWidgetDragDiag(phase = "commit", fingerRootPos = releaseRootPos)
         if (dragged != null && finalAnchor != null) {
             val committed = onCommitWidgetMove(
                 dragged.id,
@@ -2032,6 +2092,8 @@ fun RepixelLauncherRoot(
         if (!widgetDragState.isDragging) return
         Snapshot.withMutableSnapshot {
             widgetDragState = WidgetDragState()
+            widgetDragFingerPosition = Offset.Zero
+            previewWidgetOverride = null
             previewItemsForWidget = null
             lastValidWidgetDragAnchor = null
         }
@@ -2039,7 +2101,7 @@ fun RepixelLauncherRoot(
 
     LaunchedEffect(currentHomePage, widgetDragState.isDragging) {
         if (widgetDragState.isDragging) {
-            updateWidgetDrag(widgetDragState.fingerPosition)
+            updateWidgetDrag(widgetDragFingerPosition)
         }
     }
 
@@ -2123,7 +2185,7 @@ fun RepixelLauncherRoot(
                                 pressedPointer.consume()
                             } else {
                                 val releasePos = event.changes.firstOrNull()?.position
-                                    ?: activeWidgetDrag.fingerPosition
+                                    ?: widgetDragFingerPosition
                                 event.changes.forEach { it.consume() }
                                 currentCommitWidgetDrag(releasePos)
                             }
@@ -2583,15 +2645,24 @@ fun RepixelLauncherRoot(
                             isWidgetDragging = debugFlags.experimentalWidgetsEnabled && widgetDragState.isDragging,
                             isWidgetInteractionActive = debugFlags.experimentalWidgetsEnabled &&
                                 (activeResizeWidgetId != null || widgetContextMenuState != null),
-                            widgetDragFingerPosition = widgetDragState.fingerPosition,
+                            widgetDragFingerPositionProvider = { widgetDragFingerPosition },
                             activeDraggingWidgetId = if (debugFlags.experimentalWidgetsEnabled && widgetDragState.isDragging) {
                                 widgetDragState.draggedWidget?.id
                             } else {
                                 null
                             },
+                            widgetDragState = if (debugFlags.experimentalWidgetsEnabled) {
+                                widgetDragState
+                            } else {
+                                WidgetDragState()
+                            },
                             onRegisterHomeGridMetrics = { metrics -> homeGridMetrics = metrics },
                             onStartWidgetDrag = ::startWidgetDrag,
-                            onMoveWidgetDrag = ::updateWidgetDrag,
+                            onMoveWidgetDrag = { pos ->
+                                if (!widgetDragState.isDragging) {
+                                    updateWidgetDrag(pos)
+                                }
+                            },
                             onEndWidgetDrag = ::commitWidgetDrag,
                             onCancelWidgetDrag = ::cancelWidgetDrag,
                         )
@@ -2749,15 +2820,24 @@ fun RepixelLauncherRoot(
                             isWidgetDragging = debugFlags.experimentalWidgetsEnabled && widgetDragState.isDragging,
                             isWidgetInteractionActive = debugFlags.experimentalWidgetsEnabled &&
                                 (activeResizeWidgetId != null || widgetContextMenuState != null),
-                            widgetDragFingerPosition = widgetDragState.fingerPosition,
+                            widgetDragFingerPositionProvider = { widgetDragFingerPosition },
                             activeDraggingWidgetId = if (debugFlags.experimentalWidgetsEnabled && widgetDragState.isDragging) {
                                 widgetDragState.draggedWidget?.id
                             } else {
                                 null
                             },
+                            widgetDragState = if (debugFlags.experimentalWidgetsEnabled) {
+                                widgetDragState
+                            } else {
+                                WidgetDragState()
+                            },
                             onRegisterHomeGridMetrics = { metrics -> homeGridMetrics = metrics },
                             onStartWidgetDrag = ::startWidgetDrag,
-                            onMoveWidgetDrag = ::updateWidgetDrag,
+                            onMoveWidgetDrag = { pos ->
+                                if (!widgetDragState.isDragging) {
+                                    updateWidgetDrag(pos)
+                                }
+                            },
                             onEndWidgetDrag = ::commitWidgetDrag,
                             onCancelWidgetDrag = ::cancelWidgetDrag,
                         )
@@ -3539,18 +3619,6 @@ fun RepixelLauncherRoot(
                 },
                 highLuminosity = uiState.contextMenuHighLuminosity,
                 showBackdrop = !showResizeFrame,
-            )
-        }
-
-        if (debugFlags.experimentalWidgetsEnabled &&
-            widgetDragState.isDragging &&
-            !uiState.isSettingsOpen &&
-            !uiState.isDrawerOpen
-        ) {
-            WidgetDragPreviewOverlay(
-                dragState = widgetDragState,
-                gridMetrics = homeGridMetrics,
-                getCachedIcon = getCachedIcon,
             )
         }
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -47,12 +48,14 @@ import com.example.ui.components.PageOverviewCarousel
 import com.example.ui.components.WidgetAppGroup
 import com.example.ui.components.WidgetContextMenu
 import com.example.ui.components.WidgetPickerOption
+import com.example.ui.components.loadWidgetPickerOptions
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.RepixelUITheme
 import com.example.widgets.RepixelWidgetHost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1993,7 +1996,8 @@ class ExperimentalWidgetsTest {
                 moveBy(Offset(200f, 320f), delayMillis = 120L)
             }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("widget_drag_ghost").assertIsDisplayed()
+        composeRule.onNodeWithTag("widget_drag_footprint_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_widget_w_drag").assertIsDisplayed()
 
         composeRule.onNodeWithTag("repixel_root_surface")
             .performTouchInput {
@@ -2366,5 +2370,513 @@ class ExperimentalWidgetsTest {
             host.stopListening()
             host.clearViewCache()
         }
+    }
+
+    @Test
+    fun repixelLauncherRootWidgetDragKeepsAllHomeIconsVisibleAndFootprintBounded() {
+        val dockApps = listOf(sampleApp(1), sampleApp(2), sampleApp(3), sampleApp(4))
+        val widgetApp = sampleApp(14)
+        val stationaryApp = sampleApp(15)
+        val cascadedApp = sampleApp(16)
+        val startWidget = CellItem.Widget(
+            id = "w_vis_drag",
+            appWidgetId = 909,
+            providerInfo = null,
+            providerComponentKey = "com.example.clock/.ClockWidget",
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val startItems = listOf(
+            ResolvedHomeItem(
+                app = stationaryApp,
+                placement = HomeItemPlacement(
+                    packageName = stationaryApp.packageName,
+                    componentKey = stationaryApp.componentKey,
+                    page = 0,
+                    column = 0,
+                    row = 4,
+                    id = "vis_stationary",
+                ),
+            ),
+            ResolvedHomeItem(
+                app = cascadedApp,
+                placement = HomeItemPlacement(
+                    packageName = cascadedApp.packageName,
+                    componentKey = cascadedApp.componentKey,
+                    page = 0,
+                    column = 2,
+                    row = 2,
+                    id = "vis_cascaded",
+                ),
+            ),
+        )
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + widgetApp + stationaryApp + cascadedApp,
+                        filteredApps = dockApps + widgetApp + stationaryApp + cascadedApp,
+                        homeOnlyItems = startItems,
+                        homeOnlyWidgets = listOf(startWidget),
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.HOME_ONLY,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        autoArrangeHomeOnly = false,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Both Home icons are initially displayed
+        composeRule.onNodeWithTag("home_cell_0_0_4", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cell_0_2_2", useUnmergedTree = true).assertIsDisplayed()
+
+        // Long-press widget, lift to open resize frame, then drag its interior onto (2, 2)
+        composeRule.onNodeWithTag("home_widget_fallback_w_vis_drag")
+            .assertIsDisplayed()
+            .performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_widget_fallback_w_vis_drag")
+            .performTouchInput { up() }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("widget_resize_frame")
+            .assertIsDisplayed()
+            .performTouchInput {
+                down(center)
+                moveBy(Offset(200f, 320f), delayMillis = 120L)
+            }
+        composeRule.waitForIdle()
+
+        // Footprint preview and live dragged widget are active, and app icons remain visible (never hidden)
+        val footprintBounds = composeRule.onNodeWithTag("widget_drag_footprint_preview")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+        val liveWidgetBounds = composeRule.onNodeWithTag("home_widget_w_vis_drag")
+            .assertIsDisplayed()
+            .fetchSemanticsNode()
+            .boundsInRoot
+
+        val rootBounds = composeRule.onNodeWithTag("repixel_root_surface")
+            .fetchSemanticsNode()
+            .boundsInRoot
+        assertTrue(
+            "Target footprint must occupy only widget spanX x spanY rather than covering the full screen",
+            footprintBounds.width < rootBounds.width * 0.75f &&
+                footprintBounds.height < rootBounds.height * 0.55f,
+        )
+        assertTrue(
+            "Live dragged widget must occupy strictly its spanX x spanY bounds",
+            liveWidgetBounds.width < rootBounds.width * 0.75f &&
+                liveWidgetBounds.height < rootBounds.height * 0.55f,
+        )
+
+        // Stationary icon AND the other Home icon must both remain displayed while dragging
+        composeRule.onNodeWithTag("home_cell_0_0_4", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_cell_0_2_2", useUnmergedTree = true).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("repixel_root_surface")
+            .performTouchInput { up() }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp")
+    fun liveHostWidgetDragKeepsHomeIconsVisibleAndHidesHostViewCleanly() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val host = RepixelWidgetHost(context)
+        host.startListening()
+        val providerInfo = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName(context.packageName, "com.example.TestClockProvider")
+            minWidth = 110
+            minHeight = 110
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        val dockApps = listOf(sampleApp(1), sampleApp(2), sampleApp(3), sampleApp(4))
+        val widgetApp = sampleApp(12)
+        val appA = sampleApp(21)
+        val appB = sampleApp(22)
+        val appC = sampleApp(23)
+        val startWidget = CellItem.Widget(
+            id = "w_live_drag",
+            appWidgetId = 991,
+            providerInfo = providerInfo,
+            providerComponentKey = providerInfo.provider.flattenToShortString(),
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val startItems = listOf(
+            ResolvedHomeItem(
+                app = appA,
+                placement = HomeItemPlacement(appA.packageName, appA.componentKey, 0, 2, 0, "live_a"),
+            ),
+            ResolvedHomeItem(
+                app = appB,
+                placement = HomeItemPlacement(appB.packageName, appB.componentKey, 0, 0, 3, "live_b"),
+            ),
+            ResolvedHomeItem(
+                app = appC,
+                placement = HomeItemPlacement(appC.packageName, appC.componentKey, 0, 2, 2, "live_c"),
+            ),
+        )
+        var committedMove: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + widgetApp + appA + appB + appC,
+                        filteredApps = dockApps + widgetApp + appA + appB + appC,
+                        homeItems = startItems,
+                        homeWidgets = listOf(startWidget),
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onCommitWidgetMove = { _, page, col, row ->
+                        committedMove = Triple(page, col, row)
+                        true
+                    },
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                    widgetHost = host,
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        try {
+            val gridBounds = composeRule.onNodeWithTag("home_drawer_grid_area").fetchSemanticsNode().boundsInRoot
+            composeRule.onNodeWithTag("home_cell_0_2_0", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("home_cell_0_0_3", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("home_cell_0_2_2", useUnmergedTree = true).assertIsDisplayed()
+
+            val initialWidgetBounds = composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .performTouchInput { down(center) }
+            composeRule.mainClock.advanceTimeBy(650L)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+
+            composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .performTouchInput { moveBy(Offset(220f, 350f), delayMillis = 120L) }
+            composeRule.waitForIdle()
+
+            val footprintBounds = composeRule.onNodeWithTag("widget_drag_footprint_preview")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            val draggedWidgetBounds = composeRule.onNodeWithTag("home_widget_w_live_drag")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+            // Footprint & live dragged widget occupy strictly the widget span area, never the full grid
+            assertTrue(footprintBounds.width < gridBounds.width * 0.7f)
+            assertTrue(footprintBounds.height < gridBounds.height * 0.6f)
+            assertTrue(draggedWidgetBounds.width < gridBounds.width * 0.7f)
+            assertTrue(draggedWidgetBounds.height < gridBounds.height * 0.6f)
+            assertTrue(
+                "Live widget must visibly track the drag gesture",
+                draggedWidgetBounds.top > initialWidgetBounds.top + 40f ||
+                    draggedWidgetBounds.left > initialWidgetBounds.left + 40f,
+            )
+
+            // Every app icon remains visible during active widget drag (appC may displace cleanly)
+            composeRule.onNodeWithTag("home_cell_0_2_0", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("home_cell_0_0_3", useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onAllNodesWithText(appC.label, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .let { nodes ->
+                    assertTrue("Displaced Home icon ${appC.label} must remain rendered", nodes.isNotEmpty())
+                }
+            composeRule.onAllNodesWithText(appC.label, useUnmergedTree = true)[0].assertIsDisplayed()
+
+            composeRule.onNodeWithTag("repixel_root_surface").performTouchInput { up() }
+            composeRule.waitForIdle()
+            assertNotNull(committedMove)
+        } finally {
+            host.stopListening()
+            host.clearViewCache()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp")
+    fun homeOnlyAutoSortWidgetDragKeepsAllIconsVisibleDuringMove() {
+        val dockApps = listOf(sampleApp(1), sampleApp(2), sampleApp(3), sampleApp(4))
+        val widgetApp = sampleApp(99)
+        val apps = (10..15).map { sampleApp(it) }
+        val startWidget = CellItem.Widget(
+            id = "w_ho_drag",
+            appWidgetId = 992,
+            providerInfo = null,
+            providerComponentKey = "com.example/.AutoSortWidget",
+            sourcePackageName = widgetApp.packageName,
+            sourceComponentKey = widgetApp.componentKey,
+            sourceApp = widgetApp,
+            page = 0,
+            row = 0,
+            col = 0,
+            spanX = 2,
+            spanY = 2,
+        )
+        val blocked = LauncherLayoutEngine.cellItemWidgetsOccupiedCells(
+            listOf(startWidget),
+            HomeGridSize.GRID_4X6,
+        )
+        val startItems = LauncherLayoutEngine.resolveHomeOnlyItems(
+            savedPlacements = null,
+            allApps = apps,
+            gridSize = HomeGridSize.GRID_4X6,
+            dockComponentKeys = dockApps.map { it.componentKey }.toSet(),
+            blockedCells = blocked,
+        )
+        var committedAnchor: Triple<Int, Int, Int>? = null
+
+        composeRule.setContent {
+            RepixelUITheme(darkTheme = false, dynamicColor = false) {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = dockApps + apps,
+                        filteredApps = dockApps + apps,
+                        homeOnlyItems = startItems,
+                        homeOnlyWidgets = listOf(startWidget),
+                        dockSlots = dockApps,
+                        launcherMode = LauncherMode.HOME_ONLY,
+                        autoArrangeHomeOnly = true,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        showHomeAppLabels = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    onCommitWidgetMove = { _, page, col, row ->
+                        committedAnchor = Triple(page, col, row)
+                        true
+                    },
+                    debugFlags = DebugFlags(experimentalWidgetsEnabled = true),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Long-press widget to open resize frame, lift, then drag the resize frame body
+        composeRule.onNodeWithTag("home_widget_w_ho_drag")
+            .assertIsDisplayed()
+            .performTouchInput { down(center) }
+        composeRule.mainClock.advanceTimeBy(650L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_widget_w_ho_drag").performTouchInput { up() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("widget_resize_frame").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("widget_resize_frame")
+            .performTouchInput {
+                down(center)
+                moveBy(Offset(220f, 360f), delayMillis = 120L)
+            }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("widget_drag_footprint_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_widget_w_ho_drag").assertIsDisplayed()
+        // All 6 home-only apps must remain visible (re-flowed cleanly around dragged footprint)
+        for (app in apps) {
+            composeRule.onNodeWithText(app.label, useUnmergedTree = true).assertIsDisplayed()
+        }
+
+        composeRule.onNodeWithTag("repixel_root_surface").performTouchInput { up() }
+        composeRule.waitForIdle()
+        assertNotNull(committedAnchor)
+    }
+
+    @Test
+    fun computePreferredAddWidgetSpanPrioritizesTwoByTwoWhenAllowed() {
+        val grid = HomeGridSize.GRID_4X6
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. Small 1x1 widget with RESIZE_BOTH -> promoted to 2x2
+        val smallResizable = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.clock", "com.example.clock.SmallProvider")
+            minWidth = 40
+            minHeight = 40
+            minResizeWidth = 40
+            minResizeHeight = 40
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        assertEquals(
+            2 to 2,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(smallResizable, grid, density = 1f),
+        )
+
+        // 2. Wide 4x2 widget with RESIZE_BOTH shrinkable down to 2x2 -> prioritized to 2x2
+        val wideShrinkable = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.weather", "com.example.weather.WideProvider")
+            minWidth = 250
+            minHeight = 110
+            minResizeWidth = 110
+            minResizeHeight = 110
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        assertEquals(
+            2 to 2,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(wideShrinkable, grid, density = 1f),
+        )
+
+        // 3. Horizontal-only 4x1 bar (fixed height 1) -> cannot be 2x2, stays 4x1
+        val searchBar = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.search", "com.example.search.BarProvider")
+            minWidth = 250
+            minHeight = 40
+            minResizeWidth = 110
+            minResizeHeight = 40
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL
+        }
+        assertEquals(
+            4 to 1,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(searchBar, grid, density = 1f),
+        )
+
+        // 4. Vertical-only 1x3 strip (fixed width 1) -> cannot be 2x2, stays 1x3
+        val verticalStrip = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.strip", "com.example.strip.StripProvider")
+            minWidth = 40
+            minHeight = 180
+            minResizeWidth = 40
+            minResizeHeight = 110
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_VERTICAL
+        }
+        assertEquals(
+            1 to 3,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(verticalStrip, grid, density = 1f),
+        )
+
+        // 5. Non-resizable 3x1 widget -> cannot be 2x2, stays 3x1
+        val fixedWide = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.fixed", "com.example.fixed.FixedProvider")
+            minWidth = 180
+            minHeight = 40
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_NONE
+        }
+        assertEquals(
+            3 to 1,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(fixedWide, grid, density = 1f),
+        )
+
+        // 6. Resizable widget whose minimum width requires 3 columns -> cannot fit 2x2, stays 4x2
+        val minThreeCols = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName("com.example.calendar", "com.example.calendar.WideMinProvider")
+            minWidth = 250
+            minHeight = 110
+            minResizeWidth = 200
+            minResizeHeight = 110
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        assertEquals(
+            4 to 2,
+            RepixelWidgetHost.computePreferredAddWidgetSpan(minThreeCols, grid, density = 1f),
+        )
+
+        // 7. Picker loader (shared by icon "Widgets" sheet and Overview "Widgets" sheet) honors 2x2 priority
+        val density = context.resources.displayMetrics.density
+        val pickerShrinkable = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName(context.packageName, "com.example.PickerResizable")
+            minWidth = (250f * density).toInt()
+            minHeight = (110f * density).toInt()
+            minResizeWidth = (110f * density).toInt()
+            minResizeHeight = (110f * density).toInt()
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_BOTH
+        }
+        val pickerBar = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = android.content.ComponentName(context.packageName, "com.example.PickerBar")
+            minWidth = (250f * density).toInt()
+            minHeight = (40f * density).toInt()
+            minResizeWidth = (110f * density).toInt()
+            minResizeHeight = (40f * density).toInt()
+            resizeMode = android.appwidget.AppWidgetProviderInfo.RESIZE_HORIZONTAL
+        }
+        val loaded = kotlinx.coroutines.runBlocking {
+            loadWidgetPickerOptions(
+                context = context,
+                providers = listOf(pickerShrinkable, pickerBar),
+                gridSize = grid,
+            )
+        }
+        assertEquals(2, loaded.size)
+        assertEquals(2 to 2, loaded[0].spanX to loaded[0].spanY)
+        assertEquals(4 to 1, loaded[1].spanX to loaded[1].spanY)
     }
 }

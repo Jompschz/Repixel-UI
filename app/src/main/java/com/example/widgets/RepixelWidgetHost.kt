@@ -920,5 +920,53 @@ class RepixelWidgetHost(context: Context) {
                 maxSpanY = maxY,
             )
         }
+
+        /**
+         * Resolves the initial `(spanX, spanY)` when adding a widget to Home.
+         * Prioritizes `2×2` whenever the grid supports it and the provider's resize bounds allow
+         * both `spanX = 2` and `spanY = 2`; otherwise preserves the provider's natural span.
+         */
+        fun computePreferredAddWidgetSpan(
+            providerInfo: AppWidgetProviderInfo,
+            gridSize: HomeGridSize,
+            density: Float = 1f,
+            gridMetrics: com.example.model.HomeGridLayoutMetrics? = null,
+        ): Pair<Int, Int> {
+            val (naturalX, naturalY) = computeWidgetSpan(
+                providerInfo = providerInfo,
+                gridSize = gridSize,
+                density = density,
+                gridMetrics = gridMetrics,
+            )
+            val bounds = computeWidgetResizeBounds(
+                providerInfo = providerInfo,
+                currentSpanX = naturalX,
+                currentSpanY = naturalY,
+                gridSize = gridSize,
+                density = density,
+                gridMetrics = gridMetrics,
+            )
+            return selectPreferredAddWidgetSpan(
+                naturalSpanX = naturalX,
+                naturalSpanY = naturalY,
+                resizeBounds = bounds,
+                gridSize = gridSize,
+            )
+        }
+
+        fun selectPreferredAddWidgetSpan(
+            naturalSpanX: Int,
+            naturalSpanY: Int,
+            resizeBounds: WidgetResizeBounds,
+            gridSize: HomeGridSize,
+        ): Pair<Int, Int> {
+            val safeNaturalX = naturalSpanX.coerceIn(1, gridSize.columns)
+            val safeNaturalY = naturalSpanY.coerceIn(1, gridSize.rows)
+            val supportsTwoByTwo = gridSize.columns >= 2 &&
+                gridSize.rows >= 2 &&
+                2 in resizeBounds.minSpanX..resizeBounds.maxSpanX &&
+                2 in resizeBounds.minSpanY..resizeBounds.maxSpanY
+            return if (supportsTwoByTwo) 2 to 2 else safeNaturalX to safeNaturalY
+        }
     }
 }

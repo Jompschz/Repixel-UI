@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,12 +87,13 @@ fun detectHoveredEdgeZone(
 @Composable
 fun EdgeDropZonesOverlay(
     isDragging: Boolean,
-    fingerPosition: Offset,
+    fingerPosition: Offset = Offset.Zero,
     pagerState: PagerState,
     displayPageCount: Int,
     hasCreatedNewPageThisDrag: Boolean,
     rootCoordinates: () -> LayoutCoordinates?,
     onRequestCreateNewPage: () -> Unit,
+    fingerPositionProvider: (() -> Offset)? = null,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
@@ -106,24 +108,28 @@ fun EdgeDropZonesOverlay(
         pagerState.currentPage < displayPageCount - 1 || canCreateNewPage
     )
 
-    val hoveredEdge = remember(
+    val currentFingerPosition by rememberUpdatedState(fingerPosition)
+    val currentFingerPositionProvider by rememberUpdatedState(fingerPositionProvider)
+    val hoveredEdge by remember(
         isDragging,
-        fingerPosition,
         containerBounds,
         edgeWidthPx,
         canNavigateLeft,
         canNavigateRight,
     ) {
-        if (!isDragging) {
-            DragEdgeZone.NONE
-        } else {
-            detectHoveredEdgeZone(
-                fingerPosition = fingerPosition,
-                containerBounds = containerBounds,
-                edgeWidthPx = edgeWidthPx,
-                canNavigateLeft = canNavigateLeft,
-                canNavigateRight = canNavigateRight,
-            )
+        derivedStateOf {
+            if (!isDragging) {
+                DragEdgeZone.NONE
+            } else {
+                val activeFinger = currentFingerPositionProvider?.invoke() ?: currentFingerPosition
+                detectHoveredEdgeZone(
+                    fingerPosition = activeFinger,
+                    containerBounds = containerBounds,
+                    edgeWidthPx = edgeWidthPx,
+                    canNavigateLeft = canNavigateLeft,
+                    canNavigateRight = canNavigateRight,
+                )
+            }
         }
     }
 

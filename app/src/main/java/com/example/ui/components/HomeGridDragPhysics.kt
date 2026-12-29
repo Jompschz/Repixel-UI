@@ -596,7 +596,7 @@ fun Modifier.homeGridItemMotion(
     }
 
     return this
-        .zIndex(if (isGlidingState.value) 2f else 0f)
+        .zIndex(if (isGlidingState.value) 2f else 1f)
         .offset {
             IntOffset(
                 x = if (isHiddenForActiveDrag) targetOffsetXPx.roundToInt() else animatedX.value.roundToInt(),

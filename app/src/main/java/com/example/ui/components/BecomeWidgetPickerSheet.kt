@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.example.R
 import com.example.model.AppInfo
+import com.example.model.HomeGridLayoutMetrics
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.ui.util.RepixelHaptics
@@ -71,6 +72,7 @@ suspend fun loadWidgetPickerOptions(
     context: Context,
     providers: List<AppWidgetProviderInfo>,
     gridSize: HomeGridSize,
+    gridMetrics: HomeGridLayoutMetrics? = null,
 ): List<WidgetPickerOption> = withContext(Dispatchers.IO) {
     val pm = context.packageManager
     val displayMetrics = context.resources.displayMetrics
@@ -83,10 +85,11 @@ suspend fun loadWidgetPickerOptions(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: component.shortClassName.substringAfterLast('.')
-        val (spanX, spanY) = RepixelWidgetHost.computeWidgetSpan(
+        val (spanX, spanY) = RepixelWidgetHost.computePreferredAddWidgetSpan(
             providerInfo = info,
             gridSize = gridSize,
             density = density,
+            gridMetrics = gridMetrics,
         )
         val previewBitmap = runCatching {
             info.loadPreviewImage(context, densityDpi)?.let { drawable ->

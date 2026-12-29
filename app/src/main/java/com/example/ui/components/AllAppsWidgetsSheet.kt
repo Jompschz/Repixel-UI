@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppInfo
+import com.example.model.HomeGridLayoutMetrics
 import com.example.model.HomeGridSize
 import com.example.model.ProcessedAppIcon
 import com.example.ui.util.RepixelHaptics
@@ -76,6 +77,7 @@ suspend fun loadAllAppsWidgetGroups(
     providers: List<AppWidgetProviderInfo>,
     allApps: List<AppInfo>,
     gridSize: HomeGridSize,
+    gridMetrics: HomeGridLayoutMetrics? = null,
 ): List<WidgetAppGroup> = withContext(Dispatchers.IO) {
     if (providers.isEmpty()) return@withContext emptyList()
     val pm = context.packageManager
@@ -105,6 +107,7 @@ suspend fun loadAllAppsWidgetGroups(
                 context = context,
                 providers = pkgProviders,
                 gridSize = gridSize,
+                gridMetrics = gridMetrics,
             ).sortedBy { it.label.lowercase() }
             if (options.isEmpty()) {
                 null

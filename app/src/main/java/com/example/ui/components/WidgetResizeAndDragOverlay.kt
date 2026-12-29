@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -637,14 +638,67 @@ fun WidgetResizeFrameOverlay(
 }
 
 /**
- * Floating drag preview and spring-snapped grid footprint outline rendered while dragging a
- * [CellItem.Widget] across cells and pages.
+ * Translucent, grid-bound target footprint indicator rendered strictly beneath app icons inside
+ * the active Home page grid during widget drag-and-drop.
+ */
+@Composable
+fun WidgetGridTargetFootprint(
+    spanX: Int,
+    spanY: Int,
+    previewCol: Int,
+    previewRow: Int,
+    isDropValid: Boolean,
+    cellWidth: Dp,
+    columnSpacing: Dp,
+    rowHeight: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val safeSpanX = spanX.coerceAtLeast(1)
+    val safeSpanY = spanY.coerceAtLeast(1)
+    val widthDp = (cellWidth * safeSpanX + columnSpacing * (safeSpanX - 1)).coerceAtLeast(48.dp)
+    val heightDp = (rowHeight * safeSpanY).coerceAtLeast(48.dp)
+    val cellStepXPx = with(density) { (cellWidth + columnSpacing).toPx() }
+    val cellStepYPx = with(density) { rowHeight.toPx() }
+    val targetLeftPx = cellStepXPx * previewCol
+    val targetTopPx = cellStepYPx * previewRow
+
+    val springSpec = remember {
+        spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
+    }
+    val animSnapLeftPx by animateFloatAsState(targetLeftPx, springSpec, label = "widget_grid_snap_x")
+    val animSnapTopPx by animateFloatAsState(targetTopPx, springSpec, label = "widget_grid_snap_y")
+
+    val outlineFill = if (isDropValid) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
+    } else {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.24f)
+    }
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset(animSnapLeftPx.roundToInt(), animSnapTopPx.roundToInt()) }
+            .size(width = widthDp, height = heightDp)
+            .padding(4.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(outlineFill)
+            .semantics {
+                stateDescription = if (isDropValid) "valid" else "invalid"
+            }
+            .testTag("widget_drag_footprint_preview"),
+    )
+}
+
+/**
+ * Floating translucent drag preview card following the finger while dragging a [CellItem.Widget]
+ * across cells and pages without covering the grid or obscuring app icons underneath.
  */
 @Composable
 fun WidgetDragPreviewOverlay(
     dragState: WidgetDragState,
     gridMetrics: HomeGridLayoutMetrics,
     getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
+    fingerPositionProvider: (() -> Offset)? = null,
     modifier: Modifier = Modifier,
 ) {
     val widget = dragState.draggedWidget ?: return
@@ -657,132 +711,97 @@ fun WidgetDragPreviewOverlay(
     val widthDp = with(density) { widthPx.coerceAtLeast(48f).toDp() }
     val heightDp = with(density) { heightPx.coerceAtLeast(48f).toDp() }
 
-    val snappedLeftPx = gridMetrics.gridBoundsInRoot.left + gridMetrics.cellStepXPx * dragState.previewCol
-    val snappedTopPx = gridMetrics.gridBoundsInRoot.top + gridMetrics.cellStepYPx * dragState.previewRow
-    val springSpec = remember {
-        spring<Float>(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium)
-    }
-    val animSnapLeftPx by animateFloatAsState(snappedLeftPx, springSpec, label = "widget_drag_snap_x")
-    val animSnapTopPx by animateFloatAsState(snappedTopPx, springSpec, label = "widget_drag_snap_y")
-
-    val outlineColor = if (dragState.isDropValid) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.error
-    }
-    val outlineFill = if (dragState.isDropValid) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.24f)
-    } else {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.24f)
-    }
-
-    val ghostX = dragState.fingerPosition.x - dragState.pointerGrabOffsetInWidget.x
-    val ghostY = dragState.fingerPosition.y - dragState.pointerGrabOffsetInWidget.y
+    val grabOffset = dragState.pointerGrabOffsetInWidget
+    val fallbackFingerPos = dragState.fingerPosition
     val displayLabel = widget.label.ifBlank {
         widget.sourceApp?.label ?: widget.sourcePackageName.substringAfterLast('.')
     }
     val cachedIcon = widget.sourceApp?.let { getCachedIcon(it) }
 
+    val ghostContainerColor = if (dragState.isDropValid) {
+        MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.34f)
+    } else {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.30f)
+    }
+    val contentColor = MaterialTheme.colorScheme.onSurface
+
+    // Occupy strictly the dragged widget footprint without a fullscreen backdrop wrapper.
+    // Reading fingerPositionProvider strictly inside offset { ... } keeps 120Hz motion
+    // completely in the placement phase with zero recomposition of the Home grid.
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .zIndex(18f),
+            .zIndex(18f)
+            .offset {
+                val fingerPos = fingerPositionProvider?.invoke() ?: fallbackFingerPos
+                IntOffset(
+                    x = (fingerPos.x - grabOffset.x).roundToInt(),
+                    y = (fingerPos.y - grabOffset.y).roundToInt(),
+                )
+            }
+            .size(width = widthDp, height = heightDp)
+            .padding(4.dp)
+            .graphicsLayer {
+                scaleX = 1.02f
+                scaleY = 1.02f
+                alpha = 0.72f
+            }
+            .clip(RoundedCornerShape(24.dp))
+            .background(ghostContainerColor)
+            .testTag("widget_drag_ghost"),
     ) {
-        // Snapped cell footprint outline on the target page
-        Box(
+        Column(
             modifier = Modifier
-                .offset { IntOffset(animSnapLeftPx.roundToInt(), animSnapTopPx.roundToInt()) }
-                .size(width = widthDp, height = heightDp)
-                .padding(4.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(outlineFill)
-                .border(
-                    width = 2.dp,
-                    color = outlineColor,
-                    shape = RoundedCornerShape(24.dp),
-                )
-                .semantics {
-                    stateDescription = if (dragState.isDropValid) "valid" else "invalid"
-                }
-                .testTag("widget_drag_footprint_preview"),
-        )
-
-        // Lightweight lifted ghost card following finger smoothly across pages
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.90f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .offset { IntOffset(ghostX.roundToInt(), ghostY.roundToInt()) }
-                .size(width = widthDp, height = heightDp)
-                .padding(4.dp)
-                .graphicsLayer {
-                    scaleX = 1.03f
-                    scaleY = 1.03f
-                    alpha = 0.94f
-                }
-                .border(
-                    width = 1.5.dp,
-                    color = outlineColor.copy(alpha = 0.75f),
-                    shape = RoundedCornerShape(24.dp),
-                )
-                .testTag("widget_drag_ghost"),
+                .fillMaxSize()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.Start,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.Start,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (cachedIcon != null) {
-                        Image(
-                            bitmap = cachedIcon.bitmap,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.Widgets,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Text(
-                        text = displayLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (cachedIcon != null) {
+                    Image(
+                        bitmap = cachedIcon.bitmap,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Widgets,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
+                Text(
+                    text = displayLabel,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
 
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Text(
-                        text = stringResource(
-                            R.string.widget_picker_span_badge,
-                            widget.spanX,
-                            widget.spanY,
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                    )
-                }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.widget_picker_span_badge,
+                        widget.spanX,
+                        widget.spanY,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
             }
         }
     }

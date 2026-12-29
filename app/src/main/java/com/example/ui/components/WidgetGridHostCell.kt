@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import android.util.Log
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +34,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.graphicsLayer
 import com.example.R
 import com.example.model.AppInfo
 import com.example.model.CellItem
@@ -69,6 +71,11 @@ import kotlin.math.roundToInt
 
 private val WIDGET_CORNER_RADIUS = 24.dp
 private val WIDGET_OUTER_PADDING = 4.dp
+
+private class WidgetCoordsHolder(
+    var coords: LayoutCoordinates? = null,
+    var boundsInRoot: Rect = Rect.Zero,
+)
 
 /**
  * Renders a placed [CellItem.Widget] inside the Home grid using an [AndroidView] backed by
@@ -92,7 +99,8 @@ fun WidgetGridHostCell(
     rootCoordinates: () -> LayoutCoordinates?,
     onShowWidgetContextMenu: (CellItem.Widget, Rect) -> Unit,
     onRebindWidget: (CellItem.Widget) -> Unit = {},
-    isHiddenForDrag: Boolean = false,
+    isDragging: Boolean = false,
+    isDropValid: Boolean = true,
     onStartWidgetDrag: (CellItem.Widget, Offset, Offset) -> Unit = { _, _, _ -> },
     onMoveWidgetDrag: (Offset) -> Unit = {},
     onEndWidgetDrag: (Offset) -> Unit = {},
@@ -109,8 +117,8 @@ fun WidgetGridHostCell(
     val currentOnMoveDrag by rememberUpdatedState(onMoveWidgetDrag)
     val currentOnEndDrag by rememberUpdatedState(onEndWidgetDrag)
     val currentOnCancelDrag by rememberUpdatedState(onCancelWidgetDrag)
-    var cellCoords by remember(widget.id) { mutableStateOf<LayoutCoordinates?>(null) }
-    var cellBoundsInRoot by remember(widget.id) { mutableStateOf(Rect.Zero) }
+    val currentIsDragging by rememberUpdatedState(isDragging)
+    val coordsHolder = remember(widget.id) { WidgetCoordsHolder() }
     var isLongPressLocked by remember(widget.id) { mutableStateOf(false) }
 
     fun rawScreenToRootOffset(rawX: Float, rawY: Float): Offset {
@@ -174,11 +182,10 @@ fun WidgetGridHostCell(
 
     Box(
         modifier = modifier
-            .alpha(if (isHiddenForDrag) 0f else 1f)
             .padding(WIDGET_OUTER_PADDING)
             .onGloballyPositioned { coords ->
-                cellCoords = coords
-                cellBoundsInRoot = coords.relativeBoundsTo(currentRootCoordinates())
+                coordsHolder.coords = coords
+                coordsHolder.boundsInRoot = coords.relativeBoundsTo(currentRootCoordinates())
             }
             .pointerInput(widget.id, canAttemptLiveHost) {
                 val touchSlop = viewConfiguration.touchSlop
@@ -193,7 +200,7 @@ fun WidgetGridHostCell(
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (down.isConsumed) return@awaitEachGesture
                         val downPosition = down.position
-                        val downRootPosition = cellCoords?.relativeOffsetTo(
+                        val downRootPosition = coordsHolder.coords?.relativeOffsetTo(
                             currentRootCoordinates(),
                             downPosition,
                         )
@@ -220,7 +227,7 @@ fun WidgetGridHostCell(
                                     movedOrCancelledEarly = true
                                     return@withTimeoutOrNull true
                                 }
-                                val currentRootPos = cellCoords?.relativeOffsetTo(
+                                val currentRootPos = coordsHolder.coords?.relativeOffsetTo(
                                     currentRootCoordinates(),
                                     change.position,
                                 )
@@ -245,7 +252,7 @@ fun WidgetGridHostCell(
                             return@awaitEachGesture
                         }
 
-                        val settledRootPos = cellCoords?.relativeOffsetTo(
+                        val settledRootPos = coordsHolder.coords?.relativeOffsetTo(
                             currentRootCoordinates(),
                             lastLocalPosition,
                         )
@@ -257,9 +264,9 @@ fun WidgetGridHostCell(
                         }
 
                         RepixelHaptics.performLongPress(view, haptic)
-                        val anchor = cellCoords?.relativeBoundsTo(currentRootCoordinates())
+                        val anchor = coordsHolder.coords?.relativeBoundsTo(currentRootCoordinates())
                             ?.takeIf { it != Rect.Zero }
-                            ?: cellBoundsInRoot
+                            ?: coordsHolder.boundsInRoot
                         currentOnShowMenu(currentWidget, anchor)
 
                         val postMenuAnchorLocal = lastLocalPosition
@@ -275,7 +282,7 @@ fun WidgetGridHostCell(
                             change.consume()
 
                             val localMoved = (change.position - postMenuAnchorLocal).getDistance()
-                            val currentRootPos = cellCoords?.relativeOffsetTo(
+                            val currentRootPos = coordsHolder.coords?.relativeOffsetTo(
                                 currentRootCoordinates(),
                                 change.position,
                             )
@@ -316,7 +323,7 @@ fun WidgetGridHostCell(
                             pass = PointerEventPass.Initial,
                         )
                         var lastLocal = down.position
-                        var lastRoot = cellCoords?.relativeOffsetTo(
+                        var lastRoot = coordsHolder.coords?.relativeOffsetTo(
                             currentRootCoordinates(),
                             down.position,
                         )
@@ -334,7 +341,7 @@ fun WidgetGridHostCell(
                                     }
                                     break
                                 }
-                                val currentRoot = cellCoords?.relativeOffsetTo(
+                                val currentRoot = coordsHolder.coords?.relativeOffsetTo(
                                     currentRootCoordinates(),
                                     change.position,
                                 )
@@ -351,7 +358,7 @@ fun WidgetGridHostCell(
                                     if (maxOf(localMoved, rootMoved) > dragStartThresholdPx) {
                                         dragStarted = true
                                         isLongPressLocked = false
-                                        val bounds = cellBoundsInRoot
+                                        val bounds = coordsHolder.boundsInRoot
                                         val rootPos = currentRoot ?: if (bounds != Rect.Zero) {
                                             Offset(bounds.left + change.position.x, bounds.top + change.position.y)
                                         } else {
@@ -404,7 +411,7 @@ fun WidgetGridHostCell(
                     onLongPress = {
                         isLongPressLocked = true
                         RepixelHaptics.performLongPress(view, haptic)
-                        currentOnShowMenu(currentWidget, cellBoundsInRoot)
+                        currentOnShowMenu(currentWidget, coordsHolder.boundsInRoot)
                     },
                 )
             }
@@ -417,6 +424,10 @@ fun WidgetGridHostCell(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
+                            visibility = View.VISIBLE
+                            clipChildren = true
+                            clipToPadding = true
+                            clipToOutline = true
                         }
                         val created = host.createOrReuseHostView(ctx, widget.appWidgetId, provider)
                         if (created == null) {
@@ -431,10 +442,12 @@ fun WidgetGridHostCell(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                             )
                             created.setPadding(0, 0, 0, 0)
+                            created.visibility = View.VISIBLE
                             created.onWidgetLongPress = { _, _ ->
                                 isLongPressLocked = true
-                                val anchor = if (cellBoundsInRoot != Rect.Zero) {
-                                    cellBoundsInRoot
+                                val currentBounds = coordsHolder.boundsInRoot
+                                val anchor = if (currentBounds != Rect.Zero) {
+                                    currentBounds
                                 } else {
                                     Rect(0f, 0f, created.width.toFloat(), created.height.toFloat())
                                 }
@@ -443,10 +456,11 @@ fun WidgetGridHostCell(
                             created.onWidgetDragStart = { rawX, rawY ->
                                 isLongPressLocked = false
                                 val rootPos = rawScreenToRootOffset(rawX, rawY)
-                                val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
+                                val currentBounds = coordsHolder.boundsInRoot
+                                val grabOffset = if (currentBounds != Rect.Zero) {
                                     Offset(
-                                        x = (rootPos.x - cellBoundsInRoot.left).coerceIn(0f, cellBoundsInRoot.width),
-                                        y = (rootPos.y - cellBoundsInRoot.top).coerceIn(0f, cellBoundsInRoot.height),
+                                        x = (rootPos.x - currentBounds.left).coerceIn(0f, currentBounds.width),
+                                        y = (rootPos.y - currentBounds.top).coerceIn(0f, currentBounds.height),
                                     )
                                 } else {
                                     Offset(created.width / 2f, created.height / 2f)
@@ -454,7 +468,9 @@ fun WidgetGridHostCell(
                                 currentOnStartDrag(currentWidget, rootPos, grabOffset)
                             }
                             created.onWidgetDragMove = { rawX, rawY ->
-                                currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                                if (!currentIsDragging) {
+                                    currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                                }
                             }
                             created.onWidgetDragEnd = { rawX, rawY ->
                                 currentOnEndDrag(rawScreenToRootOffset(rawX, rawY))
@@ -475,9 +491,15 @@ fun WidgetGridHostCell(
                         container
                     },
                     update = { container ->
+                        if (container.visibility != View.VISIBLE) {
+                            container.visibility = View.VISIBLE
+                        }
                         val hostView = (container.getChildAt(0) as? RepixelAppWidgetHostView)
                             ?: activeHostView
                         if (hostView != null) {
+                            if (hostView.visibility != View.VISIBLE) {
+                                hostView.visibility = View.VISIBLE
+                            }
                             if (hostView.layoutParams == null ||
                                 hostView.layoutParams.width != ViewGroup.LayoutParams.MATCH_PARENT ||
                                 hostView.layoutParams.height != ViewGroup.LayoutParams.MATCH_PARENT
@@ -489,8 +511,9 @@ fun WidgetGridHostCell(
                             }
                             hostView.onWidgetLongPress = { _, _ ->
                                 isLongPressLocked = true
-                                val anchor = if (cellBoundsInRoot != Rect.Zero) {
-                                    cellBoundsInRoot
+                                val currentBounds = coordsHolder.boundsInRoot
+                                val anchor = if (currentBounds != Rect.Zero) {
+                                    currentBounds
                                 } else {
                                     Rect(0f, 0f, hostView.width.toFloat(), hostView.height.toFloat())
                                 }
@@ -499,10 +522,11 @@ fun WidgetGridHostCell(
                             hostView.onWidgetDragStart = { rawX, rawY ->
                                 isLongPressLocked = false
                                 val rootPos = rawScreenToRootOffset(rawX, rawY)
-                                val grabOffset = if (cellBoundsInRoot != Rect.Zero) {
+                                val currentBounds = coordsHolder.boundsInRoot
+                                val grabOffset = if (currentBounds != Rect.Zero) {
                                     Offset(
-                                        x = (rootPos.x - cellBoundsInRoot.left).coerceIn(0f, cellBoundsInRoot.width),
-                                        y = (rootPos.y - cellBoundsInRoot.top).coerceIn(0f, cellBoundsInRoot.height),
+                                        x = (rootPos.x - currentBounds.left).coerceIn(0f, currentBounds.width),
+                                        y = (rootPos.y - currentBounds.top).coerceIn(0f, currentBounds.height),
                                     )
                                 } else {
                                     Offset(hostView.width / 2f, hostView.height / 2f)
@@ -510,7 +534,9 @@ fun WidgetGridHostCell(
                                 currentOnStartDrag(currentWidget, rootPos, grabOffset)
                             }
                             hostView.onWidgetDragMove = { rawX, rawY ->
-                                currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                                if (!currentIsDragging) {
+                                    currentOnMoveDrag(rawScreenToRootOffset(rawX, rawY))
+                                }
                             }
                             hostView.onWidgetDragEnd = { rawX, rawY ->
                                 currentOnEndDrag(rawScreenToRootOffset(rawX, rawY))
@@ -527,7 +553,9 @@ fun WidgetGridHostCell(
                     onRelease = { container ->
                         container.removeAllViews()
                     },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { clip = true },
                 )
             }
         } else {
@@ -543,8 +571,16 @@ fun WidgetGridHostCell(
                 },
                 onLongPress = {
                     RepixelHaptics.performLongPress(view, haptic)
-                    currentOnShowMenu(currentWidget, cellBoundsInRoot)
+                    currentOnShowMenu(currentWidget, coordsHolder.boundsInRoot)
                 },
+            )
+        }
+
+        if (isDragging && !isDropValid) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.28f)),
             )
         }
     }
