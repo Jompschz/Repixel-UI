@@ -53,9 +53,6 @@
 
     <!-- Settings Main Menu -->
     <string name="settings_title">Settings</string>
-    <string name="settings_subtitle">Customize your RepixelUI experience</string>
-    <string name="settings_category_layout_title">Layout</string>
-    <string name="settings_category_layout_desc">Home screen mode and grid size</string>
     <string name="settings_category_icons_title">Icons &amp; appearance</string>
     <string name="settings_category_icons_desc">Icon size, shapes, and blur</string>
     <string name="settings_category_dock_search_title">Dock &amp; search</string>
@@ -67,16 +64,14 @@
     <string name="settings_category_system_title">System</string>
     <string name="settings_category_system_desc">Haptics, default launcher, and about</string>
 
-    <!-- Settings: Layout -->
-    <string name="settings_section_home_mode">Home screen mode</string>
+    <!-- Settings: Home mode & grid -->
     <string name="mode_app_drawer_title">Home screen &amp; drawer</string>
     <string name="mode_app_drawer_desc">Clean home with a bottom dock and swipe-up app drawer.</string>
     <string name="mode_home_only_title">Home screen only</string>
     <string name="mode_home_only_desc">All apps arranged across horizontal pages above the dock.</string>
     <string name="mode_active_badge">Active</string>
 
-    <string name="settings_section_grid">Home grid</string>
-    <string name="settings_grid_desc">Choose how many columns and rows fit on each page.</string>
+    <string name="settings_section_grid">Grid</string>
     <string name="grid_4x6_label">4×6</string>
     <string name="grid_4x7_label">4×7</string>
     <string name="grid_5x6_label">5×6</string>

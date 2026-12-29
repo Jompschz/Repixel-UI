@@ -53,9 +53,6 @@
 
     <!-- Menú principal de Ajustes -->
     <string name="settings_title">Ajustes</string>
-    <string name="settings_subtitle">Personaliza la experiencia de RepixelUI</string>
-    <string name="settings_category_layout_title">Diseño</string>
-    <string name="settings_category_layout_desc">Modo de inicio y cuadrícula</string>
     <string name="settings_category_icons_title">Íconos y apariencia</string>
     <string name="settings_category_icons_desc">Tamaño de íconos, formas y desenfoque</string>
     <string name="settings_category_dock_search_title">Dock y búsqueda</string>
@@ -67,16 +64,14 @@
     <string name="settings_category_system_title">Sistema</string>
     <string name="settings_category_system_desc">Vibración, launcher y acerca de</string>
 
-    <!-- Ajustes: Diseño -->
-    <string name="settings_section_home_mode">Modo de pantalla de inicio</string>
+    <!-- Ajustes: Modo y cuadrícula -->
     <string name="mode_app_drawer_title">Pantalla de inicio y cajón</string>
     <string name="mode_app_drawer_desc">Inicio limpio con dock inferior y cajón deslizable de apps.</string>
     <string name="mode_home_only_title">Solo pantalla de inicio</string>
     <string name="mode_home_only_desc">Todas las apps en páginas horizontales sobre el dock.</string>
     <string name="mode_active_badge">Activo</string>
 
-    <string name="settings_section_grid">Cuadrícula de la Home</string>
-    <string name="settings_grid_desc">Elige cuántas columnas y filas caben en cada página.</string>
+    <string name="settings_section_grid">Cuadrícula</string>
     <string name="grid_4x6_label">4×6</string>
     <string name="grid_4x7_label">4×7</string>
     <string name="grid_5x6_label">5×6</string>

@@ -487,13 +487,26 @@ class RepixelLauncherTest {
             }
         }
 
-        // Main Settings menu shows category cards only
+        // Main Settings menu shows mode & grid at top (no subtitle, no Layout sub-screen) above category cards
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_category_layout").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_category_icons").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_category_dock_search").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_category_pixel_edge").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_category_system").assertIsDisplayed()
+        composeRule.onNodeWithText("Customize your RepixelUI experience").assertDoesNotExist()
+        composeRule.onNodeWithText("Home screen mode").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_category_layout").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("mode_home_only_card").performScrollTo().performClick()
+        assertEquals(LauncherMode.HOME_ONLY, selectedMode)
+        composeRule.onNodeWithText("Grid").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Choose how many columns and rows fit on each page.").assertDoesNotExist()
+        composeRule.onNodeWithTag("grid_4x7_option").performScrollTo().performClick()
+        assertEquals(HomeGridSize.GRID_4X7, selectedGrid)
+        composeRule.onNodeWithTag("grid_5x6_option").performScrollTo().performClick()
+        assertEquals(HomeGridSize.GRID_5X6, selectedGrid)
+        composeRule.onNodeWithText("4 col · 6 filas").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_dock_search").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_pixel_edge").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_category_system").performScrollTo().assertIsDisplayed()
 
         // Pixel Edge / Pixel Panel switch is disabled with a Coming Soon badge
         composeRule.onNodeWithTag("settings_category_pixel_edge").performScrollTo()
@@ -506,17 +519,6 @@ class RepixelLauncherTest {
         assertEquals(true, enhancedIconsEnabled)
         composeRule.onNodeWithTag("dynamic_icons_switch").performScrollTo().performClick()
         assertEquals(true, dynamicIconsEnabled)
-
-        // Navigate into Layout sub-screen
-        composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
-        composeRule.onNodeWithTag("mode_home_only_card").performClick()
-        assertEquals(LauncherMode.HOME_ONLY, selectedMode)
-        composeRule.onNodeWithTag("grid_4x7_option").performScrollTo().performClick()
-        assertEquals(HomeGridSize.GRID_4X7, selectedGrid)
-        composeRule.onNodeWithTag("grid_5x6_option").performScrollTo().performClick()
-        assertEquals(HomeGridSize.GRID_5X6, selectedGrid)
-        composeRule.onNodeWithText("4 col · 6 filas").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_back_button").performClick()
 
         // Navigate into Icons & Appearance sub-screen
         composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
@@ -562,7 +564,7 @@ class RepixelLauncherTest {
         assertTrue(defaultLauncherClicked)
         composeRule.onNodeWithTag("about_repixel_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_back_button").performClick()
-        composeRule.onNodeWithTag("settings_category_layout").assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_home_only_card").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -5314,8 +5316,7 @@ class RepixelLauncherTest {
             }
         }
 
-        // Navigate to Layout ("Diseño") sub-screen
-        composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
+        // Mode cards and grid selector are rendered directly at the top of Main Settings
         composeRule.waitForIdle()
 
         val drawerCardBounds = composeRule.onNodeWithTag("mode_app_drawer_card").getBoundsInRoot()
@@ -5334,6 +5335,12 @@ class RepixelLauncherTest {
         assertTrue((drawerCardBounds.bottom.value - drawerCardBounds.top.value) >= 119.5f)
         assertTrue(descCardBounds.top.value > drawerCardBounds.bottom.value)
 
+        // Both cards display wireframe phone previews; only App Drawer preview shows the drawer hint
+        composeRule.onNodeWithTag("mode_app_drawer_card_preview", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_app_drawer_card_preview_drawer_hint", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_home_only_card_preview", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("mode_home_only_card_preview_drawer_hint", useUnmergedTree = true).assertDoesNotExist()
+
         // Initially APP_DRAWER is selected: only its checkmark and description are shown
         composeRule.onNodeWithTag("mode_app_drawer_card_check", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mode_home_only_card_check", useUnmergedTree = true).assertDoesNotExist()
@@ -5350,7 +5357,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("mode_app_drawer_card_check", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithText(homeOnlyDesc).assertIsDisplayed()
         composeRule.onNodeWithText(drawerDesc).assertDoesNotExist()
-        composeRule.onNodeWithTag("grid_5x6_option").assertIsDisplayed()
+        composeRule.onNodeWithTag("grid_5x6_option").performScrollTo().assertIsDisplayed()
     }
 
     @Test

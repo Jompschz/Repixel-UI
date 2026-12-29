@@ -6,12 +6,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,7 +41,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
@@ -52,7 +54,6 @@ import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,12 +66,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -103,6 +108,7 @@ import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
+import com.example.ui.components.toComposeShape
 import com.example.ui.components.rei.BaseShapePicker
 import com.example.ui.components.rei.ReiAccentShapesPicker
 import com.example.ui.components.rei.ReiCategoryShapesExpandableSection
@@ -114,14 +120,10 @@ import com.example.ui.theme.HaloVibrantPeriwinkle
 import kotlin.math.roundToInt
 
 @Composable
-internal fun LayoutSettingsContent(
+internal fun LauncherModeSelectorSection(
     currentMode: LauncherMode,
-    currentGridSize: HomeGridSize,
     onSelectMode: (LauncherMode) -> Unit,
-    onSelectGridSize: (HomeGridSize) -> Unit,
 ) {
-    SettingsSectionLabel(stringResource(R.string.settings_section_home_mode))
-
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -131,7 +133,7 @@ internal fun LayoutSettingsContent(
         ) {
             LauncherModeCard(
                 title = stringResource(R.string.mode_app_drawer_title),
-                icon = Icons.Rounded.Apps,
+                mode = LauncherMode.APP_DRAWER,
                 selected = currentMode == LauncherMode.APP_DRAWER,
                 onClick = { onSelectMode(LauncherMode.APP_DRAWER) },
                 testTag = "mode_app_drawer_card",
@@ -142,7 +144,7 @@ internal fun LayoutSettingsContent(
 
             LauncherModeCard(
                 title = stringResource(R.string.mode_home_only_title),
-                icon = Icons.Rounded.ViewCarousel,
+                mode = LauncherMode.HOME_ONLY,
                 selected = currentMode == LauncherMode.HOME_ONLY,
                 onClick = { onSelectMode(LauncherMode.HOME_ONLY) },
                 testTag = "mode_home_only_card",
@@ -156,14 +158,6 @@ internal fun LayoutSettingsContent(
 
         LauncherModeDescriptionCard(currentMode = currentMode)
     }
-
-    Spacer(modifier = Modifier.height(4.dp))
-    SettingsSectionLabel(stringResource(R.string.settings_section_grid))
-
-    HomeGridSelectorCard(
-        currentGridSize = currentGridSize,
-        onSelectGridSize = onSelectGridSize,
-    )
 }
 
 @Composable
@@ -1637,73 +1631,60 @@ internal fun SettingsToggleCard(
 }
 
 @Composable
-private fun HomeGridSelectorCard(
+internal fun HomeGridSelectorCard(
     currentGridSize: HomeGridSize,
     onSelectGridSize: (HomeGridSize) -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_grid_selector_card"),
     ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                SettingsIconBadge(Icons.Rounded.GridView)
-                Text(
-                    text = stringResource(R.string.settings_grid_desc),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            val options = listOf(
+                Triple(HomeGridSize.GRID_4X6, stringResource(R.string.grid_4x6_label), "grid_4x6_option"),
+                Triple(HomeGridSize.GRID_4X7, stringResource(R.string.grid_4x7_label), "grid_4x7_option"),
+                Triple(HomeGridSize.GRID_5X6, stringResource(R.string.grid_5x6_label), "grid_5x6_option"),
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                val options = listOf(
-                    Triple(HomeGridSize.GRID_4X6, stringResource(R.string.grid_4x6_label), "grid_4x6_option"),
-                    Triple(HomeGridSize.GRID_4X7, stringResource(R.string.grid_4x7_label), "grid_4x7_option"),
-                    Triple(HomeGridSize.GRID_5X6, stringResource(R.string.grid_5x6_label), "grid_5x6_option"),
-                )
-
-                options.forEach { (grid, label, tag) ->
-                    val selected = currentGridSize == grid
-                    Surface(
-                        onClick = { onSelectGridSize(grid) },
-                        shape = RoundedCornerShape(22.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .testTag(tag),
+            options.forEach { (grid, label, tag) ->
+                val selected = currentGridSize == grid
+                Surface(
+                    onClick = { onSelectGridSize(grid) },
+                    shape = RoundedCornerShape(22.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(52.dp)
+                        .testTag(tag),
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -2164,34 +2145,65 @@ private fun DefaultLauncherCard(
 @Composable
 private fun LauncherModeCard(
     title: String,
-    icon: ImageVector,
+    mode: LauncherMode,
     selected: Boolean,
     onClick: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLowest
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val iconBadgeColor = if (selected) {
-        MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
+    val colorTransitionSpec = tween<Color>(durationMillis = 220)
+    val containerColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        animationSpec = colorTransitionSpec,
+        label = "mode_card_container_color",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = colorTransitionSpec,
+        label = "mode_card_content_color",
+    )
+    val previewFrameColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        animationSpec = colorTransitionSpec,
+        label = "mode_card_preview_frame_color",
+    )
+    val previewScreenColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
+        animationSpec = colorTransitionSpec,
+        label = "mode_card_preview_screen_color",
+    )
+    val previewGlyphColor by animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = colorTransitionSpec,
+        label = "mode_card_preview_glyph_color",
+    )
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         color = containerColor,
         modifier = modifier
-            .heightIn(min = 120.dp)
+            .heightIn(min = 148.dp)
             .testTag(testTag),
     ) {
         Box(
@@ -2218,20 +2230,13 @@ private fun LauncherModeCard(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = iconBadgeColor,
-                    modifier = Modifier.size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
+                LauncherModeWireframePreview(
+                    mode = mode,
+                    frameColor = previewFrameColor,
+                    screenColor = previewScreenColor,
+                    glyphColor = previewGlyphColor,
+                    testTag = "${testTag}_preview",
+                )
 
                 Text(
                     text = title,
@@ -2241,6 +2246,173 @@ private fun LauncherModeCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LauncherModeWireframePreview(
+    mode: LauncherMode,
+    frameColor: Color,
+    screenColor: Color,
+    glyphColor: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+) {
+    val squircleShape = remember { IconShape.SQUIRCLE.toComposeShape() }
+
+    Box(
+        modifier = modifier
+            .size(width = 50.dp, height = 76.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(frameColor)
+            .padding(horizontal = 3.5.dp, vertical = 3.5.dp)
+            .testTag(testTag),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(12.dp)
+                    .height(2.dp)
+                    .clip(CircleShape)
+                    .background(glyphColor.copy(alpha = 0.36f)),
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.5.dp))
+                    .background(screenColor)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+            ) {
+                if (mode == LauncherMode.APP_DRAWER) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            repeat(2) { rowIndex ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    repeat(3) { colIndex ->
+                                        val iconAlpha = if ((rowIndex + colIndex) % 2 == 0) 0.78f else 0.52f
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(squircleShape)
+                                                .background(glyphColor.copy(alpha = iconAlpha)),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(CircleShape)
+                                    .background(glyphColor.copy(alpha = 0.16f))
+                                    .padding(horizontal = 3.5.dp, vertical = 2.5.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    repeat(3) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(5.dp)
+                                                .clip(squircleShape)
+                                                .background(glyphColor.copy(alpha = 0.85f)),
+                                        )
+                                    }
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                    .background(glyphColor.copy(alpha = 0.11f))
+                                    .padding(vertical = 2.dp)
+                                    .testTag("${testTag}_drawer_hint"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.5.dp),
+                                ) {
+                                    Canvas(modifier = Modifier.size(width = 7.dp, height = 3.dp)) {
+                                        val strokeWidth = 1.2.dp.toPx()
+                                        val chevronColor = glyphColor.copy(alpha = 0.65f)
+                                        val midX = size.width / 2f
+                                        drawLine(
+                                            color = chevronColor,
+                                            start = Offset(0f, size.height),
+                                            end = Offset(midX, 0f),
+                                            strokeWidth = strokeWidth,
+                                            cap = StrokeCap.Round,
+                                        )
+                                        drawLine(
+                                            color = chevronColor,
+                                            start = Offset(midX, 0f),
+                                            end = Offset(size.width, size.height),
+                                            strokeWidth = strokeWidth,
+                                            cap = StrokeCap.Round,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(14.dp)
+                                            .height(2.dp)
+                                            .clip(CircleShape)
+                                            .background(glyphColor.copy(alpha = 0.72f)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        repeat(4) { rowIndex ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                repeat(3) { colIndex ->
+                                    val iconAlpha = if ((rowIndex + colIndex) % 2 == 0) 0.78f else 0.54f
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(squircleShape)
+                                            .background(glyphColor.copy(alpha = iconAlpha)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

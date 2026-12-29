@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Settings
@@ -113,7 +112,6 @@ import kotlin.math.roundToInt
 
 enum class SettingsRoute {
     MAIN,
-    LAYOUT,
     ICONS_APPEARANCE,
     DOCK_SEARCH,
     AURA,
@@ -260,18 +258,11 @@ fun SettingsScreen(
 
     val topBarTitle = when (currentRoute) {
         SettingsRoute.MAIN -> stringResource(R.string.settings_title)
-        SettingsRoute.LAYOUT -> stringResource(R.string.settings_category_layout_title)
         SettingsRoute.ICONS_APPEARANCE -> stringResource(R.string.settings_category_icons_title)
         SettingsRoute.DOCK_SEARCH -> stringResource(R.string.settings_category_dock_search_title)
         SettingsRoute.AURA -> stringResource(R.string.settings_category_aura_title)
         SettingsRoute.PIXEL_EDGE -> stringResource(R.string.settings_category_pixel_edge_title)
         SettingsRoute.SYSTEM -> stringResource(R.string.settings_category_system_title)
-    }
-
-    val topBarSubtitle = if (currentRoute == SettingsRoute.MAIN) {
-        stringResource(R.string.settings_subtitle)
-    } else {
-        null
     }
 
     Column(
@@ -285,7 +276,6 @@ fun SettingsScreen(
     ) {
         SettingsTopBar(
             title = topBarTitle,
-            subtitle = topBarSubtitle,
             onBack = handleBack,
         )
 
@@ -322,6 +312,20 @@ fun SettingsScreen(
                     when (route) {
                         SettingsRoute.MAIN -> {
                             SettingsMainMenu(
+                                currentMode = currentMode,
+                                currentGridSize = currentGridSize,
+                                onSelectMode = { mode ->
+                                    if (currentMode != mode) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onSelectMode(mode)
+                                    }
+                                },
+                                onSelectGridSize = { grid ->
+                                    if (currentGridSize != grid) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onSelectGridSize(grid)
+                                    }
+                                },
                                 pixelEdgeEnabled = pixelEdgeEnabled,
                                 showOutdatedBlurBanner = realBlurEnabled && isBlurWallpaperOutdated,
                                 onUpdateOutdatedBlur = launchBlurCaptureFlow,
@@ -374,25 +378,6 @@ fun SettingsScreen(
                                 onNavigate = { target ->
                                     RepixelHaptics.performSubtleTick(view, haptic)
                                     setRoute(target)
-                                },
-                            )
-                        }
-
-                        SettingsRoute.LAYOUT -> {
-                            LayoutSettingsContent(
-                                currentMode = currentMode,
-                                currentGridSize = currentGridSize,
-                                onSelectMode = { mode ->
-                                    if (currentMode != mode) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onSelectMode(mode)
-                                    }
-                                },
-                                onSelectGridSize = { grid ->
-                                    if (currentGridSize != grid) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onSelectGridSize(grid)
-                                    }
                                 },
                             )
                         }
@@ -648,7 +633,6 @@ fun SettingsScreen(
 @Composable
 private fun SettingsTopBar(
     title: String,
-    subtitle: String?,
     onBack: () -> Unit,
 ) {
     Row(
@@ -673,25 +657,21 @@ private fun SettingsTopBar(
             )
         }
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
 private fun SettingsMainMenu(
+    currentMode: LauncherMode,
+    currentGridSize: HomeGridSize,
+    onSelectMode: (LauncherMode) -> Unit,
+    onSelectGridSize: (HomeGridSize) -> Unit,
     pixelEdgeEnabled: Boolean,
     showOutdatedBlurBanner: Boolean = false,
     onUpdateOutdatedBlur: () -> Unit = {},
@@ -717,13 +697,19 @@ private fun SettingsMainMenu(
         )
     }
 
-    SettingsCategoryCard(
-        title = stringResource(R.string.settings_category_layout_title),
-        subtitle = stringResource(R.string.settings_category_layout_desc),
-        icon = Icons.Rounded.GridView,
-        onClick = { onNavigate(SettingsRoute.LAYOUT) },
-        testTag = "settings_category_layout",
+    LauncherModeSelectorSection(
+        currentMode = currentMode,
+        onSelectMode = onSelectMode,
     )
+
+    SettingsSectionLabel(stringResource(R.string.settings_section_grid))
+
+    HomeGridSelectorCard(
+        currentGridSize = currentGridSize,
+        onSelectGridSize = onSelectGridSize,
+    )
+
+    Spacer(modifier = Modifier.height(2.dp))
 
     SettingsCategoryCard(
         title = stringResource(R.string.settings_category_icons_title),
