@@ -8,6 +8,8 @@ import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -333,6 +335,96 @@ class RepixelWidgetHost(context: Context) {
         viewCache.clear()
         boundInfoCache.clear()
         unboundIdCache.clear()
+    }
+
+    /**
+     * Captures a snapshot bitmap of a currently laid-out [RepixelAppWidgetHostView] so the
+     * floating drag overlay can glide the real widget visuals smoothly under the finger.
+     *
+     * Uses a hardware-accelerated [android.graphics.RenderNode] + [android.graphics.HardwareRenderer]
+     * on API 29+ so Material 3 [android.graphics.drawable.RippleDrawable] (`STYLE_PATTERNED`) and
+     * hardware bitmaps inside widgets never hit a software Canvas. Returns `null` if the view is
+     * absent, unmeasured, empty, or capture fails.
+     */
+    fun captureWidgetSnapshot(appWidgetId: Int): Bitmap? {
+        val hostView = viewCache[appWidgetId] ?: return null
+        val w = hostView.width
+        val h = hostView.height
+        if (w <= 0 || h <= 0 || hostView.childCount == 0) return null
+        hostView.jumpDrawablesToCurrentState()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            captureHostViewHardware(hostView, w, h)
+        } else {
+            runCatching {
+                val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                hostView.draw(canvas)
+                bitmap
+            }.getOrNull()
+        }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun captureHostViewHardware(hostView: View, w: Int, h: Int): Bitmap? {
+        if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return null
+        var imageReader: android.media.ImageReader? = null
+        var renderer: android.graphics.HardwareRenderer? = null
+        var image: android.media.Image? = null
+        return try {
+            val renderNode = android.graphics.RenderNode("repixel_widget_snapshot").apply {
+                setPosition(0, 0, w, h)
+            }
+            val recordingCanvas = renderNode.beginRecording(w, h)
+            try {
+                hostView.draw(recordingCanvas)
+            } finally {
+                renderNode.endRecording()
+            }
+
+            imageReader = android.media.ImageReader.newInstance(
+                w,
+                h,
+                android.graphics.PixelFormat.RGBA_8888,
+                1,
+            )
+            renderer = android.graphics.HardwareRenderer().apply {
+                setSurface(imageReader.surface)
+                setContentRoot(renderNode)
+                setLightSourceAlpha(0f, 0f)
+            }
+            val syncResult = renderer.createRenderRequest()
+                .setWaitForPresent(true)
+                .syncAndDraw()
+            if (syncResult != android.graphics.HardwareRenderer.SYNC_OK &&
+                syncResult != android.graphics.HardwareRenderer.SYNC_REDRAW_REQUESTED
+            ) {
+                return null
+            }
+
+            image = imageReader.acquireLatestImage() ?: return null
+            val plane = image.planes.firstOrNull() ?: return null
+            val buffer = plane.buffer
+            val pixelStride = plane.pixelStride
+            val rowStride = plane.rowStride
+            if (pixelStride <= 0 || rowStride < w * pixelStride) return null
+            val rowPadding = rowStride - pixelStride * w
+            val paddedWidth = w + rowPadding / pixelStride
+            val paddedBitmap = Bitmap.createBitmap(paddedWidth, h, Bitmap.Config.ARGB_8888)
+            paddedBitmap.copyPixelsFromBuffer(buffer)
+            if (paddedWidth == w) {
+                paddedBitmap
+            } else {
+                val cropped = Bitmap.createBitmap(paddedBitmap, 0, 0, w, h)
+                paddedBitmap.recycle()
+                cropped
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { image?.close() }
+            runCatching { renderer?.destroy() }
+            runCatching { imageReader?.close() }
+        }
     }
 
     fun getInstalledProvidersForPackage(

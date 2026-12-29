@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -158,6 +159,7 @@ fun HomeWithDrawerScreen(
     widgetDragFingerPosition: Offset = Offset.Zero,
     widgetDragFingerPositionProvider: (() -> Offset)? = null,
     activeDraggingWidgetId: String? = null,
+    landingWidgetId: String? = null,
     widgetDragState: WidgetDragState = WidgetDragState(),
     onRegisterHomeGridMetrics: (HomeGridLayoutMetrics) -> Unit = {},
     onStartWidgetDrag: (CellItem.Widget, Offset, Offset) -> Unit = { _, _, _ -> },
@@ -731,6 +733,16 @@ fun HomeWithDrawerScreen(
                                                             actualColumnSpacing * (safeSpanX - 1)
                                                         val widgetHeight = actualRowHeight * safeSpanY
                                                         val isBeingDragged = isWidgetDragging && widget.id == activeDraggingWidgetId
+                                                        val isAttenuatedForDrag = isBeingDragged ||
+                                                            (landingWidgetId != null && widget.id == landingWidgetId)
+                                                        val widgetCellAlpha by animateFloatAsState(
+                                                            targetValue = if (isAttenuatedForDrag) 0.18f else 1f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.85f,
+                                                                stiffness = Spring.StiffnessMedium,
+                                                            ),
+                                                            label = "home_drawer_widget_drag_alpha",
+                                                        )
                                                         WidgetGridHostCell(
                                                             widget = widget,
                                                             widthDp = widgetWidth,
@@ -753,7 +765,8 @@ fun HomeWithDrawerScreen(
                                                                         y = (cellStepYPx * safeRow).roundToInt(),
                                                                     )
                                                                 }
-                                                                .size(width = widgetWidth, height = widgetHeight),
+                                                                .size(width = widgetWidth, height = widgetHeight)
+                                                                .graphicsLayer { alpha = widgetCellAlpha },
                                                         )
                                                     }
                                                 }

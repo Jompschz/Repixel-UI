@@ -110,6 +110,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -210,6 +211,8 @@ import com.example.ui.components.RemoveFromHomeDropZone
 import com.example.ui.components.SEARCH_BAR_RESERVED_HEIGHT
 import com.example.ui.components.UnifiedSearchBar
 import com.example.ui.components.WidgetContextMenu
+import com.example.ui.components.WidgetDragPreviewOverlay
+import com.example.ui.components.WidgetLandingOverlayState
 import com.example.ui.components.WidgetPickerOption
 import com.example.ui.components.WidgetResizeFrameOverlay
 import com.example.ui.components.computeWidgetDropAnchor
@@ -1086,6 +1089,8 @@ fun RepixelLauncherRoot(
     var previewItemsForWidget by remember { mutableStateOf<List<ResolvedHomeItem>?>(null) }
     var widgetDragState by remember { mutableStateOf(WidgetDragState()) }
     var widgetDragFingerPosition by remember { mutableStateOf(Offset.Zero) }
+    var widgetDragSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    var widgetLandingState by remember { mutableStateOf<WidgetLandingOverlayState?>(null) }
     var lastValidWidgetDragAnchor by remember { mutableStateOf<Triple<Int, Int, Int>?>(null) }
     var homeGridMetrics by remember { mutableStateOf(HomeGridLayoutMetrics()) }
     var becomeWidgetPickerTarget by remember { mutableStateOf<Pair<AppInfo, HomeItemPlacement?>?>(null) }
@@ -1142,6 +1147,8 @@ fun RepixelLauncherRoot(
             }
             widgetDragState = WidgetDragState()
             widgetDragFingerPosition = Offset.Zero
+            widgetDragSnapshot = null
+            widgetLandingState = null
             lastValidWidgetDragAnchor = null
         }
         if (!debugFlags.experimentalWidgetsEnabled ||
@@ -2040,12 +2047,15 @@ fun RepixelLauncherRoot(
         ) {
             return
         }
+        val capturedSnapshot = widgetHost?.captureWidgetSnapshot(widget.appWidgetId)?.asImageBitmap()
         Snapshot.withMutableSnapshot {
             homeContextMenuState = null
             widgetContextMenuState = null
             activeResizeWidgetId = null
             activeDraggingItemId = null
             landingOverlayState = null
+            widgetLandingState = null
+            widgetDragSnapshot = capturedSnapshot
             previewWidgetOverride = widget
             previewItemsForWidget = null
             lastValidWidgetDragAnchor = Triple(widget.page, widget.col, widget.row)
@@ -2095,6 +2105,35 @@ fun RepixelLauncherRoot(
         } else {
             null
         }
+        val metrics = homeGridMetrics
+        val landingOverlay = if (dragged != null &&
+            finalAnchor != null &&
+            metrics.isValid &&
+            finalAnchor.first == currentHomePage
+        ) {
+            val startTopLeft = releaseRootPos - snapshot.pointerGrabOffsetInWidget
+            val cellStepXPx = metrics.cellWidthPx + metrics.columnSpacingPx
+            val targetTopLeft = Offset(
+                x = metrics.gridBoundsInRoot.left + cellStepXPx * finalAnchor.second,
+                y = metrics.gridBoundsInRoot.top + metrics.rowHeightPx * finalAnchor.third,
+            )
+            if ((startTopLeft - targetTopLeft).getDistance() > 2f) {
+                WidgetLandingOverlayState(
+                    widget = dragged.copy(
+                        page = finalAnchor.first,
+                        col = finalAnchor.second,
+                        row = finalAnchor.third,
+                    ),
+                    startTopLeftPx = startTopLeft,
+                    targetTopLeftPx = targetTopLeft,
+                    snapshotBitmap = widgetDragSnapshot,
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
         Snapshot.withMutableSnapshot {
             if (cascadedPreview != null &&
                 snapshot.isDropValid &&
@@ -2104,6 +2143,10 @@ fun RepixelLauncherRoot(
             }
             if (committedWidgetsSnapshot != null) {
                 committedOverrideWidgets = committedWidgetsSnapshot
+            }
+            widgetLandingState = landingOverlay
+            if (landingOverlay == null) {
+                widgetDragSnapshot = null
             }
             widgetDragState = WidgetDragState()
             widgetDragFingerPosition = Offset.Zero
@@ -2133,6 +2176,8 @@ fun RepixelLauncherRoot(
         Snapshot.withMutableSnapshot {
             widgetDragState = WidgetDragState()
             widgetDragFingerPosition = Offset.Zero
+            widgetDragSnapshot = null
+            widgetLandingState = null
             previewWidgetOverride = null
             previewItemsForWidget = null
             lastValidWidgetDragAnchor = null
@@ -2712,6 +2757,11 @@ fun RepixelLauncherRoot(
                             } else {
                                 null
                             },
+                            landingWidgetId = if (debugFlags.experimentalWidgetsEnabled) {
+                                widgetLandingState?.widget?.id
+                            } else {
+                                null
+                            },
                             widgetDragState = if (debugFlags.experimentalWidgetsEnabled) {
                                 widgetDragState
                             } else {
@@ -2886,6 +2936,11 @@ fun RepixelLauncherRoot(
                             widgetDragFingerPositionProvider = { widgetDragFingerPosition },
                             activeDraggingWidgetId = if (debugFlags.experimentalWidgetsEnabled && widgetDragState.isDragging) {
                                 widgetDragState.draggedWidget?.id
+                            } else {
+                                null
+                            },
+                            landingWidgetId = if (debugFlags.experimentalWidgetsEnabled) {
+                                widgetLandingState?.widget?.id
                             } else {
                                 null
                             },
@@ -3784,6 +3839,32 @@ fun RepixelLauncherRoot(
                         RepixelHaptics.performSubtleTick(view, haptic)
                     },
                 )
+            }
+        }
+
+        val activeWidgetLanding = widgetLandingState
+        val showWidgetDragOverlay = debugFlags.experimentalWidgetsEnabled &&
+            !uiState.isSettingsOpen &&
+            !uiState.isDrawerOpen &&
+            homeGridMetrics.isValid &&
+            ((widgetDragState.isDragging && widgetDragState.draggedWidget != null) || activeWidgetLanding != null)
+        if (showWidgetDragOverlay) {
+            val widgetOverlayKey = widgetDragState.draggedWidget?.id ?: activeWidgetLanding?.widget?.id
+            if (widgetOverlayKey != null) {
+                key(widgetOverlayKey) {
+                    WidgetDragPreviewOverlay(
+                        dragState = widgetDragState,
+                        gridMetrics = homeGridMetrics,
+                        getCachedIcon = getCachedIcon,
+                        fingerPositionProvider = { widgetDragFingerPosition },
+                        snapshotBitmap = widgetDragSnapshot,
+                        landingState = activeWidgetLanding,
+                        onLandingComplete = {
+                            widgetLandingState = null
+                            widgetDragSnapshot = null
+                        },
+                    )
+                }
             }
         }
 
