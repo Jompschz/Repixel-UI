@@ -45,7 +45,6 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoSizeSelectLarge
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shuffle
@@ -175,8 +174,7 @@ internal fun IconsAppearanceSettingsContent(
     showDrawerAppLabels: Boolean = true,
     enhancedIconsEnabled: Boolean,
     themedIconsEnabled: Boolean = false,
-    dynamicIconsEnabled: Boolean = false,
-    iconBevelEnabled: Boolean = true,
+    iconBevelEnabled: Boolean = false,
     currentBevelStrength: IconBevelStrength,
     bevelSoftGlowEnabled: Boolean,
     currentThemeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -189,9 +187,7 @@ internal fun IconsAppearanceSettingsContent(
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
-    onToggleEnhancedIcons: (Boolean) -> Unit,
     onToggleThemedIcons: (Boolean) -> Unit = {},
-    onToggleDynamicIcons: (Boolean) -> Unit = {},
     onToggleBevelEnabled: (Boolean) -> Unit = {},
     onSelectBevelStrength: (IconBevelStrength) -> Unit,
     onToggleBevelSoftGlow: (Boolean) -> Unit,
@@ -261,11 +257,6 @@ internal fun IconsAppearanceSettingsContent(
         switchTestTag = "show_drawer_labels_switch",
     )
 
-    EnhancedIconsCard(
-        enabled = enhancedIconsEnabled,
-        onToggleEnabled = onToggleEnhancedIcons,
-    )
-
     IconBevelsCard(
         enabled = iconBevelEnabled,
         currentBevelStrength = currentBevelStrength,
@@ -283,16 +274,6 @@ internal fun IconsAppearanceSettingsContent(
         onCheckedChange = onToggleThemedIcons,
         cardTestTag = "themed_icons_card",
         switchTestTag = "themed_icons_switch",
-    )
-
-    SettingsToggleCard(
-        title = stringResource(R.string.settings_dynamic_icons_title),
-        description = stringResource(R.string.settings_dynamic_icons_desc),
-        icon = Icons.Rounded.Schedule,
-        checked = dynamicIconsEnabled,
-        onCheckedChange = onToggleDynamicIcons,
-        cardTestTag = "dynamic_icons_card",
-        switchTestTag = "dynamic_icons_switch",
     )
 
     Spacer(modifier = Modifier.height(4.dp))
@@ -697,56 +678,6 @@ private fun WallpaperBlurFallbackCard(
                 }
             }
 
-        }
-    }
-}
-
-@Composable
-private fun EnhancedIconsCard(
-    enabled: Boolean,
-    onToggleEnabled: (Boolean) -> Unit,
-) {
-    val toggleTitle = stringResource(R.string.settings_enhanced_icons_title)
-
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("enhanced_icons_card"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .clickable { onToggleEnabled(!enabled) }
-                .padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            SettingsIconBadge(Icons.Rounded.AutoAwesome)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = toggleTitle,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.settings_enhanced_icons_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            ExpressiveSwitch(
-                checked = enabled,
-                onCheckedChange = onToggleEnabled,
-                modifier = Modifier
-                    .semantics { contentDescription = toggleTitle }
-                    .testTag("enhanced_icons_switch"),
-            )
         }
     }
 }

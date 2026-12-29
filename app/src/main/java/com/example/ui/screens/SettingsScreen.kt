@@ -12,6 +12,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -156,7 +158,7 @@ fun SettingsScreen(
     onToggleThemedIcons: (Boolean) -> Unit = {},
     dynamicIconsEnabled: Boolean = false,
     onToggleDynamicIcons: (Boolean) -> Unit = {},
-    iconBevelEnabled: Boolean = true,
+    iconBevelEnabled: Boolean = false,
     onToggleBevelEnabled: (Boolean) -> Unit = {},
     iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
@@ -195,7 +197,7 @@ fun SettingsScreen(
     onDeleteReiCategoryRule: (String) -> Unit = {},
     reiShapePhysicsEnabled: Boolean = false,
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
-    reiBaseShapeProbability: Int = 80,
+    reiBaseShapeProbability: Int = 90,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
@@ -355,6 +357,20 @@ fun SettingsScreen(
                                         onToggleExperimentalWidgets(enabled)
                                     }
                                 },
+                                enhancedIconsEnabled = enhancedIconsEnabled,
+                                onToggleEnhancedIcons = { enabled ->
+                                    if (enhancedIconsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleEnhancedIcons(enabled)
+                                    }
+                                },
+                                dynamicIconsEnabled = dynamicIconsEnabled,
+                                onToggleDynamicIcons = { enabled ->
+                                    if (dynamicIconsEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleDynamicIcons(enabled)
+                                    }
+                                },
                                 onNavigate = { target ->
                                     RepixelHaptics.performSubtleTick(view, haptic)
                                     setRoute(target)
@@ -389,7 +405,6 @@ fun SettingsScreen(
                                 showDrawerAppLabels = showDrawerAppLabels,
                                 enhancedIconsEnabled = enhancedIconsEnabled,
                                 themedIconsEnabled = themedIconsEnabled,
-                                dynamicIconsEnabled = dynamicIconsEnabled,
                                 iconBevelEnabled = iconBevelEnabled,
                                 currentBevelStrength = iconBevelStrength,
                                 bevelSoftGlowEnabled = iconBevelSoftGlowEnabled,
@@ -418,22 +433,10 @@ fun SettingsScreen(
                                         onToggleShowDrawerLabels(enabled)
                                     }
                                 },
-                                onToggleEnhancedIcons = { enabled ->
-                                    if (enhancedIconsEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleEnhancedIcons(enabled)
-                                    }
-                                },
                                 onToggleThemedIcons = { enabled ->
                                     if (themedIconsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleThemedIcons(enabled)
-                                    }
-                                },
-                                onToggleDynamicIcons = { enabled ->
-                                    if (dynamicIconsEnabled != enabled) {
-                                        RepixelHaptics.performModeSwitch(view, haptic)
-                                        onToggleDynamicIcons(enabled)
                                     }
                                 },
                                 onToggleBevelEnabled = { enabled ->
@@ -694,12 +697,16 @@ private fun SettingsMainMenu(
     onUpdateOutdatedBlur: () -> Unit = {},
     onDismissOutdatedBlur: () -> Unit = {},
     onTogglePixelEdge: (Boolean) -> Unit,
-    reiBaseShapeProbability: Int = 80,
+    reiBaseShapeProbability: Int = 90,
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    enhancedIconsEnabled: Boolean = true,
+    onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    dynamicIconsEnabled: Boolean = false,
+    onToggleDynamicIcons: (Boolean) -> Unit = {},
     onNavigate: (SettingsRoute) -> Unit,
 ) {
     if (showOutdatedBlurBanner) {
@@ -821,6 +828,10 @@ private fun SettingsMainMenu(
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
+        enhancedIconsEnabled = enhancedIconsEnabled,
+        onToggleEnhancedIcons = onToggleEnhancedIcons,
+        dynamicIconsEnabled = dynamicIconsEnabled,
+        onToggleDynamicIcons = onToggleDynamicIcons,
     )
     SettingsCategoryCard(
         title = stringResource(R.string.settings_debug_logs_title),
@@ -1000,6 +1011,10 @@ private fun ReiDebugSettingsCard(
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    enhancedIconsEnabled: Boolean = true,
+    onToggleEnhancedIcons: (Boolean) -> Unit = {},
+    dynamicIconsEnabled: Boolean = false,
+    onToggleDynamicIcons: (Boolean) -> Unit = {},
 ) {
     val probabilityLabel = stringResource(
         R.string.settings_debug_rei_base_prob,
@@ -1225,6 +1240,76 @@ private fun ReiDebugSettingsCard(
                     modifier = Modifier
                         .semantics { contentDescription = experimentalWidgetsTitle }
                         .testTag("debug_experimental_widgets_switch"),
+                )
+            }
+
+            val enhancedIconsTitle = stringResource(R.string.settings_enhanced_icons_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleEnhancedIcons(!enhancedIconsEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("enhanced_icons_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = enhancedIconsTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_enhanced_icons_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = enhancedIconsEnabled,
+                    onCheckedChange = onToggleEnhancedIcons,
+                    modifier = Modifier
+                        .semantics { contentDescription = enhancedIconsTitle }
+                        .testTag("enhanced_icons_switch"),
+                )
+            }
+
+            val dynamicIconsTitle = stringResource(R.string.settings_dynamic_icons_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleDynamicIcons(!dynamicIconsEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("dynamic_icons_card"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = dynamicIconsTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_dynamic_icons_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = dynamicIconsEnabled,
+                    onCheckedChange = onToggleDynamicIcons,
+                    modifier = Modifier
+                        .semantics { contentDescription = dynamicIconsTitle }
+                        .testTag("dynamic_icons_switch"),
                 )
             }
         }

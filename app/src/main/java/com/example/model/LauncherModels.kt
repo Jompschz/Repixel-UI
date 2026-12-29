@@ -494,7 +494,7 @@ data class LauncherUiState(
     val enhancedIconsEnabled: Boolean = true,
     val themedIconsEnabled: Boolean = false,
     val dynamicIconsEnabled: Boolean = false,
-    val iconBevelEnabled: Boolean = true,
+    val iconBevelEnabled: Boolean = false,
     val iconBevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     val iconBevelSoftGlowEnabled: Boolean = false,
     val showDockBackground: Boolean = false,

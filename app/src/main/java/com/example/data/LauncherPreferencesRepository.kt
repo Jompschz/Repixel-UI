@@ -109,7 +109,7 @@ class LauncherPreferencesRepository(private val context: Context) {
     }
 
     val iconBevelEnabled: Flow<Boolean> = context.repixelDataStore.data.map { prefs ->
-        prefs[Keys.ICON_BEVEL_ENABLED] ?: true
+        prefs[Keys.ICON_BEVEL_ENABLED] ?: false
     }
 
     val iconBevelStrength: Flow<IconBevelStrength> = context.repixelDataStore.data.map { prefs ->

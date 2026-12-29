@@ -493,7 +493,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = true,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onToggleThemedIcons = { themedEnabled = it },
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
@@ -755,12 +754,12 @@ class IconShapeMorphingTest {
     @Test
     fun resolveReiIconShape_isDeterministicAndIsolatesNormalVsReiCustomMaps() {
         val seed = 123456789L
-        val packages = (1..24).map { "com.example.package$it" }
+        val packages = (1..80).map { "com.example.package$it" }
         val firstRun = packages.map { resolveReiIconShape(it, seed) }
         val secondRun = packages.map { resolveReiIconShape(it, seed) }
         assertEquals(firstRun, secondRun)
         assertTrue(
-            "Expected REI to assign multiple distinct shapes across 24 apps",
+            "Expected REI to assign multiple distinct shapes across 80 apps",
             firstRun.toSet().size >= 4,
         )
 
@@ -890,7 +889,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = true,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -1052,7 +1050,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val initialVm = LauncherViewModel(app)
-        assertEquals(80, initialVm.reiBaseShapeProbability.value)
+        assertEquals(90, initialVm.reiBaseShapeProbability.value)
 
         initialVm.setReiBaseShapeProbability(75)
         assertEquals(75, initialVm.reiBaseShapeProbability.value)
@@ -1565,7 +1563,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = true,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -1665,7 +1662,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = true,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -1794,7 +1790,7 @@ class IconShapeMorphingTest {
             .commit()
 
         val vm = LauncherViewModel(app)
-        assertEquals(0.70f, vm.debugFlags.value.optimizedDrawerOpacity, 0.0001f)
+        assertEquals(0.90f, vm.debugFlags.value.optimizedDrawerOpacity, 0.0001f)
 
         var debugFlagsState by mutableStateOf(vm.debugFlags.value)
         var isBlurConfigured by mutableStateOf(false)
@@ -1855,14 +1851,14 @@ class IconShapeMorphingTest {
             .assertIsDisplayed()
             .assertTextContains("Dock", substring = true)
 
-        // Configure blur -> slider enables, notice disappears, saved 70% resumes and can be updated
+        // Configure blur -> slider enables, notice disappears, saved 90% resumes and can be updated
         isBlurConfigured = true
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("debug_drawer_opacity_blur_notice").assertDoesNotExist()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
-            .assertTextEquals("Opacidad de superficies: 70%")
+            .assertTextEquals("Opacidad de superficies: 90%")
 
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
@@ -2146,7 +2142,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = false,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -2373,7 +2368,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = false,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -2559,7 +2553,6 @@ class IconShapeMorphingTest {
                         dynamicColorEnabled = false,
                         onSelectIconSize = {},
                         onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = {},
                         onSelectBevelStrength = {},
                         onToggleBevelSoftGlow = {},
                         onSelectThemeMode = {},
@@ -2849,38 +2842,51 @@ class IconShapeMorphingTest {
 
         composeRule.setContent {
             RepixelTheme(darkTheme = false, dynamicColor = false) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    IconsAppearanceSettingsContent(
-                        currentIconSizeOption = AppIconSizeOption.MEDIUM,
-                        showHomeAppLabels = true,
-                        enhancedIconsEnabled = enhancedIconsState,
-                        iconBevelEnabled = iconBevelState,
-                        currentBevelStrength = IconBevelStrength.LOW,
-                        bevelSoftGlowEnabled = false,
-                        currentThemeMode = ThemeMode.SYSTEM,
-                        dynamicColorEnabled = false,
-                        onSelectIconSize = {},
-                        onToggleShowHomeLabels = {},
-                        onToggleEnhancedIcons = { enhancedIconsState = it },
-                        onToggleBevelEnabled = { iconBevelState = it },
-                        onSelectBevelStrength = {},
-                        onToggleBevelSoftGlow = {},
-                        onSelectThemeMode = {},
-                        onToggleDynamicColor = {},
-                        isReiEnabled = reiEnabledState,
-                        onToggleRei = { reiEnabledState = it },
-                    )
-                }
+                SettingsScreen(
+                    currentMode = LauncherMode.APP_DRAWER,
+                    currentGridSize = HomeGridSize.GRID_4X6,
+                    currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    currentSearchSpherePosition = SearchSpherePosition.LEFT,
+                    hapticsEnabled = false,
+                    pixelEdgeEnabled = false,
+                    currentThemeMode = ThemeMode.SYSTEM,
+                    dynamicColorEnabled = false,
+                    isDefaultLauncher = true,
+                    dockCount = 4,
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleShowDockBackground = {},
+                    onSelectSearchSpherePosition = {},
+                    onToggleHaptics = {},
+                    onTogglePixelEdge = {},
+                    onSelectThemeMode = {},
+                    onToggleDynamicColor = {},
+                    onOpenDefaultLauncherSettings = {},
+                    onResetDock = {},
+                    onBack = {},
+                    enhancedIconsEnabled = enhancedIconsState,
+                    onToggleEnhancedIcons = { enhancedIconsState = it },
+                    iconBevelEnabled = iconBevelState,
+                    onToggleBevelEnabled = { iconBevelState = it },
+                    isReiEnabled = reiEnabledState,
+                    onToggleRei = { reiEnabledState = it },
+                )
             }
         }
 
         composeRule.waitForIdle()
-        // Enhanced OFF: Biseles switch remains enabled & ON, while REI switch is disabled & visually OFF
+        // Enhanced Icons toggle now lives in Debug on main settings
         composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().assertIsOff()
+
+        // Navigate to Icons & Appearance: Biseles switch remains enabled & ON, while REI switch is disabled & visually OFF
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("enhanced_icons_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dynamic_icons_card").assertDoesNotExist()
         composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().assertIsEnabled().assertIsOn()
         composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsNotEnabled().assertIsOff()
         composeRule.onNodeWithTag("rei_shuffle_button").assertDoesNotExist()
@@ -2891,10 +2897,15 @@ class IconShapeMorphingTest {
         assertFalse(iconBevelState)
         composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().assertIsOff()
 
-        // Turning Enhanced Icons back ON unlocks REI and restores the user's saved REI state
+        // Return to Debug, turn Enhanced Icons ON, then verify REI unlocks in Icons & Appearance
+        composeRule.onNodeWithTag("settings_back_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedIconsState)
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("rei_enabled_switch").performScrollTo().assertIsEnabled().assertIsOn()
     }
 

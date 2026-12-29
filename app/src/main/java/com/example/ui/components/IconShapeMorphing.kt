@@ -103,7 +103,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 const val DEFAULT_REI_SEED = 0x5245504958454C4CL
-const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
+const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
 
 val LocalGlobalIconShape = compositionLocalOf { IconShape.DEFAULT_BASE_SHAPE }
 

@@ -9,7 +9,7 @@ data class DebugFlags(
     val experimentalWidgetsEnabled: Boolean = DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
 ) {
     companion object {
-        const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.70f
+        const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val MIN_OPTIMIZED_DRAWER_OPACITY = 0.50f
         const val MAX_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val OPTIMIZED_DRAWER_OPACITY_STEP = 0.20f

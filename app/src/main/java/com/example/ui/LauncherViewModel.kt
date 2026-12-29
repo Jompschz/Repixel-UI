@@ -2827,7 +2827,7 @@ class LauncherViewModel(
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
         const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
-        const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 80
+        const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4
     }
 }

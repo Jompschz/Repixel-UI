@@ -74,7 +74,7 @@ data class OptimizedDrawerIconKey(
     val monetBgArgb: Int,
     val monetFgArgb: Int,
     val fallbackContainerArgb: Int,
-    val iconBevelEnabled: Boolean = true,
+    val iconBevelEnabled: Boolean = false,
     val monetAccentArgb: Int = DEFAULT_BEVEL_MONET_FALLBACK.toArgb(),
 )
 

@@ -1659,7 +1659,7 @@ private fun OptimizedDrawerIconGraphic(
     themedIconsEnabled: Boolean = false,
     isDarkTheme: Boolean = false,
     enhancedIcons: Boolean = true,
-    iconBevelEnabled: Boolean = true,
+    iconBevelEnabled: Boolean = false,
     bevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     bevelSoftGlowEnabled: Boolean = false,
     monetAccentColor: Color = MaterialTheme.colorScheme.primary,

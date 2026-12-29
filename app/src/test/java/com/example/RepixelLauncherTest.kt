@@ -501,6 +501,12 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("pixel_edge_quick_switch").performScrollTo().assertIsNotEnabled()
         assertEquals(null, pixelEdgeEnabled)
 
+        // Enhanced icons and Dynamic icons live in the Debug card on Main Settings
+        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
+        assertEquals(true, enhancedIconsEnabled)
+        composeRule.onNodeWithTag("dynamic_icons_switch").performScrollTo().performClick()
+        assertEquals(true, dynamicIconsEnabled)
+
         // Navigate into Layout sub-screen
         composeRule.onNodeWithTag("settings_category_layout").performScrollTo().performClick()
         composeRule.onNodeWithTag("mode_home_only_card").performClick()
@@ -520,10 +526,9 @@ class RepixelLauncherTest {
         assertEquals(AppIconSizeOption.LARGE, selectedIconSize)
         composeRule.onNodeWithTag("show_home_labels_switch").performScrollTo().performClick()
         assertEquals(false, showHomeLabels)
-        composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
-        assertEquals(true, enhancedIconsEnabled)
-        composeRule.onNodeWithTag("dynamic_icons_switch").performScrollTo().performClick()
-        assertEquals(true, dynamicIconsEnabled)
+        // Enhanced icons & Dynamic icons moved out of Icons & Appearance into Debug
+        composeRule.onNodeWithTag("enhanced_icons_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("dynamic_icons_card").assertDoesNotExist()
         // Theme, Dynamic Color, High-Luminosity Context Menu cards & empty Experimental header are removed
         composeRule.onNodeWithTag("theme_mode_dark_option").assertDoesNotExist()
         composeRule.onNodeWithTag("theme_mode_system_option").assertDoesNotExist()
@@ -3523,7 +3528,8 @@ class RepixelLauncherTest {
     @Test
     fun enhancedIconsAndBevels_areCompletelyIndependentSwitchesAndPreserveIconCache() {
         assertTrue(LauncherUiState().enhancedIconsEnabled)
-        assertTrue(LauncherUiState().iconBevelEnabled)
+        assertFalse(LauncherUiState().dynamicIconsEnabled)
+        assertFalse(LauncherUiState().iconBevelEnabled)
         assertEquals(IconBevelStrength.LOW, LauncherUiState().iconBevelStrength)
         assertFalse(LauncherUiState().iconBevelSoftGlowEnabled)
 
@@ -3584,28 +3590,32 @@ class RepixelLauncherTest {
             }
         }
 
-        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        // Both cards exist independently; bevel sub-controls hidden only because icon_bevel_switch is OFF
+        // Enhanced Icons toggle lives in Debug on main settings
         composeRule.onNodeWithTag("enhanced_icons_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("icon_bevels_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("icon_bevels_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
-        composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
         assertFalse(enhancedState)
         assertFalse(bevelEnabledState)
 
-        // Enabling Enhanced Icons alone does NOT enable or reveal Bevels sub-controls
+        // Enabling Enhanced Icons in Debug does NOT enable Bevels
         composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(enhancedState)
         assertFalse(bevelEnabledState)
-        composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
         assertEquals(0, loadIconCalls)
 
-        // Turning Enhanced Icons OFF and Bevels ON -> Bevels sub-controls still appear independently
+        // Turning Enhanced Icons OFF, then entering Icons & Appearance and turning Bevels ON
         composeRule.onNodeWithTag("enhanced_icons_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(enhancedState)
+
+        composeRule.onNodeWithTag("settings_category_icons").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("enhanced_icons_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("icon_bevels_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("icon_bevels_experimental_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("bevel_style_selector").assertDoesNotExist()
+        composeRule.onNodeWithTag("bevel_soft_glow_switch").assertDoesNotExist()
+
         composeRule.onNodeWithTag("icon_bevel_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertFalse(enhancedState)
@@ -6887,7 +6897,7 @@ class RepixelLauncherTest {
             .assertIsEnabled()
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
-            .assertTextContains("Surface opacity: 70%", substring = false)
+            .assertTextContains("Surface opacity: 90%", substring = false)
     }
 
     @Test
@@ -7110,7 +7120,7 @@ class RepixelLauncherTest {
 
     @Test
     fun settingsDebugOpacitySlider_snapsTo50_70_90AndDrivesDynamicDrawerBlur() {
-        assertEquals(0.70f, DebugFlags().optimizedDrawerOpacity, 0.001f)
+        assertEquals(0.90f, DebugFlags().optimizedDrawerOpacity, 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.10f), 0.001f)
         assertEquals(0.50f, DebugFlags.normalizeOptimizedDrawerOpacity(0.59f), 0.001f)
         assertEquals(0.70f, DebugFlags.normalizeOptimizedDrawerOpacity(0.61f), 0.001f)
@@ -7219,7 +7229,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("optimized_drawer_dynamic_blur_backdrop").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_wallpaper_scrim").assertIsDisplayed()
 
-        // Once blur wallpaper capture exists: slider enables with saved 70% and updates to 50% / 90%
+        // Once blur wallpaper capture exists: slider enables with saved 90% and updates to 50% / 90%
         hasBlurWallpaper = true
         isSettingsOpen = true
         composeRule.waitForIdle()
@@ -7228,7 +7238,7 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_value")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextContains("Surface opacity: 70%", substring = false)
+            .assertTextContains("Surface opacity: 90%", substring = false)
         composeRule.onNodeWithTag("debug_optimized_drawer_opacity_slider")
             .performScrollTo()
             .assertIsDisplayed()
@@ -7283,6 +7293,7 @@ class RepixelLauncherTest {
                         dockSlots = sampleApps.take(4),
                         isSettingsOpen = true,
                         enhancedIconsEnabled = true,
+                        iconBevelEnabled = true,
                         iconBevelStrength = bevelStrengthState,
                     ),
                     loadIcon = { dummyProcessed },
