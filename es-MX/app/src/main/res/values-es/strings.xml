@@ -331,6 +331,11 @@
     <!-- Experimental Widgets & Widget Pickers -->
     <string name="settings_debug_experimental_widgets_title">Experimental widgets</string>
     <string name="settings_debug_experimental_widgets_desc">Enable Android widgets and widget pickers (experimental).</string>
+    <string name="settings_debug_new_contextual_menu_title">NewContextualMenu</string>
+    <string name="settings_debug_new_contextual_menu_desc">Enable the experimental flat accordion context menu with circular utility buttons and drag-to-dismiss.</string>
+    <string name="context_menu_actions">Actions</string>
+    <string name="cd_context_menu_expand_actions">Expand launcher actions</string>
+    <string name="cd_context_menu_collapse_actions">Collapse launcher actions</string>
     <string name="context_menu_widgets">Widgets</string>
     <string name="context_menu_become_icon">Become icon</string>
     <string name="context_menu_remove_widget">Eliminar</string>
