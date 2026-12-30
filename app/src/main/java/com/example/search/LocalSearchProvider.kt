@@ -16,10 +16,23 @@ interface LocalSearchProvider {
     val requiresPermission: Boolean
         get() = false
 
+    val isAvailable: Boolean
+        get() = isEnabled && hasPermission()
+
     fun hasPermission(): Boolean = !requiresPermission
 
     suspend fun search(query: String): List<LocalSearchResult>
 }
+
+internal fun normalizeSearchText(input: String): String {
+    val trimmed = input.trim()
+    if (trimmed.isEmpty()) return ""
+    val decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
+    return SEARCH_DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
+}
+
+internal val SEARCH_DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
+internal val SEARCH_WORD_SPLIT_REGEX = Regex("[\\s._\\-/&]+")
 
 /**
  * Active local search provider over installed launcher apps.
@@ -61,7 +74,7 @@ class InstalledAppsSearchProvider(
         if (normalizedLabel == normalizedQuery) return SCORE_EXACT_LABEL
         if (normalizedLabel.startsWith(normalizedQuery)) return SCORE_PREFIX_LABEL
 
-        val words = normalizedLabel.split(WORD_SPLIT_REGEX)
+        val words = normalizedLabel.split(SEARCH_WORD_SPLIT_REGEX)
         if (words.any { word -> word.isNotEmpty() && word.startsWith(normalizedQuery) }) {
             return SCORE_WORD_PREFIX_LABEL
         }
@@ -73,35 +86,13 @@ class InstalledAppsSearchProvider(
         return 0
     }
 
-    private fun normalizeSearchText(input: String): String {
-        val trimmed = input.trim()
-        if (trimmed.isEmpty()) return ""
-        val decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
-        return DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
-    }
-
     private companion object {
         const val SCORE_EXACT_LABEL = 100
         const val SCORE_PREFIX_LABEL = 80
         const val SCORE_WORD_PREFIX_LABEL = 65
         const val SCORE_CONTAINS_LABEL = 45
         const val SCORE_CONTAINS_PACKAGE = 20
-
-        val DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
-        val WORD_SPLIT_REGEX = Regex("[\\s._\\-/]+")
     }
-}
-
-/**
- * Modular provider placeholder for launcher and system settings search.
- * Disabled by default until settings indexing is enabled.
- */
-class SystemSettingsSearchProvider(
-    override val isEnabled: Boolean = false,
-) : LocalSearchProvider {
-    override val source: LocalSearchSource = LocalSearchSource.SETTINGS
-
-    override suspend fun search(query: String): List<LocalSearchResult> = emptyList()
 }
 
 /**

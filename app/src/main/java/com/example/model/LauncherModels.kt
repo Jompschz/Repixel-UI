@@ -526,6 +526,7 @@ data class LauncherUiState(
     val auraUsageAccessGranted: Boolean = false,
     val contextMenuShortcutsExpanded: Boolean = false,
     val contextMenuHighLuminosity: Boolean = true,
+    val recentSearchApps: List<AppInfo> = emptyList(),
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled

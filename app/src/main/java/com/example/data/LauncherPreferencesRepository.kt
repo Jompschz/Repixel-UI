@@ -71,6 +71,7 @@ class LauncherPreferencesRepository(private val context: Context) {
         val HOME_ONLY_AUTO_ARRANGE = booleanPreferencesKey("home_only_auto_arrange")
         val HOME_WIDGETS_JSON = stringPreferencesKey("home_widgets_json")
         val HOME_ONLY_WIDGETS_JSON = stringPreferencesKey("home_only_widgets_json")
+        val RECENT_SEARCH_APPS_JSON = stringPreferencesKey("recent_search_apps_json")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -241,6 +242,15 @@ class LauncherPreferencesRepository(private val context: Context) {
 
     val contextMenuHighLuminosity: Flow<Boolean> = context.repixelDataStore.data.map {
         true
+    }
+
+    val recentSearchAppKeys: Flow<List<String>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.RECENT_SEARCH_APPS_JSON]
+        if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            decodeRecentSearchAppsJson(raw)
+        }
     }
 
     suspend fun setLauncherMode(mode: LauncherMode) {
@@ -545,9 +555,89 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordRecentSearchApp(appKey: String) {
+        val normalizedKey = appKey.trim()
+        if (normalizedKey.isEmpty()) return
+        context.repixelDataStore.edit { prefs ->
+            val existing = prefs[Keys.RECENT_SEARCH_APPS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::decodeRecentSearchAppsJson)
+                .orEmpty()
+            val updated = updateRecentSearchAppKeys(existing, normalizedKey)
+            prefs[Keys.RECENT_SEARCH_APPS_JSON] = encodeRecentSearchAppsJson(updated)
+        }
+    }
+
     companion object {
         const val MAX_DOCK_APPS = 4
+        const val MAX_RECENT_SEARCH_APPS = 4
         private const val DELIMITER = "|"
+
+        fun updateRecentSearchAppKeys(
+            current: List<String>,
+            openedKey: String,
+            maxSize: Int = MAX_RECENT_SEARCH_APPS,
+        ): List<String> {
+            val trimmed = openedKey.trim()
+            if (trimmed.isEmpty()) return current.take(maxSize)
+            return buildList(maxSize) {
+                add(trimmed)
+                for (entry in current) {
+                    val normalized = entry.trim()
+                    if (normalized.isNotEmpty() && normalized != trimmed && size < maxSize) {
+                        add(normalized)
+                    }
+                }
+            }
+        }
+
+        fun resolveRecentSearchApps(
+            savedKeys: List<String>,
+            installedApps: List<AppInfo>,
+            maxSize: Int = MAX_RECENT_SEARCH_APPS,
+        ): List<AppInfo> {
+            if (savedKeys.isEmpty() || installedApps.isEmpty()) return emptyList()
+            val byComponentKey = installedApps.associateBy { it.componentKey }
+            val byPackageName = installedApps.associateBy { it.packageName }
+            val seenComponentKeys = HashSet<String>(maxSize)
+            return buildList(maxSize) {
+                for (rawKey in savedKeys) {
+                    val key = rawKey.trim()
+                    if (key.isEmpty()) continue
+                    val resolved = byComponentKey[key] ?: byPackageName[key] ?: continue
+                    if (seenComponentKeys.add(resolved.componentKey)) {
+                        add(resolved)
+                        if (size >= maxSize) break
+                    }
+                }
+            }
+        }
+
+        fun encodeRecentSearchAppsJson(keys: List<String>): String {
+            val array = JSONArray()
+            keys.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .take(MAX_RECENT_SEARCH_APPS)
+                .forEach { array.put(it) }
+            return array.toString()
+        }
+
+        fun decodeRecentSearchAppsJson(raw: String): List<String> {
+            return runCatching {
+                val array = JSONArray(raw)
+                val seen = LinkedHashSet<String>(MAX_RECENT_SEARCH_APPS)
+                for (i in 0 until array.length()) {
+                    val key = array.optString(i, "").trim()
+                    if (key.isNotEmpty()) {
+                        seen.add(key)
+                        if (seen.size >= MAX_RECENT_SEARCH_APPS) break
+                    }
+                }
+                seen.toList()
+            }.getOrDefault(emptyList())
+        }
 
         fun encodeHomeItemsJson(items: List<HomeItemPlacement>): String {
             val array = JSONArray()

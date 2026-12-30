@@ -28,7 +28,7 @@ class LocalSearchEngine(
     val activeSources: List<LocalSearchSource>
         get() = providers
             .asSequence()
-            .filter { it.isEnabled && it.hasPermission() }
+            .filter { it.isAvailable }
             .map { it.source }
             .distinct()
             .sortedBy { it.displayOrder }
@@ -40,7 +40,7 @@ class LocalSearchEngine(
      */
     suspend fun searchNow(query: String): LocalSearchUiState {
         val eligibleProviders = providers
-            .filter { it.isEnabled && it.hasPermission() }
+            .filter { it.isAvailable }
             .sortedBy { it.source.displayOrder }
         val sources = eligibleProviders.map { it.source }.distinct()
         if (eligibleProviders.isEmpty()) {

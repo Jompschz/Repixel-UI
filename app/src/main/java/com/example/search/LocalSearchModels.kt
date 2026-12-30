@@ -1,6 +1,9 @@
 package com.example.search
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.model.AppInfo
 
 /**
@@ -52,6 +55,8 @@ sealed interface LocalSearchResult {
         val action: String,
         override val title: String,
         override val subtitle: String? = null,
+        val icon: ImageVector = Icons.Rounded.Settings,
+        val fallbackAction: String? = null,
         override val score: Int = 0,
         override val id: String = "setting:$action",
     ) : LocalSearchResult {

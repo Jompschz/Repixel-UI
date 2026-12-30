@@ -939,6 +939,7 @@ class LauncherViewModel(
         pendingHomePlacementsFlow,
         auraRuntimeStateFlow,
         widgetPrefsFlow,
+        preferencesRepository.recentSearchAppKeys,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -952,6 +953,12 @@ class LauncherViewModel(
         val pendingPlacements = values[6] as Pair<LauncherMode, List<HomeItemPlacement>>?
         val auraRuntime = values[7] as AuraRuntimeState
         val widgetPrefs = values[8] as WidgetPrefsBundle
+        @Suppress("UNCHECKED_CAST")
+        val recentSearchKeys = values[9] as List<String>
+        val recentSearchApps = LauncherPreferencesRepository.resolveRecentSearchApps(
+            savedKeys = recentSearchKeys,
+            installedApps = allApps,
+        )
         val auraTotalTrackedLaunches = auraRuntime.totalTrackedLaunches
         val auraTimeBlock = auraRuntime.timeBlock
         val auraUsageAccessGranted = auraRuntime.usageAccessGranted
@@ -1106,6 +1113,7 @@ class LauncherViewModel(
             auraUsageAccessGranted = auraUsageAccessGranted,
             contextMenuShortcutsExpanded = prefs.contextMenuShortcutsExpanded,
             contextMenuHighLuminosity = prefs.contextMenuHighLuminosity,
+            recentSearchApps = recentSearchApps,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1737,6 +1745,12 @@ class LauncherViewModel(
 
     fun onSearchQueryChanged(query: String) {
         searchQueryFlow.value = query
+    }
+
+    fun recordRecentSearchApp(app: AppInfo) {
+        viewModelScope.launch {
+            preferencesRepository.recordRecentSearchApp(app.componentKey)
+        }
     }
 
     fun openDrawer() {

@@ -6984,12 +6984,15 @@ class RepixelLauncherTest {
         composeRule.onNodeWithTag("drawer_blurred_wallpaper").assertDoesNotExist()
         composeRule.onNodeWithTag("drawer_search_input").assertIsDisplayed()
 
-        // Filter via split search bar outside LazyVerticalGrid
+        // Filter via split search bar outside LazyVerticalGrid (await LocalSearchEngine debounce)
         composeRule.onNodeWithTag("drawer_search_input").performTextInput("OptApp 12")
-        composeRule.waitForIdle()
-
         val filteredIcon = composeRule.onNodeWithTag("grid_icon_${manyApps[11].packageName}", useUnmergedTree = true)
-        filteredIcon.assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 2_000L) {
+            runCatching {
+                filteredIcon.assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
 
         // Long-press opens shared context menu; quick tap launches app
         filteredIcon.performTouchInput {
