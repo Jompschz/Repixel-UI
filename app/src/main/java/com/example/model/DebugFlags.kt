@@ -7,6 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
 data class DebugFlags(
     val optimizedDrawerOpacity: Float = DEFAULT_OPTIMIZED_DRAWER_OPACITY,
     val experimentalWidgetsEnabled: Boolean = DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
+    val newContextualMenuEnabled: Boolean = DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
 ) {
     companion object {
         const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
@@ -14,6 +15,7 @@ data class DebugFlags(
         const val MAX_OPTIMIZED_DRAWER_OPACITY = 0.90f
         const val OPTIMIZED_DRAWER_OPACITY_STEP = 0.20f
         const val DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED = true
+        const val DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED = true
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)

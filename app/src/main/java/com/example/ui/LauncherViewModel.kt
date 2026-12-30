@@ -192,6 +192,10 @@ class LauncherViewModel(
                 KEY_DEBUG_EXPERIMENTAL_WIDGETS,
                 DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
             ),
+            newContextualMenuEnabled = uiShapePrefs.getBoolean(
+                KEY_DEBUG_NEW_CONTEXTUAL_MENU,
+                DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
@@ -373,6 +377,14 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(experimentalWidgetsEnabled = enabled)
         uiShapePrefs.edit()
             .putBoolean(KEY_DEBUG_EXPERIMENTAL_WIDGETS, enabled)
+            .apply()
+    }
+
+    fun setNewContextualMenuEnabled(enabled: Boolean) {
+        if (_debugFlags.value.newContextualMenuEnabled == enabled) return
+        _debugFlags.value = _debugFlags.value.copy(newContextualMenuEnabled = enabled)
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DEBUG_NEW_CONTEXTUAL_MENU, enabled)
             .apply()
     }
 
@@ -1577,7 +1589,12 @@ class LauncherViewModel(
     }
 
     fun refreshDefaultLauncherStatus() {
-        isDefaultLauncherFlow.value = appsRepository.isDefaultLauncher()
+        viewModelScope.launch {
+            val isDefault = withContext(Dispatchers.IO) {
+                appsRepository.isDefaultLauncher()
+            }
+            isDefaultLauncherFlow.value = isDefault
+        }
     }
 
     fun refreshWallpaperBlur(
@@ -1675,24 +1692,29 @@ class LauncherViewModel(
     }
 
     internal suspend fun evaluateWallpaperColorSignatureChange(
-        currentSignature: String? = colorSignatureProvider(),
+        currentSignature: String? = null,
     ) {
         if (isCapturingBlurWallpaperFlow.value) return
         val realBlurEnabled = preferencesRepository.realBlurEnabled.first()
-        val hasBlurFile = wallpaperBlurCache.hasSavedBlurWallpaper()
+        val hasBlurFile = withContext(Dispatchers.IO) {
+            wallpaperBlurCache.hasSavedBlurWallpaper()
+        }
         hasBlurWallpaperFlow.value = hasBlurFile
-        if (!realBlurEnabled || !hasBlurFile || currentSignature == null) return
+        if (!realBlurEnabled || !hasBlurFile) return
+        val resolvedSignature = currentSignature ?: withContext(Dispatchers.IO) {
+            colorSignatureProvider()
+        } ?: return
 
         val savedSignature = preferencesRepository.blurWallpaperColorSignature.first()
         if (savedSignature == null) {
-            preferencesRepository.setBlurWallpaperColorSignature(currentSignature)
-        } else if (savedSignature != currentSignature) {
+            preferencesRepository.setBlurWallpaperColorSignature(resolvedSignature)
+        } else if (savedSignature != resolvedSignature) {
             val alreadyOutdated = preferencesRepository.isBlurWallpaperOutdated.first()
-            if (!alreadyOutdated || (lastPromptedSignature != null && lastPromptedSignature != currentSignature)) {
-                lastPromptedSignature = currentSignature
+            if (!alreadyOutdated || (lastPromptedSignature != null && lastPromptedSignature != resolvedSignature)) {
+                lastPromptedSignature = resolvedSignature
                 preferencesRepository.markBlurWallpaperOutdated()
             } else if (lastPromptedSignature == null) {
-                lastPromptedSignature = currentSignature
+                lastPromptedSignature = resolvedSignature
             }
         }
     }
@@ -2826,6 +2848,7 @@ class LauncherViewModel(
         const val KEY_REI_SHAPE_PHYSICS_ENABLED = "rei_shape_physics_enabled"
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
         const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
+        const val KEY_DEBUG_NEW_CONTEXTUAL_MENU = "debug_new_contextual_menu_enabled"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4

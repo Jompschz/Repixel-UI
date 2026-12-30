@@ -200,6 +200,7 @@ fun SettingsScreen(
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    onToggleNewContextualMenu: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
     auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
     auraTotalTrackedLaunches: Int = 0,
@@ -359,6 +360,12 @@ fun SettingsScreen(
                                     if (debugFlags.experimentalWidgetsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleExperimentalWidgets(enabled)
+                                    }
+                                },
+                                onToggleNewContextualMenu = { enabled ->
+                                    if (debugFlags.newContextualMenuEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleNewContextualMenu(enabled)
                                     }
                                 },
                                 enhancedIconsEnabled = enhancedIconsEnabled,
@@ -683,6 +690,7 @@ private fun SettingsMainMenu(
     isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     dynamicIconsEnabled: Boolean = false,
@@ -814,6 +822,8 @@ private fun SettingsMainMenu(
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
+        newContextualMenuEnabled = debugFlags.newContextualMenuEnabled,
+        onToggleNewContextualMenu = onToggleNewContextualMenu,
         enhancedIconsEnabled = enhancedIconsEnabled,
         onToggleEnhancedIcons = onToggleEnhancedIcons,
         dynamicIconsEnabled = dynamicIconsEnabled,
@@ -997,6 +1007,8 @@ private fun ReiDebugSettingsCard(
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
+    newContextualMenuEnabled: Boolean = DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
+    onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
     onToggleEnhancedIcons: (Boolean) -> Unit = {},
     dynamicIconsEnabled: Boolean = false,
@@ -1226,6 +1238,41 @@ private fun ReiDebugSettingsCard(
                     modifier = Modifier
                         .semantics { contentDescription = experimentalWidgetsTitle }
                         .testTag("debug_experimental_widgets_switch"),
+                )
+            }
+
+            val newContextualMenuTitle = stringResource(R.string.settings_debug_new_contextual_menu_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleNewContextualMenu(!newContextualMenuEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("debug_new_contextual_menu_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = newContextualMenuTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_new_contextual_menu_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = newContextualMenuEnabled,
+                    onCheckedChange = onToggleNewContextualMenu,
+                    modifier = Modifier
+                        .semantics { contentDescription = newContextualMenuTitle }
+                        .testTag("debug_new_contextual_menu_switch"),
                 )
             }
 
