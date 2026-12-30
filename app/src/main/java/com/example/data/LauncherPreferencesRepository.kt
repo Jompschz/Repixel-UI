@@ -871,7 +871,14 @@ class LauncherPreferencesRepository(private val context: Context) {
                     if (!seenKeys.add(key)) continue
                     if (liveByKey != null) {
                         val live = liveByKey[key] ?: continue
-                        add(live.toSearchResult())
+                        val resolvedResult = live.toSearchResult()
+                        add(
+                            if (resolvedResult.app != null) {
+                                resolvedResult
+                            } else {
+                                resolvedResult.copy(app = installedApp)
+                            },
+                        )
                     } else {
                         val resolvedLabel = entry.label.trim()
                         if (resolvedLabel.isEmpty()) continue
@@ -881,6 +888,7 @@ class LauncherPreferencesRepository(private val context: Context) {
                                 packageName = pkg,
                                 appLabel = installedApp.label,
                                 label = resolvedLabel,
+                                app = installedApp,
                             ),
                         )
                     }

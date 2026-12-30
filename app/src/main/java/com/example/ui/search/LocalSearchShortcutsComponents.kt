@@ -1,7 +1,6 @@
 package com.example.ui.search
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,8 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -44,7 +41,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.model.AppInfo
+import com.example.model.ProcessedAppIcon
 import com.example.search.LocalSearchResult
+import com.example.ui.components.AppIconGraphic
 import com.example.ui.theme.GoogleSansFlexFontFamily
 import com.example.ui.util.RepixelHaptics
 
@@ -58,6 +58,8 @@ private const val MAX_RECENT_SHORTCUTS_DISPLAYED = 7
 @Composable
 internal fun LocalSearchRecentShortcutsBlock(
     shortcuts: List<LocalSearchResult.Shortcut>,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     cardColor: Color,
     primaryTextColor: Color,
     secondaryTextColor: Color,
@@ -126,8 +128,10 @@ internal fun LocalSearchRecentShortcutsBlock(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         LocalSearchShortcutIconBadge(
-                            icon = shortcut.icon,
-                            size = 32.dp,
+                            app = shortcut.app,
+                            loadIcon = loadIcon,
+                            getCachedIcon = getCachedIcon,
+                            size = 26.dp,
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -163,30 +167,37 @@ internal fun LocalSearchRecentShortcutsBlock(
 }
 
 /**
- * Displays a resolved App Shortcut icon bitmap inside a crisp circular surface, or falls back to
- * a subtle tonal Material shortcut glyph when no icon drawable is available.
+ * Displays the parent app's icon from the launcher's existing icon cache/loader inside a compact
+ * circular tonal surface, falling back to a subtle shortcut glyph if the app info is unavailable.
  */
 @Composable
 internal fun LocalSearchShortcutIconBadge(
-    icon: ImageBitmap?,
+    app: AppInfo?,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     size: Dp,
 ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        modifier = Modifier.size(size),
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape),
     ) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            if (icon != null) {
-                Image(
-                    bitmap = icon,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
+            if (app != null) {
+                AppIconGraphic(
+                    app = app,
+                    loadIcon = loadIcon,
+                    getCachedIcon = getCachedIcon,
+                    size = size,
+                    shapeOverride = CircleShape,
+                    showDynamicClockSeconds = false,
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape),
@@ -196,7 +207,7 @@ internal fun LocalSearchShortcutIconBadge(
                     imageVector = Icons.AutoMirrored.Rounded.Shortcut,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(size * 0.52f),
+                    modifier = Modifier.size(size * 0.56f),
                 )
             }
         }

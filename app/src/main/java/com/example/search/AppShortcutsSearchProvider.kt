@@ -9,12 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.core.graphics.drawable.toBitmap
 import com.example.model.AppInfo
 import java.util.Locale
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +28,7 @@ data class IndexedAppShortcut(
     val packageName: String,
     val appLabel: String,
     val label: String,
-    val icon: ImageBitmap? = null,
+    val app: AppInfo? = null,
     val userHandle: UserHandle? = null,
     val isDynamic: Boolean = false,
     val rank: Int = 0,
@@ -46,7 +42,7 @@ data class IndexedAppShortcut(
             packageName = packageName,
             appLabel = appLabel,
             label = label,
-            icon = icon,
+            app = app,
             userHandle = userHandle,
             score = score,
         )
@@ -133,9 +129,17 @@ class AppShortcutsSearchProvider(
                 runCatching { shortcutsLoader(latestApps) }
                     .getOrDefault(ShortcutIndexLoadResult(hasHostPermission = false, shortcuts = emptyList()))
             }
+            val appsByPackage = latestApps.associateBy { it.packageName }
             val deduped = loaded.shortcuts
                 .asSequence()
                 .filter { it.shortcutId.isNotBlank() && it.packageName.isNotBlank() && it.label.isNotBlank() }
+                .map { shortcut ->
+                    if (shortcut.app != null) {
+                        shortcut
+                    } else {
+                        shortcut.copy(app = appsByPackage[shortcut.packageName])
+                    }
+                }
                 .sortedWith(
                     compareByDescending<IndexedAppShortcut> { it.isDynamic }
                         .thenBy { it.rank }
@@ -237,7 +241,7 @@ class AppShortcutsSearchProvider(
                 return ShortcutIndexLoadResult(hasHostPermission = false, shortcuts = emptyList())
             }
 
-            val appLabelsByPackage = installedApps.associate { app -> app.packageName to app.label }
+            val appsByPackage = installedApps.associateBy { it.packageName }
             val userHandle = Process.myUserHandle()
             val rawShortcuts = runCatching {
                 val query = LauncherApps.ShortcutQuery().setQueryFlags(
@@ -247,32 +251,24 @@ class AppShortcutsSearchProvider(
                 launcherApps.getShortcuts(query, userHandle).orEmpty()
             }.getOrDefault(emptyList())
 
-            val densityDpi = context.resources.displayMetrics.densityDpi
-            val iconPx = (28f * context.resources.displayMetrics.density).roundToInt().coerceAtLeast(28)
-
             val indexed = rawShortcuts
                 .asSequence()
                 .filter { it.isEnabled }
                 .sortedWith(compareByDescending<ShortcutInfo> { it.isDynamic }.thenBy { it.rank })
                 .mapNotNull { info ->
                     val pkg = info.`package`
-                    val appLabel = appLabelsByPackage[pkg] ?: return@mapNotNull null
+                    val appInfo = appsByPackage[pkg] ?: return@mapNotNull null
                     val label = (info.shortLabel?.takeIf { it.isNotBlank() } ?: info.longLabel)
                         ?.toString()
                         ?.trim()
                         .orEmpty()
                     if (label.isBlank()) return@mapNotNull null
-                    val iconBitmap = runCatching {
-                        launcherApps.getShortcutIconDrawable(info, densityDpi)
-                            ?.toBitmap(width = iconPx, height = iconPx)
-                            ?.asImageBitmap()
-                    }.getOrNull()
                     IndexedAppShortcut(
                         shortcutId = info.id,
                         packageName = pkg,
-                        appLabel = appLabel,
+                        appLabel = appInfo.label,
                         label = label,
-                        icon = iconBitmap,
+                        app = appInfo,
                         userHandle = info.userHandle ?: userHandle,
                         isDynamic = info.isDynamic,
                         rank = info.rank,

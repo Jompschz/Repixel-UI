@@ -156,7 +156,7 @@ class LocalSearchEngineTest {
                 enabledSettingProvider,
                 ContactsSearchProvider(isEnabled = true, permissionChecker = { false }),
                 FilesSearchProvider(isEnabled = false, permissionChecker = { true }),
-                SystemSettingsSearchProvider(isEnabled = false),
+                SystemSettingsSearchProvider(context = composeRule.activity, isEnabled = false),
                 InstalledAppsSearchProvider(appsProvider = { sampleApps }),
             ),
             debounceMs = 0L,
@@ -598,7 +598,7 @@ class LocalSearchEngineTest {
 
     @Test
     fun systemSettingsSearchProvider_ranksTitleOverKeywordsNormalizesDiacriticsAndCapsResults() = runBlocking {
-        val provider = SystemSettingsSearchProvider()
+        val provider = SystemSettingsSearchProvider(context = composeRule.activity)
         assertTrue(provider.isAvailable)
         assertFalse(provider.requiresPermission)
         assertTrue("Blank query must return emptyList", provider.search("").isEmpty())
@@ -626,6 +626,18 @@ class LocalSearchEngineTest {
         // Broad query is capped at 4 results
         val broadResults = provider.search("a")
         assertTrue("Results should be capped at 4", broadResults.size in 1..4)
+
+        // Spanish locale resolves localized titles & subtitles from res/values-es/strings.xml
+        val esConfig = android.content.res.Configuration(composeRule.activity.resources.configuration).apply {
+            setLocale(java.util.Locale("es"))
+        }
+        val esContext = composeRule.activity.createConfigurationContext(esConfig)
+        val esProvider = SystemSettingsSearchProvider(context = esContext)
+        val esDisplay = esProvider.search("pantalla").filterIsInstance<LocalSearchResult.Setting>().first()
+        assertEquals("Pantalla y brillo", esDisplay.title)
+        assertEquals("Brillo, tema oscuro y tamaño de fuente", esDisplay.subtitle)
+        val esAbout = esProvider.search("about phone").filterIsInstance<LocalSearchResult.Setting>().first()
+        assertEquals("Información del teléfono", esAbout.title)
     }
 
     @Test
@@ -1052,6 +1064,7 @@ class LocalSearchEngineTest {
         var searchQuery by mutableStateOf("")
         var savedRecentShortcuts by mutableStateOf<List<RecentShortcutEntry>>(emptyList())
         val launchedShortcutIds = mutableListOf<String>()
+        val requestedIconPackages = mutableSetOf<String>()
 
         composeRule.setContent {
             RepixelTheme {
@@ -1067,8 +1080,14 @@ class LocalSearchEngineTest {
                         searchQuery = searchQuery,
                         recentSearchShortcuts = savedRecentShortcuts,
                     ),
-                    loadIcon = { null },
-                    getCachedIcon = { null },
+                    loadIcon = { app ->
+                        requestedIconPackages += app.packageName
+                        null
+                    },
+                    getCachedIcon = { app ->
+                        requestedIconPackages += app.packageName
+                        null
+                    },
                     onAppClick = { true },
                     onAppLongClick = {},
                     onOpenDrawer = { isDrawerOpen = true },
@@ -1150,5 +1169,9 @@ class LocalSearchEngineTest {
         composeRule.waitForIdle()
         assertEquals(listOf("selfie", "selfie"), launchedShortcutIds)
         assertEquals(listOf("selfie", "scan_doc"), savedRecentShortcuts.map { it.shortcutId })
+        assertTrue(
+            "Expected parent app icon to be requested via launcher cache/loader",
+            sampleApps[0].packageName in requestedIconPackages,
+        )
     }
 }

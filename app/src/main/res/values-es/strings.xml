@@ -24,6 +24,49 @@
     <string name="dock_empty_hint">Mantén pulsada una app para anclarla al dock</string>
     <string name="apps_count_label">%1$d apps</string>
 
+    <!-- Búsqueda local -->
+    <string name="local_search_section_recent">Recientes</string>
+    <string name="local_search_section_history">Historial</string>
+    <string name="local_search_history_see_more">Ver más</string>
+    <string name="local_search_history_show_less">Ver menos</string>
+    <string name="local_search_section_apps">Apps</string>
+    <string name="local_search_section_shortcuts">Accesos directos</string>
+    <string name="local_search_section_settings">Ajustes</string>
+    <string name="local_search_section_contacts">Contactos</string>
+    <string name="local_search_section_files">Archivos</string>
+
+    <!-- Búsqueda local: Ajustes del sistema -->
+    <string name="search_setting_wifi_title">Wi-Fi</string>
+    <string name="search_setting_wifi_subtitle">Redes y conexión a internet</string>
+    <string name="search_setting_bluetooth_title">Bluetooth</string>
+    <string name="search_setting_bluetooth_subtitle">Dispositivos vinculados y accesorios</string>
+    <string name="search_setting_network_title">Red e internet</string>
+    <string name="search_setting_network_subtitle">Datos móviles, zona Wi-Fi y modo avión</string>
+    <string name="search_setting_display_title">Pantalla y brillo</string>
+    <string name="search_setting_display_subtitle">Brillo, tema oscuro y tamaño de fuente</string>
+    <string name="search_setting_sound_title">Sonido y vibración</string>
+    <string name="search_setting_sound_subtitle">Volumen, tonos y respuesta háptica</string>
+    <string name="search_setting_battery_title">Batería</string>
+    <string name="search_setting_battery_subtitle">Uso, ahorro de batería y carga</string>
+    <string name="search_setting_storage_title">Almacenamiento</string>
+    <string name="search_setting_storage_subtitle">Espacio disponible y archivos en caché</string>
+    <string name="search_setting_apps_title">Aplicaciones</string>
+    <string name="search_setting_apps_subtitle">Apps instaladas, predeterminadas y permisos</string>
+    <string name="search_setting_location_title">Ubicación</string>
+    <string name="search_setting_location_subtitle">GPS y permisos de ubicación</string>
+    <string name="search_setting_security_title">Seguridad y privacidad</string>
+    <string name="search_setting_security_subtitle">Bloqueo de pantalla, huella y privacidad</string>
+    <string name="search_setting_date_title">Fecha y hora</string>
+    <string name="search_setting_date_subtitle">Zona horaria y formato de 24 horas</string>
+    <string name="search_setting_language_title">Idioma y teclado</string>
+    <string name="search_setting_language_subtitle">Idiomas del sistema y región</string>
+    <string name="search_setting_accessibility_title">Accesibilidad</string>
+    <string name="search_setting_accessibility_subtitle">Tamaño de pantalla, subtítulos y TalkBack</string>
+    <string name="search_setting_developer_title">Opciones de desarrollador</string>
+    <string name="search_setting_developer_subtitle">Depuración USB y escalas de animación</string>
+    <string name="search_setting_about_title">Información del teléfono</string>
+    <string name="search_setting_about_subtitle">Modelo, versión de Android y compilación</string>
+
     <!-- Acciones rápidas de apps -->
     <string name="action_pin_to_dock">Anclar al dock</string>
     <string name="action_unpin_from_dock">Quitar del dock</string>

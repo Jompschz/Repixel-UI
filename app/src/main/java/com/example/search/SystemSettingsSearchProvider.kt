@@ -26,14 +26,13 @@ import com.example.R
 import java.util.Locale
 
 /**
- * Static definition for a searchable Android system settings shortcut.
+ * Static definition for a searchable Android system settings shortcut backed by localizable
+ * string resources.
  */
 data class SystemSettingEntry(
     val id: String,
     @StringRes val titleRes: Int,
-    val defaultTitle: String,
     @StringRes val subtitleRes: Int,
-    val defaultSubtitle: String,
     val icon: ImageVector,
     val intentAction: String,
     val fallbackAction: String? = null,
@@ -44,11 +43,12 @@ data class SystemSettingEntry(
  * Zero-permission local search provider for common Android system settings using `Settings.ACTION_*`
  * intents.
  *
- * Normalizes queries (lowercase, diacritic-insensitive) and ranks title matches strictly above
+ * Resolves localized titles and subtitles via Android string resources on each search, normalizes
+ * queries (lowercase, diacritic-insensitive), and ranks localized title matches strictly above
  * bilingual (English & Spanish) keyword matches. Returns an empty list for blank queries.
  */
 class SystemSettingsSearchProvider(
-    private val stringResolver: ((Int) -> String)? = null,
+    private val stringResolver: (Int) -> String,
     override val isEnabled: Boolean = true,
     private val maxResults: Int = DEFAULT_MAX_RESULTS,
     private val entries: List<SystemSettingEntry> = DEFAULT_ENTRIES,
@@ -78,8 +78,8 @@ class SystemSettingsSearchProvider(
 
         val scored = ArrayList<LocalSearchResult.Setting>(entries.size)
         for (entry in entries) {
-            val resolvedTitle = resolveText(entry.titleRes, entry.defaultTitle)
-            val resolvedSubtitle = resolveText(entry.subtitleRes, entry.defaultSubtitle)
+            val resolvedTitle = resolveText(entry.titleRes)
+            val resolvedSubtitle = resolveText(entry.subtitleRes)
             val score = scoreSettingMatch(
                 title = resolvedTitle,
                 subtitle = resolvedSubtitle,
@@ -87,12 +87,12 @@ class SystemSettingsSearchProvider(
                 normalizedQuery = normalizedQuery,
                 compactQuery = compactQuery,
             )
-            if (score > 0) {
+            if (score > 0 && resolvedTitle.isNotBlank()) {
                 scored.add(
                     LocalSearchResult.Setting(
                         action = entry.intentAction,
                         title = resolvedTitle,
-                        subtitle = resolvedSubtitle,
+                        subtitle = resolvedSubtitle.takeIf { it.isNotBlank() },
                         icon = entry.icon,
                         fallbackAction = entry.fallbackAction,
                         score = score,
@@ -109,8 +109,8 @@ class SystemSettingsSearchProvider(
         return scored.take(maxResults.coerceAtLeast(1))
     }
 
-    private fun resolveText(@StringRes resId: Int, fallback: String): String =
-        runCatching { stringResolver?.invoke(resId) }.getOrNull()?.takeIf { it.isNotBlank() } ?: fallback
+    private fun resolveText(@StringRes resId: Int): String =
+        runCatching { stringResolver(resId) }.getOrDefault("").trim()
 
     private fun scoreSettingMatch(
         title: String,
@@ -188,9 +188,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "wifi",
                 titleRes = R.string.search_setting_wifi_title,
-                defaultTitle = "Wi-Fi",
                 subtitleRes = R.string.search_setting_wifi_subtitle,
-                defaultSubtitle = "Networks and internet connection",
                 icon = Icons.Rounded.Wifi,
                 intentAction = Settings.ACTION_WIFI_SETTINGS,
                 keywords = listOf(
@@ -201,9 +199,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "bluetooth",
                 titleRes = R.string.search_setting_bluetooth_title,
-                defaultTitle = "Bluetooth",
                 subtitleRes = R.string.search_setting_bluetooth_subtitle,
-                defaultSubtitle = "Paired devices and accessories",
                 icon = Icons.Rounded.Bluetooth,
                 intentAction = Settings.ACTION_BLUETOOTH_SETTINGS,
                 keywords = listOf(
@@ -214,9 +210,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "network_internet",
                 titleRes = R.string.search_setting_network_title,
-                defaultTitle = "Network & internet",
                 subtitleRes = R.string.search_setting_network_subtitle,
-                defaultSubtitle = "Mobile data, hotspot and airplane mode",
                 icon = Icons.Rounded.SignalCellularAlt,
                 intentAction = Settings.ACTION_WIRELESS_SETTINGS,
                 keywords = listOf(
@@ -228,9 +222,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "display",
                 titleRes = R.string.search_setting_display_title,
-                defaultTitle = "Display & brightness",
                 subtitleRes = R.string.search_setting_display_subtitle,
-                defaultSubtitle = "Brightness, dark theme and font size",
                 icon = Icons.Rounded.Brightness6,
                 intentAction = Settings.ACTION_DISPLAY_SETTINGS,
                 keywords = listOf(
@@ -242,9 +234,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "sound",
                 titleRes = R.string.search_setting_sound_title,
-                defaultTitle = "Sound & vibration",
                 subtitleRes = R.string.search_setting_sound_subtitle,
-                defaultSubtitle = "Volume, ringtones and haptics",
                 icon = Icons.Rounded.VolumeUp,
                 intentAction = Settings.ACTION_SOUND_SETTINGS,
                 keywords = listOf(
@@ -256,9 +246,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "battery",
                 titleRes = R.string.search_setting_battery_title,
-                defaultTitle = "Battery",
                 subtitleRes = R.string.search_setting_battery_subtitle,
-                defaultSubtitle = "Usage, battery saver and charging",
                 icon = Icons.Rounded.BatteryChargingFull,
                 intentAction = Intent.ACTION_POWER_USAGE_SUMMARY,
                 fallbackAction = Settings.ACTION_BATTERY_SAVER_SETTINGS,
@@ -270,9 +258,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "storage",
                 titleRes = R.string.search_setting_storage_title,
-                defaultTitle = "Storage",
                 subtitleRes = R.string.search_setting_storage_subtitle,
-                defaultSubtitle = "Available space and cached files",
                 icon = Icons.Rounded.Storage,
                 intentAction = Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
                 keywords = listOf(
@@ -283,9 +269,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "apps",
                 titleRes = R.string.search_setting_apps_title,
-                defaultTitle = "Apps",
                 subtitleRes = R.string.search_setting_apps_subtitle,
-                defaultSubtitle = "Installed apps, defaults and permissions",
                 icon = Icons.Rounded.Apps,
                 intentAction = Settings.ACTION_APPLICATION_SETTINGS,
                 keywords = listOf(
@@ -296,9 +280,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "location",
                 titleRes = R.string.search_setting_location_title,
-                defaultTitle = "Location",
                 subtitleRes = R.string.search_setting_location_subtitle,
-                defaultSubtitle = "GPS and location permissions",
                 icon = Icons.Rounded.LocationOn,
                 intentAction = Settings.ACTION_LOCATION_SOURCE_SETTINGS,
                 keywords = listOf(
@@ -308,9 +290,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "security_privacy",
                 titleRes = R.string.search_setting_security_title,
-                defaultTitle = "Security & privacy",
                 subtitleRes = R.string.search_setting_security_subtitle,
-                defaultSubtitle = "Screen lock, fingerprint and privacy",
                 icon = Icons.Rounded.Security,
                 intentAction = Settings.ACTION_SECURITY_SETTINGS,
                 keywords = listOf(
@@ -322,9 +302,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "date_time",
                 titleRes = R.string.search_setting_date_title,
-                defaultTitle = "Date & time",
                 subtitleRes = R.string.search_setting_date_subtitle,
-                defaultSubtitle = "Time zone and 24-hour format",
                 icon = Icons.Rounded.Schedule,
                 intentAction = Settings.ACTION_DATE_SETTINGS,
                 keywords = listOf(
@@ -335,9 +313,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "language_keyboard",
                 titleRes = R.string.search_setting_language_title,
-                defaultTitle = "Language & keyboard",
                 subtitleRes = R.string.search_setting_language_subtitle,
-                defaultSubtitle = "System languages and region",
                 icon = Icons.Rounded.Language,
                 intentAction = Settings.ACTION_LOCALE_SETTINGS,
                 keywords = listOf(
@@ -349,9 +325,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "accessibility",
                 titleRes = R.string.search_setting_accessibility_title,
-                defaultTitle = "Accessibility",
                 subtitleRes = R.string.search_setting_accessibility_subtitle,
-                defaultSubtitle = "Display size, captions and TalkBack",
                 icon = Icons.Rounded.AccessibilityNew,
                 intentAction = Settings.ACTION_ACCESSIBILITY_SETTINGS,
                 keywords = listOf(
@@ -362,9 +336,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "developer_options",
                 titleRes = R.string.search_setting_developer_title,
-                defaultTitle = "Developer options",
                 subtitleRes = R.string.search_setting_developer_subtitle,
-                defaultSubtitle = "USB debugging and animation scales",
                 icon = Icons.Rounded.DeveloperMode,
                 intentAction = Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
                 keywords = listOf(
@@ -376,9 +348,7 @@ class SystemSettingsSearchProvider(
             SystemSettingEntry(
                 id = "about_phone",
                 titleRes = R.string.search_setting_about_title,
-                defaultTitle = "About phone",
                 subtitleRes = R.string.search_setting_about_subtitle,
-                defaultSubtitle = "Model, Android version and build info",
                 icon = Icons.Rounded.Info,
                 intentAction = Settings.ACTION_DEVICE_INFO_SETTINGS,
                 keywords = listOf(

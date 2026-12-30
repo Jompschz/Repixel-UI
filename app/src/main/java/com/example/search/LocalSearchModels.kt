@@ -4,7 +4,6 @@ import android.os.UserHandle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.model.AppInfo
 
@@ -59,7 +58,7 @@ sealed interface LocalSearchResult {
         val packageName: String,
         val appLabel: String,
         val label: String,
-        val icon: ImageBitmap? = null,
+        val app: AppInfo? = null,
         val userHandle: UserHandle? = null,
         override val score: Int = 0,
         override val id: String = "shortcut:$packageName:$shortcutId",

@@ -294,6 +294,8 @@ fun LocalSearchScreen(
                 ) {
                     LocalSearchRecentShortcutsBlock(
                         shortcuts = recentShortcuts,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
                         cardColor = sectionCardColor,
                         primaryTextColor = primaryTextColor,
                         secondaryTextColor = secondaryTextColor,
@@ -784,6 +786,8 @@ private fun LocalSearchSectionBlock(
                     section.results.forEach { result ->
                         LocalSearchGenericRow(
                             result = result,
+                            loadIcon = loadIcon,
+                            getCachedIcon = getCachedIcon,
                             primaryTextColor = primaryTextColor,
                             secondaryTextColor = secondaryTextColor,
                             onClick = { onResultClick?.invoke(result) },
@@ -875,6 +879,8 @@ private fun LocalSearchAppTile(
 @Composable
 private fun LocalSearchGenericRow(
     result: LocalSearchResult,
+    loadIcon: suspend (AppInfo) -> ProcessedAppIcon?,
+    getCachedIcon: (AppInfo) -> ProcessedAppIcon?,
     primaryTextColor: Color,
     secondaryTextColor: Color,
     onClick: () -> Unit,
@@ -909,8 +915,10 @@ private fun LocalSearchGenericRow(
     ) {
         if (result is LocalSearchResult.Shortcut) {
             LocalSearchShortcutIconBadge(
-                icon = result.icon,
-                size = 40.dp,
+                app = result.app,
+                loadIcon = loadIcon,
+                getCachedIcon = getCachedIcon,
+                size = 28.dp,
             )
         } else if (leadingIcon != null) {
             Surface(
