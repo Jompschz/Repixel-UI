@@ -3,6 +3,7 @@ package com.example.ui.drawer
 import android.graphics.Matrix
 import android.graphics.Path
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
@@ -12,6 +13,11 @@ import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -152,6 +158,7 @@ import com.example.ui.components.iconBevelOverlay
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.components.rei.rememberDrawerShapePhysicsState
 import com.example.ui.components.relativeBoundsTo
+import com.example.search.DrawerSurfaceMode
 import com.example.ui.components.relativeOffsetTo
 import com.example.ui.components.resolveActiveDynamicIconType
 import com.example.ui.components.resolveDrawerContainerColor
@@ -249,13 +256,12 @@ fun OptimizedAppDrawer(
     auraSuggestedApps: OptimizedAppList = OptimizedAppList(emptyList()),
     auraTimeBlock: AuraTimeBlock = AuraTimeBlock.MORNING,
     showAuraSuggestions: Boolean = false,
+    surfaceMode: DrawerSurfaceMode = DrawerSurfaceMode.DRAWER,
+    onExitSearchToDrawer: () -> Unit = {},
+    searchContent: (@Composable () -> Unit)? = null,
+    isImeVisibleProvider: (() -> Boolean)? = null,
     modifier: Modifier = Modifier,
 ) {
-    BackHandler(enabled = isDrawerOpen) {
-        onInteractiveDrawerDraggingChanged(false)
-        onCloseDrawer()
-    }
-
     val context = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
@@ -276,6 +282,27 @@ fun OptimizedAppDrawer(
     val currentOnShowAppContextMenu by rememberUpdatedState(onShowAppContextMenu)
     val currentOnDismissAppContextMenu by rememberUpdatedState(onDismissAppContextMenu)
     val currentIsSearchInputFocused by rememberUpdatedState(isSearchInputFocused)
+    val currentSurfaceMode by rememberUpdatedState(surfaceMode)
+    val currentOnExitSearchToDrawer by rememberUpdatedState(onExitSearchToDrawer)
+    val currentIsImeVisibleProvider by rememberUpdatedState(isImeVisibleProvider)
+
+    BackHandler(enabled = isDrawerOpen) {
+        if (currentSurfaceMode == DrawerSurfaceMode.SEARCH) {
+            val isImeVisible = currentIsImeVisibleProvider?.invoke()
+                ?: (ViewCompat.getRootWindowInsets(view)
+                    ?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+            if (isImeVisible) {
+                keyboardController?.hide()
+            } else {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+                currentOnExitSearchToDrawer()
+            }
+        } else {
+            currentOnInteractiveDraggingChanged(false)
+            currentOnCloseDrawer()
+        }
+    }
 
     var isDismissing by remember { mutableStateOf(false) }
     var hasFiredGestureStartHaptic by remember { mutableStateOf(false) }
@@ -477,8 +504,8 @@ fun OptimizedAppDrawer(
                 }
             }
             .then(
-                if (isDrawerInteractive) {
-                    Modifier.pointerInput(drawerProgress, keyboardDismissDragSlopPx) {
+                if (isDrawerInteractive && surfaceMode == DrawerSurfaceMode.DRAWER) {
+                    Modifier.pointerInput(drawerProgress, keyboardDismissDragSlopPx, surfaceMode) {
                         val velocityTracker = VelocityTracker()
                         var dragAccumulatedForKeyboard = 0f
                         awaitEachGesture {
@@ -595,6 +622,17 @@ fun OptimizedAppDrawer(
                         .padding(horizontal = if (gridSize.columns >= 5) 12.dp else 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val effectiveSurfaceMode = if (surfaceMode == DrawerSurfaceMode.SEARCH && searchContent != null) {
+                        DrawerSurfaceMode.SEARCH
+                    } else {
+                        DrawerSurfaceMode.DRAWER
+                    }
+                    val dragHandleAlpha by animateFloatAsState(
+                        targetValue = if (effectiveSurfaceMode == DrawerSurfaceMode.DRAWER) 1f else 0f,
+                        animationSpec = tween(durationMillis = 180, easing = DrawerEmphasizedDecelerateEasing),
+                        label = "drawer_drag_handle_alpha",
+                    )
+
                     // Top drag-down handle
                     Column(
                         modifier = Modifier
@@ -606,25 +644,67 @@ fun OptimizedAppDrawer(
                         Box(
                             modifier = Modifier
                                 .size(width = 40.dp, height = 4.dp)
+                                .graphicsLayer { alpha = dragHandleAlpha }
                                 .clip(CircleShape)
                                 .background(drawerContentColor.copy(alpha = 0.28f)),
                         )
                     }
 
-                    Box(
+                    AnimatedContent(
+                        targetState = effectiveSurfaceMode,
+                        transitionSpec = {
+                            (fadeIn(
+                                animationSpec = tween(
+                                    durationMillis = 190,
+                                    easing = DrawerEmphasizedDecelerateEasing,
+                                ),
+                            ) + scaleIn(
+                                initialScale = 0.975f,
+                                animationSpec = tween(
+                                    durationMillis = 220,
+                                    easing = DrawerEmphasizedDecelerateEasing,
+                                ),
+                            )).togetherWith(
+                                fadeOut(
+                                    animationSpec = tween(
+                                        durationMillis = 130,
+                                        easing = DrawerEmphasizedDecelerateEasing,
+                                    ),
+                                ) + scaleOut(
+                                    targetScale = 0.985f,
+                                    animationSpec = tween(
+                                        durationMillis = 150,
+                                        easing = DrawerEmphasizedDecelerateEasing,
+                                    ),
+                                ),
+                            )
+                        },
+                        label = "drawer_surface_mode_morph",
                         modifier = Modifier
                             .weight(1f)
                             .widthIn(max = 600.dp)
-                            .fillMaxWidth()
-                            .onGloballyPositioned { coords ->
-                                val bounds = coords.boundsInRoot()
-                                if (gridContainerBoundsInRoot != bounds) {
-                                    gridContainerBoundsInRoot = bounds
-                                }
+                            .fillMaxWidth(),
+                    ) { activeMode ->
+                        if (activeMode == DrawerSurfaceMode.SEARCH) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.TopCenter,
+                            ) {
+                                searchContent?.invoke()
                             }
-                            .nestedScroll(drawerNestedScrollConnection),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { coords ->
+                                        val bounds = coords.boundsInRoot()
+                                        if (gridContainerBoundsInRoot != bounds) {
+                                            gridContainerBoundsInRoot = bounds
+                                        }
+                                    }
+                                    .nestedScroll(drawerNestedScrollConnection),
+                                contentAlignment = Alignment.Center,
+                            ) {
                         val appList = apps.apps
                         when {
                             isLoading && appList.isEmpty() -> {
@@ -1312,6 +1392,8 @@ fun OptimizedAppDrawer(
                                         }
                                     }
                                 }
+                            }
+                        }
                             }
                         }
                     }

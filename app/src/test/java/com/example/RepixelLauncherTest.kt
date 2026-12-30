@@ -4911,13 +4911,13 @@ class RepixelLauncherTest {
         assertTrue(showCount > 0)
 
         val hidesBeforeScroll = hideCount
-        composeRule.onNodeWithTag("drawer_apps_grid").performTouchInput {
+        composeRule.onNodeWithTag("local_search_results_list").performTouchInput {
             swipeUp(startY = 900f, endY = 200f, durationMillis = 250)
         }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
-        assertTrue("Expected keyboard hide() when scrolling drawer", hideCount > hidesBeforeScroll)
+        assertTrue("Expected keyboard hide() when scrolling search results", hideCount > hidesBeforeScroll)
     }
 
     @Test

@@ -20,6 +20,8 @@ import android.util.Log
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -52,7 +54,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,9 +66,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -119,7 +117,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -166,12 +166,21 @@ import com.example.model.ThemeMode
 import com.example.model.WidgetContextMenuState
 import com.example.model.WidgetDragState
 import com.example.model.WidgetResizeBounds
+import com.example.search.ContactsSearchProvider
+import com.example.search.DrawerSurfaceMode
+import com.example.search.FilesSearchProvider
+import com.example.search.InstalledAppsSearchProvider
+import com.example.search.LocalSearchEngine
+import com.example.search.LocalSearchSection
+import com.example.search.LocalSearchSource
+import com.example.search.LocalSearchUiState
+import com.example.search.SystemSettingsSearchProvider
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AllAppsWidgetsSheet
 import com.example.ui.components.AppActionsSheet
-import com.example.ui.components.AppGridItem
 import com.example.ui.components.BecomeWidgetPickerSheet
+import com.example.ui.search.LocalSearchScreen
 import com.example.ui.components.WidgetAppGroup
 import com.example.ui.components.loadAllAppsWidgetGroups
 import com.example.ui.components.DEFAULT_REI_SEED
@@ -1026,6 +1035,7 @@ fun RepixelLauncherRoot(
     onSetContextMenuShortcutsExpanded: (Boolean) -> Unit = {},
     onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
     wallpaperSupportsDarkTextOverride: Boolean? = null,
+    isImeVisibleOverride: (() -> Boolean)? = null,
     isDarkTheme: Boolean = false,
     initialSetupState: InitialSetupState = InitialSetupState.Completed,
     onCompleteInitialSetup: () -> Unit = {},
@@ -1035,6 +1045,8 @@ fun RepixelLauncherRoot(
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -1284,6 +1296,7 @@ fun RepixelLauncherRoot(
     var isDrawerInteractivelyDragging by remember { mutableStateOf(false) }
     var shouldFocusDrawerSearch by remember { mutableStateOf(false) }
     var isDrawerSearchFocused by remember { mutableStateOf(false) }
+    var drawerSurfaceMode by remember { mutableStateOf(DrawerSurfaceMode.DRAWER) }
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
     val hostActivity = remember(context) { context.findActivity() }
@@ -1305,6 +1318,41 @@ fun RepixelLauncherRoot(
     val latestIsDarkTheme by rememberUpdatedState(isDarkTheme)
     val latestUiState by rememberUpdatedState(uiState)
     val latestInitialSetupVisible by rememberUpdatedState(initialSetupState.isVisible)
+
+    val installedAppsSearchProvider = remember {
+        InstalledAppsSearchProvider(appsProvider = { latestUiState.allApps })
+    }
+    val localSearchEngine = remember(installedAppsSearchProvider) {
+        LocalSearchEngine(
+            providers = listOf(
+                installedAppsSearchProvider,
+                SystemSettingsSearchProvider(isEnabled = false),
+                ContactsSearchProvider(isEnabled = false),
+                FilesSearchProvider(isEnabled = false),
+            ),
+            debounceMs = LocalSearchEngine.DEFAULT_DEBOUNCE_MS,
+        )
+    }
+    var localSearchState by remember {
+        mutableStateOf(
+            LocalSearchUiState(
+                query = uiState.searchQuery,
+                sections = installedAppsSearchProvider.searchSync(uiState.searchQuery)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { listOf(LocalSearchSection(LocalSearchSource.APPS, it)) }
+                    .orEmpty(),
+                activeSources = localSearchEngine.activeSources,
+                isSearching = false,
+            ),
+        )
+    }
+    LaunchedEffect(localSearchEngine, uiState.allApps) {
+        localSearchEngine
+            .observe(snapshotFlow { latestUiState.searchQuery })
+            .collect { updatedState ->
+                localSearchState = updatedState
+            }
+    }
 
     if (wallpaperSupportsDarkTextOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
         DisposableEffect(context, lifecycleOwner, hostActivity, view) {
@@ -1508,11 +1556,13 @@ fun RepixelLauncherRoot(
         if (uiState.isSettingsOpen || uiState.launcherMode != LauncherMode.APP_DRAWER) {
             isDrawerInteractivelyDragging = false
             shouldFocusDrawerSearch = false
+            drawerSurfaceMode = DrawerSurfaceMode.DRAWER
             drawerProgress.snapTo(0f)
         } else if (!isDrawerInteractivelyDragging) {
             val target = if (uiState.isDrawerOpen) 1f else 0f
             if (!uiState.isDrawerOpen) {
                 shouldFocusDrawerSearch = false
+                drawerSurfaceMode = DrawerSurfaceMode.DRAWER
             }
             if (drawerProgress.targetValue != target || (!drawerProgress.isRunning && drawerProgress.value != target)) {
                 drawerProgress.animateTo(
@@ -2710,6 +2760,7 @@ fun RepixelLauncherRoot(
                                         DRAWER_MAX_INITIAL_VELOCITY,
                                     )
                                 if (shouldOpen) {
+                                    drawerSurfaceMode = DrawerSurfaceMode.DRAWER
                                     shouldFocusDrawerSearch = false
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.animateTo(
@@ -2720,6 +2771,7 @@ fun RepixelLauncherRoot(
                                     }
                                     onOpenDrawer()
                                 } else {
+                                    drawerSurfaceMode = DrawerSurfaceMode.DRAWER
                                     shouldFocusDrawerSearch = false
                                     scope.launch(start = CoroutineStart.UNDISPATCHED) {
                                         drawerProgress.animateTo(
@@ -3096,8 +3148,41 @@ fun RepixelLauncherRoot(
                 onInteractiveDrawerDraggingChanged = { isDragging ->
                     isDrawerInteractivelyDragging = isDragging
                 },
+                surfaceMode = drawerSurfaceMode,
+                onExitSearchToDrawer = {
+                    shouldFocusDrawerSearch = false
+                    onSearchQueryChanged("")
+                    drawerSurfaceMode = DrawerSurfaceMode.DRAWER
+                },
+                isImeVisibleProvider = isImeVisibleOverride,
+                searchContent = {
+                    LocalSearchScreen(
+                        searchState = localSearchState,
+                        gridSize = uiState.homeGridSize,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        rootCoordinates = { rootCoords },
+                        onAppClick = { app ->
+                            onSearchQueryChanged("")
+                            launchWithFeedback(app)
+                        },
+                        onAppLongClick = onAppLongClick,
+                        onShowAppContextMenu = { app, anchorBounds ->
+                            if (!dragState.isDragging && landingOverlayState == null) {
+                                homeContextMenuState = HomeContextMenuState(
+                                    app = app,
+                                    placement = null,
+                                    anchorBounds = anchorBounds,
+                                )
+                            }
+                        },
+                        isSearchInputFocused = { isDrawerSearchFocused },
+                        showAppLabels = uiState.showDrawerAppLabels,
+                    )
+                },
                 onCloseDrawer = {
                     invocationHaloController.retractAndCancel()
+                    drawerSurfaceMode = DrawerSurfaceMode.DRAWER
                     onCloseDrawer()
                 },
             )
@@ -3113,16 +3198,27 @@ fun RepixelLauncherRoot(
             isHomeOnlySearchOpen
         ) {
             BackHandler {
-                invocationHaloController.retractAndCancel()
-                isHomeOnlySearchOpen = false
-                shouldFocusDrawerSearch = false
-                onSearchQueryChanged("")
+                val isImeVisible = isImeVisibleOverride?.invoke()
+                    ?: (ViewCompat.getRootWindowInsets(view)
+                        ?.isVisible(WindowInsetsCompat.Type.ime()) == true)
+                if (isImeVisible) {
+                    keyboardController?.hide()
+                } else {
+                    focusManager.clearFocus(force = true)
+                    keyboardController?.hide()
+                    invocationHaloController.retractAndCancel()
+                    isHomeOnlySearchOpen = false
+                    shouldFocusDrawerSearch = false
+                    onSearchQueryChanged("")
+                }
             }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
                             invocationHaloController.retractAndCancel()
                             isHomeOnlySearchOpen = false
                             shouldFocusDrawerSearch = false
@@ -3143,53 +3239,37 @@ fun RepixelLauncherRoot(
                         .padding(bottom = 84.dp)
                         .fillMaxWidth()
                         .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
-                        .heightIn(max = 264.dp)
+                        .heightIn(min = 180.dp, max = 320.dp)
                         .pointerInput(Unit) { detectTapGestures { } }
                         .testTag("home_only_search_results"),
                 ) {
-                    if (uiState.filteredApps.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 28.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = androidx.compose.ui.res.stringResource(R.string.empty_search_title),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(uiState.homeGridSize.columns),
-                            contentPadding = PaddingValues(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            items(
-                                items = uiState.filteredApps,
-                                key = { it.componentKey },
-                            ) { app ->
-                                AppGridItem(
+                    LocalSearchScreen(
+                        searchState = localSearchState,
+                        gridSize = uiState.homeGridSize,
+                        loadIcon = loadIcon,
+                        getCachedIcon = getCachedIcon,
+                        rootCoordinates = { rootCoords },
+                        onAppClick = { app ->
+                            isHomeOnlySearchOpen = false
+                            shouldFocusDrawerSearch = false
+                            onSearchQueryChanged("")
+                            launchWithFeedback(app)
+                        },
+                        onAppLongClick = onAppLongClick,
+                        onShowAppContextMenu = { app, anchorBounds ->
+                            if (!dragState.isDragging && landingOverlayState == null) {
+                                homeContextMenuState = HomeContextMenuState(
                                     app = app,
-                                    loadIcon = loadIcon,
-                                    getCachedIcon = getCachedIcon,
-                                    onClick = {
-                                        isHomeOnlySearchOpen = false
-                                        onSearchQueryChanged("")
-                                        launchWithFeedback(app)
-                                    },
-                                    onLongClick = { onAppLongClick(app) },
-                                    iconSize = 52.dp,
-                                    showLabel = true,
-                                    labelColor = MaterialTheme.colorScheme.onSurface,
-                                    verticalPadding = 4.dp,
+                                    placement = null,
+                                    anchorBounds = anchorBounds,
                                 )
                             }
-                        }
-                    }
+                        },
+                        isSearchInputFocused = { isDrawerSearchFocused },
+                        showAppLabels = true,
+                        contentBottomPadding = 12.dp,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
@@ -3257,7 +3337,12 @@ fun RepixelLauncherRoot(
                     searchSpherePosition = uiState.searchSpherePosition,
                     drawerProgress = { drawerProgress.value },
                     onSearchFocusHandled = { shouldFocusDrawerSearch = false },
-                    onSearchFocusChanged = { isDrawerSearchFocused = it },
+                    onSearchFocusChanged = { focused ->
+                        isDrawerSearchFocused = focused
+                        if (focused && uiState.isDrawerOpen && uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                            drawerSurfaceMode = DrawerSurfaceMode.SEARCH
+                        }
+                    },
                     onWebSearchClick = {
                         if (uiState.invocationHaloEnabled) {
                             HapticsHelper.playGestureStart(view, haptic)
@@ -3273,6 +3358,7 @@ fun RepixelLauncherRoot(
                             invocationHaloController.trigger(searchPillBounds ?: searchBarBounds)
                         }
                         if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                            drawerSurfaceMode = DrawerSurfaceMode.SEARCH
                             onOpenDrawer()
                         } else {
                             isHomeOnlySearchOpen = true
@@ -3280,8 +3366,9 @@ fun RepixelLauncherRoot(
                     },
                     onSearchQueryChanged = onSearchQueryChanged,
                     onSubmitTopSearchMatch = {
-                        uiState.filteredApps.firstOrNull()?.let { topMatch ->
+                        (localSearchState.topAppResult ?: uiState.filteredApps.firstOrNull())?.let { topMatch ->
                             isHomeOnlySearchOpen = false
+                            shouldFocusDrawerSearch = false
                             onSearchQueryChanged("")
                             launchWithFeedback(topMatch)
                         }
@@ -3289,6 +3376,7 @@ fun RepixelLauncherRoot(
                     onCloseDrawer = {
                         invocationHaloController.retractAndCancel()
                         if (uiState.launcherMode == LauncherMode.APP_DRAWER) {
+                            drawerSurfaceMode = DrawerSurfaceMode.DRAWER
                             onCloseDrawer()
                         } else {
                             isHomeOnlySearchOpen = false
