@@ -19,6 +19,11 @@ import com.example.model.LauncherMode
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.model.WidgetPlacement
+import com.example.search.IndexedAppShortcut
+import com.example.search.LocalSearchResult
+import com.example.search.RecentShortcutEntry
+import com.example.search.SearchHistoryDestinationType
+import com.example.search.SearchHistoryEntry
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -72,6 +77,8 @@ class LauncherPreferencesRepository(private val context: Context) {
         val HOME_WIDGETS_JSON = stringPreferencesKey("home_widgets_json")
         val HOME_ONLY_WIDGETS_JSON = stringPreferencesKey("home_only_widgets_json")
         val RECENT_SEARCH_APPS_JSON = stringPreferencesKey("recent_search_apps_json")
+        val SEARCH_HISTORY_JSON = stringPreferencesKey("search_history_json")
+        val RECENT_SEARCH_SHORTCUTS_JSON = stringPreferencesKey("recent_search_shortcuts_json")
     }
 
     val launcherMode: Flow<LauncherMode> = context.repixelDataStore.data.map { prefs ->
@@ -250,6 +257,24 @@ class LauncherPreferencesRepository(private val context: Context) {
             emptyList()
         } else {
             decodeRecentSearchAppsJson(raw)
+        }
+    }
+
+    val searchHistory: Flow<List<SearchHistoryEntry>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SEARCH_HISTORY_JSON]
+        if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            decodeSearchHistoryJson(raw)
+        }
+    }
+
+    val recentSearchShortcuts: Flow<List<RecentShortcutEntry>> = context.repixelDataStore.data.map { prefs ->
+        val raw = prefs[Keys.RECENT_SEARCH_SHORTCUTS_JSON]
+        if (raw.isNullOrBlank()) {
+            emptyList()
+        } else {
+            decodeRecentSearchShortcutsJson(raw)
         }
     }
 
@@ -568,9 +593,53 @@ class LauncherPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun recordSearchHistory(entry: SearchHistoryEntry) {
+        val normalizedLabel = entry.label.trim()
+        val normalizedTarget = entry.target.trim()
+        if (normalizedLabel.isEmpty() || normalizedTarget.isEmpty()) return
+        val sanitized = entry.copy(
+            label = normalizedLabel,
+            target = normalizedTarget,
+            fallbackTarget = entry.fallbackTarget?.trim()?.takeIf { it.isNotEmpty() },
+            packageName = entry.packageName?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        context.repixelDataStore.edit { prefs ->
+            val existing = prefs[Keys.SEARCH_HISTORY_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::decodeSearchHistoryJson)
+                .orEmpty()
+            val updated = updateSearchHistory(existing, sanitized)
+            prefs[Keys.SEARCH_HISTORY_JSON] = encodeSearchHistoryJson(updated)
+        }
+    }
+
+    suspend fun recordRecentSearchShortcut(entry: RecentShortcutEntry) {
+        val pkg = entry.packageName.trim()
+        val id = entry.shortcutId.trim()
+        val label = entry.label.trim()
+        val appLabel = entry.appLabel.trim()
+        if (pkg.isEmpty() || id.isEmpty() || label.isEmpty()) return
+        val sanitized = RecentShortcutEntry(
+            packageName = pkg,
+            shortcutId = id,
+            label = label,
+            appLabel = appLabel,
+        )
+        context.repixelDataStore.edit { prefs ->
+            val existing = prefs[Keys.RECENT_SEARCH_SHORTCUTS_JSON]
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::decodeRecentSearchShortcutsJson)
+                .orEmpty()
+            val updated = updateRecentSearchShortcuts(existing, sanitized)
+            prefs[Keys.RECENT_SEARCH_SHORTCUTS_JSON] = encodeRecentSearchShortcutsJson(updated)
+        }
+    }
+
     companion object {
         const val MAX_DOCK_APPS = 4
         const val MAX_RECENT_SEARCH_APPS = 4
+        const val MAX_SEARCH_HISTORY_ITEMS = 7
+        const val MAX_RECENT_SEARCH_SHORTCUTS = 7
         private const val DELIMITER = "|"
 
         fun updateRecentSearchAppKeys(
@@ -636,6 +705,235 @@ class LauncherPreferencesRepository(private val context: Context) {
                     }
                 }
                 seen.toList()
+            }.getOrDefault(emptyList())
+        }
+
+        fun updateSearchHistory(
+            current: List<SearchHistoryEntry>,
+            opened: SearchHistoryEntry,
+            maxSize: Int = MAX_SEARCH_HISTORY_ITEMS,
+        ): List<SearchHistoryEntry> {
+            val trimmedLabel = opened.label.trim()
+            val trimmedTarget = opened.target.trim()
+            if (trimmedLabel.isEmpty() || trimmedTarget.isEmpty()) return current.take(maxSize)
+            val normalizedOpened = opened.copy(
+                label = trimmedLabel,
+                target = trimmedTarget,
+                fallbackTarget = opened.fallbackTarget?.trim()?.takeIf { it.isNotEmpty() },
+                packageName = opened.packageName?.trim()?.takeIf { it.isNotEmpty() },
+            )
+            val openedKey = normalizedOpened.dedupeKey
+            return buildList(maxSize) {
+                add(normalizedOpened)
+                for (entry in current) {
+                    if (entry.dedupeKey != openedKey && size < maxSize) {
+                        add(entry)
+                    }
+                }
+            }
+        }
+
+        fun resolveSearchHistory(
+            savedEntries: List<SearchHistoryEntry>,
+            installedApps: List<AppInfo>,
+            maxSize: Int = MAX_SEARCH_HISTORY_ITEMS,
+        ): List<SearchHistoryEntry> {
+            if (savedEntries.isEmpty()) return emptyList()
+            val byComponentKey = installedApps.associateBy { it.componentKey }
+            val byPackageName = installedApps.associateBy { it.packageName }
+            val seenKeys = HashSet<String>(maxSize)
+            return buildList(maxSize) {
+                for (entry in savedEntries) {
+                    val resolved = when (entry.type) {
+                        SearchHistoryDestinationType.APP -> {
+                            val app = byComponentKey[entry.target]
+                                ?: entry.packageName?.let { byPackageName[it] }
+                                ?: byPackageName[entry.target]
+                                ?: continue
+                            entry.copy(
+                                label = app.label,
+                                target = app.componentKey,
+                                packageName = app.packageName,
+                            )
+                        }
+                        SearchHistoryDestinationType.SETTING -> {
+                            if (entry.target.isBlank() || entry.label.isBlank()) continue
+                            entry
+                        }
+                    }
+                    if (seenKeys.add(resolved.dedupeKey)) {
+                        add(resolved)
+                        if (size >= maxSize) break
+                    }
+                }
+            }
+        }
+
+        fun encodeSearchHistoryJson(entries: List<SearchHistoryEntry>): String {
+            val array = JSONArray()
+            val seen = HashSet<String>(MAX_SEARCH_HISTORY_ITEMS)
+            for (entry in entries) {
+                val label = entry.label.trim()
+                val target = entry.target.trim()
+                if (label.isEmpty() || target.isEmpty()) continue
+                if (!seen.add(entry.dedupeKey)) continue
+                val obj = JSONObject()
+                    .put("type", entry.type.name)
+                    .put("label", label)
+                    .put("target", target)
+                if (!entry.fallbackTarget.isNullOrBlank()) {
+                    obj.put("fallbackTarget", entry.fallbackTarget.trim())
+                }
+                if (!entry.packageName.isNullOrBlank()) {
+                    obj.put("packageName", entry.packageName.trim())
+                }
+                array.put(obj)
+                if (array.length() >= MAX_SEARCH_HISTORY_ITEMS) break
+            }
+            return array.toString()
+        }
+
+        fun decodeSearchHistoryJson(raw: String): List<SearchHistoryEntry> {
+            return runCatching {
+                val array = JSONArray(raw)
+                val seen = HashSet<String>(MAX_SEARCH_HISTORY_ITEMS)
+                buildList(MAX_SEARCH_HISTORY_ITEMS) {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val typeName = obj.optString("type", "")
+                        val type = SearchHistoryDestinationType.entries.firstOrNull { it.name == typeName }
+                            ?: continue
+                        val label = obj.optString("label", "").trim()
+                        val target = obj.optString("target", "").trim()
+                        if (label.isEmpty() || target.isEmpty()) continue
+                        val fallbackTarget = obj.optString("fallbackTarget", "").trim().takeIf { it.isNotEmpty() }
+                        val packageName = obj.optString("packageName", "").trim().takeIf { it.isNotEmpty() }
+                        val entry = SearchHistoryEntry(
+                            type = type,
+                            label = label,
+                            target = target,
+                            fallbackTarget = fallbackTarget,
+                            packageName = packageName,
+                        )
+                        if (seen.add(entry.dedupeKey)) {
+                            add(entry)
+                            if (size >= MAX_SEARCH_HISTORY_ITEMS) break
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        fun updateRecentSearchShortcuts(
+            current: List<RecentShortcutEntry>,
+            opened: RecentShortcutEntry,
+            maxSize: Int = MAX_RECENT_SEARCH_SHORTCUTS,
+        ): List<RecentShortcutEntry> {
+            val pkg = opened.packageName.trim()
+            val id = opened.shortcutId.trim()
+            val label = opened.label.trim()
+            val appLabel = opened.appLabel.trim()
+            if (pkg.isEmpty() || id.isEmpty() || label.isEmpty()) return current.take(maxSize)
+            val normalizedOpened = RecentShortcutEntry(
+                packageName = pkg,
+                shortcutId = id,
+                label = label,
+                appLabel = appLabel,
+            )
+            val openedKey = normalizedOpened.uniqueKey
+            return buildList(maxSize) {
+                add(normalizedOpened)
+                for (entry in current) {
+                    if (entry.uniqueKey != openedKey && size < maxSize) {
+                        add(entry)
+                    }
+                }
+            }
+        }
+
+        fun resolveRecentSearchShortcuts(
+            savedEntries: List<RecentShortcutEntry>,
+            installedApps: List<AppInfo>,
+            availableShortcuts: List<IndexedAppShortcut>? = null,
+            maxSize: Int = MAX_RECENT_SEARCH_SHORTCUTS,
+        ): List<LocalSearchResult.Shortcut> {
+            if (savedEntries.isEmpty() || installedApps.isEmpty()) return emptyList()
+            val installedByPackage = installedApps.associateBy { it.packageName }
+            val liveByKey = availableShortcuts?.associateBy { it.uniqueKey }
+            val seenKeys = HashSet<String>(maxSize)
+            return buildList(maxSize) {
+                for (entry in savedEntries) {
+                    val pkg = entry.packageName.trim()
+                    val shortcutId = entry.shortcutId.trim()
+                    if (pkg.isEmpty() || shortcutId.isEmpty()) continue
+                    val installedApp = installedByPackage[pkg] ?: continue
+                    val key = "$pkg:$shortcutId"
+                    if (!seenKeys.add(key)) continue
+                    if (liveByKey != null) {
+                        val live = liveByKey[key] ?: continue
+                        add(live.toSearchResult())
+                    } else {
+                        val resolvedLabel = entry.label.trim()
+                        if (resolvedLabel.isEmpty()) continue
+                        add(
+                            LocalSearchResult.Shortcut(
+                                shortcutId = shortcutId,
+                                packageName = pkg,
+                                appLabel = installedApp.label,
+                                label = resolvedLabel,
+                            ),
+                        )
+                    }
+                    if (size >= maxSize) break
+                }
+            }
+        }
+
+        fun encodeRecentSearchShortcutsJson(entries: List<RecentShortcutEntry>): String {
+            val array = JSONArray()
+            val seen = HashSet<String>(MAX_RECENT_SEARCH_SHORTCUTS)
+            for (entry in entries) {
+                val pkg = entry.packageName.trim()
+                val id = entry.shortcutId.trim()
+                val label = entry.label.trim()
+                val appLabel = entry.appLabel.trim()
+                if (pkg.isEmpty() || id.isEmpty() || label.isEmpty()) continue
+                if (!seen.add("$pkg:$id")) continue
+                val obj = JSONObject()
+                    .put("packageName", pkg)
+                    .put("shortcutId", id)
+                    .put("label", label)
+                    .put("appLabel", appLabel)
+                array.put(obj)
+                if (array.length() >= MAX_RECENT_SEARCH_SHORTCUTS) break
+            }
+            return array.toString()
+        }
+
+        fun decodeRecentSearchShortcutsJson(raw: String): List<RecentShortcutEntry> {
+            return runCatching {
+                val array = JSONArray(raw)
+                val seen = HashSet<String>(MAX_RECENT_SEARCH_SHORTCUTS)
+                buildList(MAX_RECENT_SEARCH_SHORTCUTS) {
+                    for (i in 0 until array.length()) {
+                        val obj = array.optJSONObject(i) ?: continue
+                        val pkg = obj.optString("packageName", "").trim()
+                        val id = obj.optString("shortcutId", "").trim()
+                        val label = obj.optString("label", "").trim()
+                        val appLabel = obj.optString("appLabel", "").trim()
+                        if (pkg.isEmpty() || id.isEmpty() || label.isEmpty()) continue
+                        val entry = RecentShortcutEntry(
+                            packageName = pkg,
+                            shortcutId = id,
+                            label = label,
+                            appLabel = appLabel,
+                        )
+                        if (seen.add(entry.uniqueKey)) {
+                            add(entry)
+                            if (size >= MAX_RECENT_SEARCH_SHORTCUTS) break
+                        }
+                    }
+                }
             }.getOrDefault(emptyList())
         }
 

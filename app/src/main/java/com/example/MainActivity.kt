@@ -167,6 +167,7 @@ import com.example.model.ThemeMode
 import com.example.model.WidgetContextMenuState
 import com.example.model.WidgetDragState
 import com.example.model.WidgetResizeBounds
+import com.example.search.AppShortcutsSearchProvider
 import com.example.search.ContactsSearchProvider
 import com.example.search.DrawerSurfaceMode
 import com.example.search.FilesSearchProvider
@@ -176,7 +177,11 @@ import com.example.search.LocalSearchResult
 import com.example.search.LocalSearchSection
 import com.example.search.LocalSearchSource
 import com.example.search.LocalSearchUiState
+import com.example.search.RecentShortcutEntry
+import com.example.search.SearchHistoryDestinationType
+import com.example.search.SearchHistoryEntry
 import com.example.search.SystemSettingsSearchProvider
+import com.example.search.launchAppShortcutById
 import com.example.search.launchSystemSetting
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
@@ -480,6 +485,8 @@ class MainActivity : ComponentActivity() {
                     onSetContextMenuShortcutsExpanded = viewModel::setContextMenuShortcutsExpanded,
                     onToggleContextMenuHighLuminosity = viewModel::setContextMenuHighLuminosity,
                     onRecordRecentSearchApp = viewModel::recordRecentSearchApp,
+                    onRecordSearchHistory = viewModel::recordSearchHistory,
+                    onRecordRecentSearchShortcut = viewModel::recordRecentSearchShortcut,
                     isDarkTheme = darkTheme,
                     initialSetupState = initialSetupState,
                     onCompleteInitialSetup = viewModel::completeInitialSetup,
@@ -1039,6 +1046,10 @@ fun RepixelLauncherRoot(
     onSetContextMenuShortcutsExpanded: (Boolean) -> Unit = {},
     onToggleContextMenuHighLuminosity: (Boolean) -> Unit = {},
     onRecordRecentSearchApp: (AppInfo) -> Unit = {},
+    onRecordSearchHistory: (SearchHistoryEntry) -> Unit = {},
+    onRecordRecentSearchShortcut: (RecentShortcutEntry) -> Unit = {},
+    appShortcutsSearchProviderOverride: AppShortcutsSearchProvider? = null,
+    onLaunchShortcutOverride: ((LocalSearchResult.Shortcut) -> Boolean)? = null,
     wallpaperSupportsDarkTextOverride: Boolean? = null,
     isImeVisibleOverride: (() -> Boolean)? = null,
     isDarkTheme: Boolean = false,
@@ -1327,19 +1338,39 @@ fun RepixelLauncherRoot(
     val installedAppsSearchProvider = remember {
         InstalledAppsSearchProvider(appsProvider = { latestUiState.allApps })
     }
+    val appShortcutsSearchProvider = remember(context, appShortcutsSearchProviderOverride) {
+        appShortcutsSearchProviderOverride ?: AppShortcutsSearchProvider(
+            context = context,
+            appsProvider = { latestUiState.allApps },
+            isEnabled = true,
+        )
+    }
     val systemSettingsSearchProvider = remember(context) {
         SystemSettingsSearchProvider(context = context, isEnabled = true)
     }
-    val localSearchEngine = remember(installedAppsSearchProvider, systemSettingsSearchProvider) {
+    val localSearchEngine = remember(
+        installedAppsSearchProvider,
+        appShortcutsSearchProvider,
+        systemSettingsSearchProvider,
+    ) {
         LocalSearchEngine(
             providers = listOf(
                 installedAppsSearchProvider,
+                appShortcutsSearchProvider,
                 systemSettingsSearchProvider,
                 ContactsSearchProvider(isEnabled = false),
                 FilesSearchProvider(isEnabled = false),
             ),
             debounceMs = LocalSearchEngine.DEFAULT_DEBOUNCE_MS,
         )
+    }
+    val shortcutIndexVersion by appShortcutsSearchProvider.indexVersion.collectAsStateWithLifecycle()
+    LaunchedEffect(appShortcutsSearchProvider, uiState.allApps, uiState.isDefaultLauncher) {
+        if (uiState.allApps.isNotEmpty()) {
+            appShortcutsSearchProvider.refreshIndex(
+                force = uiState.isDefaultLauncher && !appShortcutsSearchProvider.hasHostPermissionSnapshot,
+            )
+        }
     }
     var localSearchState by remember {
         mutableStateOf(
@@ -1354,7 +1385,7 @@ fun RepixelLauncherRoot(
             ),
         )
     }
-    LaunchedEffect(localSearchEngine, uiState.allApps) {
+    LaunchedEffect(localSearchEngine, uiState.allApps, shortcutIndexVersion) {
         localSearchEngine
             .observe(snapshotFlow { latestUiState.searchQuery })
             .collect { updatedState ->
@@ -3173,6 +3204,62 @@ fun RepixelLauncherRoot(
                     val dockFallbackApps = remember(effectiveDockSlots) {
                         effectiveDockSlots.filterNotNull().take(4)
                     }
+                    val effectiveRecentSearchShortcuts = remember(
+                        uiState.recentSearchShortcuts,
+                        uiState.allApps,
+                        shortcutIndexVersion,
+                        appShortcutsSearchProvider,
+                    ) {
+                        val liveShortcuts = if (appShortcutsSearchProvider.hasHostPermissionSnapshot) {
+                            appShortcutsSearchProvider.currentCachedShortcuts()
+                        } else {
+                            null
+                        }
+                        LauncherPreferencesRepository.resolveRecentSearchShortcuts(
+                            savedEntries = uiState.recentSearchShortcuts,
+                            installedApps = uiState.allApps,
+                            availableShortcuts = liveShortcuts,
+                        )
+                    }
+                    val handleShortcutLaunch: (LocalSearchResult.Shortcut) -> Unit = { shortcut ->
+                        onRecordRecentSearchShortcut(
+                            RecentShortcutEntry(
+                                packageName = shortcut.packageName,
+                                shortcutId = shortcut.shortcutId,
+                                label = shortcut.label,
+                                appLabel = shortcut.appLabel,
+                            ),
+                        )
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        if (onLaunchShortcutOverride != null) {
+                            onLaunchShortcutOverride(shortcut)
+                        } else {
+                            launchAppShortcutById(
+                                context = context,
+                                packageName = shortcut.packageName,
+                                shortcutId = shortcut.shortcutId,
+                                userHandle = shortcut.userHandle,
+                            )
+                        }
+                    }
+                    val effectiveSearchHistory = remember(uiState.searchHistory, uiState.allApps, context) {
+                        val settingTitleByAction = SystemSettingsSearchProvider.DEFAULT_ENTRIES
+                            .associate { entry -> entry.intentAction to entry.titleRes }
+                        LauncherPreferencesRepository.resolveSearchHistory(
+                            savedEntries = uiState.searchHistory,
+                            installedApps = uiState.allApps,
+                        ).map { entry ->
+                            if (entry.type == SearchHistoryDestinationType.SETTING) {
+                                val localized = settingTitleByAction[entry.target]?.let { resId ->
+                                    runCatching { context.getString(resId) }.getOrNull()
+                                }
+                                if (!localized.isNullOrBlank()) entry.copy(label = localized) else entry
+                            } else {
+                                entry
+                            }
+                        }
+                    }
                     LocalSearchScreen(
                         searchState = localSearchState,
                         gridSize = uiState.homeGridSize,
@@ -3181,6 +3268,14 @@ fun RepixelLauncherRoot(
                         rootCoordinates = { rootCoords },
                         onAppClick = { app ->
                             onRecordRecentSearchApp(app)
+                            onRecordSearchHistory(
+                                SearchHistoryEntry(
+                                    type = SearchHistoryDestinationType.APP,
+                                    label = app.label,
+                                    target = app.componentKey,
+                                    packageName = app.packageName,
+                                ),
+                            )
                             onSearchQueryChanged("")
                             launchWithFeedback(app)
                         },
@@ -3195,14 +3290,26 @@ fun RepixelLauncherRoot(
                             }
                         },
                         onResultClick = { result ->
-                            if (result is LocalSearchResult.Setting) {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                launchSystemSetting(
-                                    context = context,
-                                    action = result.action,
-                                    fallbackAction = result.fallbackAction,
-                                )
+                            when (result) {
+                                is LocalSearchResult.Setting -> {
+                                    onRecordSearchHistory(
+                                        SearchHistoryEntry(
+                                            type = SearchHistoryDestinationType.SETTING,
+                                            label = result.title,
+                                            target = result.action,
+                                            fallbackTarget = result.fallbackAction,
+                                        ),
+                                    )
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    launchSystemSetting(
+                                        context = context,
+                                        action = result.action,
+                                        fallbackAction = result.fallbackAction,
+                                    )
+                                }
+                                is LocalSearchResult.Shortcut -> handleShortcutLaunch(result)
+                                else -> Unit
                             }
                         },
                         isSearchInputFocused = { isDrawerSearchFocused },
@@ -3210,6 +3317,35 @@ fun RepixelLauncherRoot(
                         iconSizeOption = uiState.appIconSizeOption,
                         recentApps = effectiveRecentSearchApps,
                         dockFallbackApps = dockFallbackApps,
+                        recentShortcuts = effectiveRecentSearchShortcuts,
+                        onShortcutClick = handleShortcutLaunch,
+                        searchHistory = effectiveSearchHistory,
+                        onHistoryEntryClick = { entry ->
+                            onRecordSearchHistory(entry)
+                            when (entry.type) {
+                                SearchHistoryDestinationType.APP -> {
+                                    val targetApp = uiState.allApps.firstOrNull {
+                                        it.componentKey == entry.target ||
+                                            (entry.packageName != null && it.packageName == entry.packageName) ||
+                                            it.packageName == entry.target
+                                    }
+                                    if (targetApp != null) {
+                                        onRecordRecentSearchApp(targetApp)
+                                        onSearchQueryChanged("")
+                                        launchWithFeedback(targetApp)
+                                    }
+                                }
+                                SearchHistoryDestinationType.SETTING -> {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    launchSystemSetting(
+                                        context = context,
+                                        action = entry.target,
+                                        fallbackAction = entry.fallbackTarget,
+                                    )
+                                }
+                            }
+                        },
                         showAppLabels = uiState.showDrawerAppLabels,
                     )
                 },
@@ -3290,6 +3426,14 @@ fun RepixelLauncherRoot(
                         rootCoordinates = { rootCoords },
                         onAppClick = { app ->
                             onRecordRecentSearchApp(app)
+                            onRecordSearchHistory(
+                                SearchHistoryEntry(
+                                    type = SearchHistoryDestinationType.APP,
+                                    label = app.label,
+                                    target = app.componentKey,
+                                    packageName = app.packageName,
+                                ),
+                            )
                             isHomeOnlySearchOpen = false
                             shouldFocusDrawerSearch = false
                             onSearchQueryChanged("")
@@ -3306,17 +3450,53 @@ fun RepixelLauncherRoot(
                             }
                         },
                         onResultClick = { result ->
-                            if (result is LocalSearchResult.Setting) {
-                                focusManager.clearFocus(force = true)
-                                keyboardController?.hide()
-                                isHomeOnlySearchOpen = false
-                                shouldFocusDrawerSearch = false
-                                onSearchQueryChanged("")
-                                launchSystemSetting(
-                                    context = context,
-                                    action = result.action,
-                                    fallbackAction = result.fallbackAction,
-                                )
+                            when (result) {
+                                is LocalSearchResult.Setting -> {
+                                    onRecordSearchHistory(
+                                        SearchHistoryEntry(
+                                            type = SearchHistoryDestinationType.SETTING,
+                                            label = result.title,
+                                            target = result.action,
+                                            fallbackTarget = result.fallbackAction,
+                                        ),
+                                    )
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    isHomeOnlySearchOpen = false
+                                    shouldFocusDrawerSearch = false
+                                    onSearchQueryChanged("")
+                                    launchSystemSetting(
+                                        context = context,
+                                        action = result.action,
+                                        fallbackAction = result.fallbackAction,
+                                    )
+                                }
+                                is LocalSearchResult.Shortcut -> {
+                                    onRecordRecentSearchShortcut(
+                                        RecentShortcutEntry(
+                                            packageName = result.packageName,
+                                            shortcutId = result.shortcutId,
+                                            label = result.label,
+                                            appLabel = result.appLabel,
+                                        ),
+                                    )
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    isHomeOnlySearchOpen = false
+                                    shouldFocusDrawerSearch = false
+                                    onSearchQueryChanged("")
+                                    if (onLaunchShortcutOverride != null) {
+                                        onLaunchShortcutOverride(result)
+                                    } else {
+                                        launchAppShortcutById(
+                                            context = context,
+                                            packageName = result.packageName,
+                                            shortcutId = result.shortcutId,
+                                            userHandle = result.userHandle,
+                                        )
+                                    }
+                                }
+                                else -> Unit
                             }
                         },
                         isSearchInputFocused = { isDrawerSearchFocused },
@@ -3426,6 +3606,14 @@ fun RepixelLauncherRoot(
                     onSubmitTopSearchMatch = {
                         (localSearchState.topAppResult ?: uiState.filteredApps.firstOrNull())?.let { topMatch ->
                             onRecordRecentSearchApp(topMatch)
+                            onRecordSearchHistory(
+                                SearchHistoryEntry(
+                                    type = SearchHistoryDestinationType.APP,
+                                    label = topMatch.label,
+                                    target = topMatch.componentKey,
+                                    packageName = topMatch.packageName,
+                                ),
+                            )
                             isHomeOnlySearchOpen = false
                             shouldFocusDrawerSearch = false
                             onSearchQueryChanged("")

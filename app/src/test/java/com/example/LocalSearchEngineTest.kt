@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -26,13 +27,18 @@ import com.example.model.AppInfo
 import com.example.model.HomeGridSize
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
+import com.example.search.AppShortcutsSearchProvider
 import com.example.search.ContactsSearchProvider
 import com.example.search.FilesSearchProvider
+import com.example.search.IndexedAppShortcut
 import com.example.search.InstalledAppsSearchProvider
 import com.example.search.LocalSearchEngine
 import com.example.search.LocalSearchProvider
 import com.example.search.LocalSearchResult
 import com.example.search.LocalSearchSource
+import com.example.search.RecentShortcutEntry
+import com.example.search.SearchHistoryDestinationType
+import com.example.search.SearchHistoryEntry
 import com.example.search.SystemSettingsSearchProvider
 import com.example.search.launchSystemSetting
 import com.example.ui.theme.RepixelTheme
@@ -54,7 +60,7 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w411dp-h915dp")
 class LocalSearchEngineTest {
 
     @get:Rule
@@ -727,5 +733,422 @@ class LocalSearchEngineTest {
         assertEquals(Settings.ACTION_WIFI_SETTINGS, startedIntent.action)
         assertTrue((startedIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
         composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+    }
+
+    @Test
+    fun searchHistory_persistsUpToSevenDeduplicatesLruAndFiltersUninstalledApps() {
+        var history = emptyList<SearchHistoryEntry>()
+        val entries = listOf(
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, "Camera", sampleApps[0].componentKey, packageName = sampleApps[0].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Wi-Fi", Settings.ACTION_WIFI_SETTINGS),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, "CamScanner", sampleApps[1].componentKey, packageName = sampleApps[1].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Display & brightness", Settings.ACTION_DISPLAY_SETTINGS),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, "Open Camera", sampleApps[2].componentKey, packageName = sampleApps[2].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Battery", Intent.ACTION_POWER_USAGE_SUMMARY, fallbackTarget = Settings.ACTION_BATTERY_SAVER_SETTINGS),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, "Álbumes", sampleApps[3].componentKey, packageName = sampleApps[3].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, "Notes", sampleApps[4].componentKey, packageName = sampleApps[4].packageName),
+        )
+        entries.forEach { entry ->
+            history = LauncherPreferencesRepository.updateSearchHistory(history, entry)
+        }
+
+        // Capped at 7 in most-recent-first order (entries[0] evicted)
+        assertEquals(7, history.size)
+        assertEquals(entries[7].dedupeKey, history[0].dedupeKey)
+        assertEquals(entries[1].dedupeKey, history[6].dedupeKey)
+
+        // Re-opening an already-present destination moves it to index 0 with zero duplicates
+        history = LauncherPreferencesRepository.updateSearchHistory(history, entries[3])
+        assertEquals(7, history.size)
+        assertEquals(entries[3].dedupeKey, history[0].dedupeKey)
+        assertEquals(1, history.count { it.dedupeKey == entries[3].dedupeKey })
+
+        // JSON roundtrip preserves type, label, target, fallbackTarget, and packageName
+        val encoded = LauncherPreferencesRepository.encodeSearchHistoryJson(history)
+        assertEquals(history, LauncherPreferencesRepository.decodeSearchHistoryJson(encoded))
+
+        // Uninstalled apps are automatically excluded while settings remain
+        val installedWithoutAlbums = sampleApps.filterNot { it.packageName == sampleApps[3].packageName }
+        val resolved = LauncherPreferencesRepository.resolveSearchHistory(
+            savedEntries = history,
+            installedApps = installedWithoutAlbums,
+        )
+        assertEquals(6, resolved.size)
+        assertFalse(resolved.any { it.packageName == sampleApps[3].packageName })
+        assertTrue(resolved.any { it.type == SearchHistoryDestinationType.SETTING && it.target == Settings.ACTION_DISPLAY_SETTINGS })
+    }
+
+    @Test
+    fun searchMode_historyCardShowsFourExpandableToSevenHidesOnQueryAndLaunchesDestinations() {
+        val historySeed = listOf(
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[0].label, sampleApps[0].componentKey, packageName = sampleApps[0].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Wi-Fi", Settings.ACTION_WIFI_SETTINGS),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[1].label, sampleApps[1].componentKey, packageName = sampleApps[1].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[2].label, sampleApps[2].componentKey, packageName = sampleApps[2].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[4].label, sampleApps[4].componentKey, packageName = sampleApps[4].packageName),
+        )
+        var isDrawerOpen by mutableStateOf(false)
+        var searchQuery by mutableStateOf("")
+        var savedHistory by mutableStateOf<List<SearchHistoryEntry>>(emptyList())
+        val launchedApps = mutableListOf<String>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                        searchQuery = searchQuery,
+                        searchHistory = savedHistory,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { app ->
+                        launchedApps += app.packageName
+                        true
+                    },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = { searchQuery = it },
+                    onRecordSearchHistory = { entry ->
+                        savedHistory = LauncherPreferencesRepository.updateSearchHistory(savedHistory, entry)
+                    },
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Empty history -> section is completely hidden
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_section").assertDoesNotExist()
+
+        // 2. Populate 6 history entries -> shows first 4 by default and displays "See more" toggle
+        savedHistory = historySeed
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[0].dedupeKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[3].dedupeKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[5].dedupeKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("local_search_history_toggle_button").performScrollTo().assertIsDisplayed()
+
+        // 3. Tap "See more" -> expands to show all 6 entries; tap "Show less" -> collapses back to 4
+        composeRule.onNodeWithTag("local_search_history_toggle_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[5].dedupeKey}").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("local_search_history_toggle_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").assertDoesNotExist()
+
+        // 4. Typing a query hides history card so search results have full focus
+        composeRule.onNodeWithTag("drawer_search_input").performTextInput("wifi")
+        composeRule.waitUntil(timeoutMillis = 2_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("local_search_section_settings").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("local_search_history_section").assertDoesNotExist()
+
+        // 5. Clearing query restores history; tapping Wi-Fi entry launches its Intent and moves it to index 0
+        searchQuery = ""
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[1].dedupeKey}").performClick()
+        composeRule.waitForIdle()
+
+        val startedIntent = Shadows.shadowOf(composeRule.activity).nextStartedActivity
+        assertNotNull("Expected setting Intent from history tap", startedIntent)
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, startedIntent.action)
+        assertEquals(historySeed[1].dedupeKey, savedHistory.first().dedupeKey)
+
+        // 6. Tapping an App entry in history launches that app and moves it to index 0
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[2].dedupeKey}").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(sampleApps[1].packageName), launchedApps)
+        assertEquals(historySeed[2].dedupeKey, savedHistory.first().dedupeKey)
+    }
+
+    @Test
+    fun appShortcutsSearchProvider_cachesIndexPrioritizesLabelOverAppLabelAndNormalizesDiacritics() = runBlocking {
+        var loadCalls = 0
+        val seededShortcuts = listOf(
+            IndexedAppShortcut(
+                shortcutId = "new_note",
+                packageName = sampleApps[4].packageName,
+                appLabel = "Notes",
+                label = "Nueva nóta",
+                isDynamic = true,
+                rank = 0,
+            ),
+            IndexedAppShortcut(
+                shortcutId = "checklist",
+                packageName = sampleApps[4].packageName,
+                appLabel = "Notas",
+                label = "Checklist",
+                isDynamic = true,
+                rank = 1,
+            ),
+            IndexedAppShortcut(
+                shortcutId = "selfie",
+                packageName = sampleApps[0].packageName,
+                appLabel = "Camera",
+                label = "Take selfie",
+                isDynamic = true,
+                rank = 0,
+            ),
+            IndexedAppShortcut(
+                shortcutId = "video",
+                packageName = sampleApps[0].packageName,
+                appLabel = "Camera",
+                label = "Record video",
+                isDynamic = false,
+                rank = 1,
+            ),
+        )
+        val provider = AppShortcutsSearchProvider(
+            appsProvider = { sampleApps },
+            shortcutsLoader = {
+                loadCalls += 1
+                AppShortcutsSearchProvider.ShortcutIndexLoadResult(
+                    hasHostPermission = true,
+                    shortcuts = seededShortcuts,
+                )
+            },
+        )
+
+        // Blank query returns emptyList without hitting loader
+        assertTrue(provider.search("").isEmpty())
+        assertEquals(0, loadCalls)
+
+        // First non-blank query populates cache; subsequent keystrokes hit memory cache only
+        val noteHits = provider.search("nota").filterIsInstance<LocalSearchResult.Shortcut>()
+        assertEquals(1, loadCalls)
+        assertEquals(listOf("new_note", "checklist"), noteHits.map { it.shortcutId })
+
+        val cameraHits = provider.search("cam").filterIsInstance<LocalSearchResult.Shortcut>()
+        assertEquals(1, loadCalls)
+        assertEquals(listOf("selfie", "video"), cameraHits.map { it.shortcutId })
+
+        // Explicit force refresh reloads index
+        provider.refreshIndex(force = true)
+        assertEquals(2, loadCalls)
+
+        // Provider without host permission safely returns emptyList
+        val noPermProvider = AppShortcutsSearchProvider(
+            appsProvider = { sampleApps },
+            shortcutsLoader = {
+                AppShortcutsSearchProvider.ShortcutIndexLoadResult(
+                    hasHostPermission = false,
+                    shortcuts = emptyList(),
+                )
+            },
+        )
+        assertTrue(noPermProvider.search("selfie").isEmpty())
+    }
+
+    @Test
+    fun recentSearchShortcuts_persistsUpToSevenDeduplicatesLruAndFiltersRemovedOrUninstalled() {
+        val entries = (1..8).map { i ->
+            RecentShortcutEntry(
+                packageName = sampleApps[i % sampleApps.size].packageName,
+                shortcutId = "sc_$i",
+                label = "Action $i",
+                appLabel = sampleApps[i % sampleApps.size].label,
+            )
+        }
+        var saved = emptyList<RecentShortcutEntry>()
+        entries.forEach { entry ->
+            saved = LauncherPreferencesRepository.updateRecentSearchShortcuts(saved, entry)
+        }
+
+        // Capped at 7 in most-recent-first order
+        assertEquals(7, saved.size)
+        assertEquals("sc_8", saved[0].shortcutId)
+        assertEquals("sc_2", saved[6].shortcutId)
+
+        // Re-opening moves to index 0 with zero duplicates
+        saved = LauncherPreferencesRepository.updateRecentSearchShortcuts(saved, entries[3])
+        assertEquals(7, saved.size)
+        assertEquals("sc_4", saved[0].shortcutId)
+        assertEquals(1, saved.count { it.shortcutId == "sc_4" })
+
+        // JSON roundtrip
+        val encoded = LauncherPreferencesRepository.encodeRecentSearchShortcutsJson(saved)
+        assertEquals(saved, LauncherPreferencesRepository.decodeRecentSearchShortcutsJson(encoded))
+
+        // Uninstalled apps and removed shortcuts are filtered out automatically
+        val installedWithoutNotes = sampleApps.filterNot { it.packageName == sampleApps[4].packageName }
+        val liveShortcuts = saved
+            .filterNot { it.shortcutId == "sc_6" } // simulate removed shortcut
+            .map {
+                IndexedAppShortcut(
+                    shortcutId = it.shortcutId,
+                    packageName = it.packageName,
+                    appLabel = it.appLabel,
+                    label = it.label,
+                )
+            }
+        val resolved = LauncherPreferencesRepository.resolveRecentSearchShortcuts(
+            savedEntries = saved,
+            installedApps = installedWithoutNotes,
+            availableShortcuts = liveShortcuts,
+        )
+        assertFalse(resolved.any { it.shortcutId == "sc_6" })
+        assertFalse(resolved.any { it.packageName == sampleApps[4].packageName })
+    }
+
+    @Test
+    fun searchMode_shortcutsLazyRowShowsOnBlankHidesOnQueryAndLaunchesFromSearchOrRecents() {
+        val seededShortcuts = listOf(
+            IndexedAppShortcut(
+                shortcutId = "selfie",
+                packageName = sampleApps[0].packageName,
+                appLabel = sampleApps[0].label,
+                label = "Take selfie",
+                isDynamic = true,
+                rank = 0,
+            ),
+            IndexedAppShortcut(
+                shortcutId = "scan_doc",
+                packageName = sampleApps[1].packageName,
+                appLabel = sampleApps[1].label,
+                label = "Scan document",
+                isDynamic = true,
+                rank = 0,
+            ),
+        )
+        val fakeShortcutProvider = AppShortcutsSearchProvider(
+            appsProvider = { sampleApps },
+            shortcutsLoader = {
+                AppShortcutsSearchProvider.ShortcutIndexLoadResult(
+                    hasHostPermission = true,
+                    shortcuts = seededShortcuts,
+                )
+            },
+        )
+        var isDrawerOpen by mutableStateOf(false)
+        var searchQuery by mutableStateOf("")
+        var savedRecentShortcuts by mutableStateOf<List<RecentShortcutEntry>>(emptyList())
+        val launchedShortcutIds = mutableListOf<String>()
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockApps = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                        searchQuery = searchQuery,
+                        recentSearchShortcuts = savedRecentShortcuts,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = { searchQuery = it },
+                    onRecordRecentSearchShortcut = { entry ->
+                        savedRecentShortcuts = LauncherPreferencesRepository.updateRecentSearchShortcuts(
+                            current = savedRecentShortcuts,
+                            opened = entry,
+                        )
+                    },
+                    appShortcutsSearchProviderOverride = fakeShortcutProvider,
+                    onLaunchShortcutOverride = { shortcut ->
+                        launchedShortcutIds += shortcut.shortcutId
+                        true
+                    },
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open SEARCH with blank query and empty recent shortcuts -> shortcuts LazyRow is hidden
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_recent_shortcuts_section").assertDoesNotExist()
+
+        // 2. Type "selfie" -> Shortcuts search section appears below top row; recent shortcuts hidden
+        composeRule.onNodeWithTag("drawer_search_input").performTextInput("selfie")
+        composeRule.waitUntil(timeoutMillis = 2_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("local_search_section_shortcuts").assertIsDisplayed()
+                composeRule.onNodeWithTag("local_search_item_shortcut:${sampleApps[0].packageName}:selfie")
+                    .assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("local_search_recent_shortcuts_section").assertDoesNotExist()
+
+        // 3. Tap matched shortcut -> launches it, clears focus, and persists into recent shortcuts
+        composeRule.onNodeWithTag("local_search_item_shortcut:${sampleApps[0].packageName}:selfie").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("selfie"), launchedShortcutIds)
+        assertEquals(listOf("selfie"), savedRecentShortcuts.map { it.shortcutId })
+        composeRule.onNodeWithTag("drawer_search_input").assertIsNotFocused()
+
+        // 4. Clear query -> recent shortcuts LazyRow appears with the opened shortcut card
+        searchQuery = ""
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_recent_shortcuts_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_recent_shortcuts_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_recent_shortcut_${sampleApps[0].packageName}_selfie")
+            .assertIsDisplayed()
+
+        // 5. Add a second recent shortcut and tap the first one in the LazyRow -> launches and moves to index 0
+        savedRecentShortcuts = LauncherPreferencesRepository.updateRecentSearchShortcuts(
+            current = savedRecentShortcuts,
+            opened = RecentShortcutEntry(
+                packageName = sampleApps[1].packageName,
+                shortcutId = "scan_doc",
+                label = "Scan document",
+                appLabel = sampleApps[1].label,
+            ),
+        )
+        composeRule.waitForIdle()
+        assertEquals(listOf("scan_doc", "selfie"), savedRecentShortcuts.map { it.shortcutId })
+
+        composeRule.onNodeWithTag("local_search_recent_shortcut_${sampleApps[0].packageName}_selfie").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("selfie", "selfie"), launchedShortcutIds)
+        assertEquals(listOf("selfie", "scan_doc"), savedRecentShortcuts.map { it.shortcutId })
     }
 }

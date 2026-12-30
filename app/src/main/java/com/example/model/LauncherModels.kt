@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import com.example.search.RecentShortcutEntry
+import com.example.search.SearchHistoryEntry
 import java.util.UUID
 
 enum class LauncherMode {
@@ -527,6 +529,8 @@ data class LauncherUiState(
     val contextMenuShortcutsExpanded: Boolean = false,
     val contextMenuHighLuminosity: Boolean = true,
     val recentSearchApps: List<AppInfo> = emptyList(),
+    val searchHistory: List<SearchHistoryEntry> = emptyList(),
+    val recentSearchShortcuts: List<RecentShortcutEntry> = emptyList(),
 ) {
     val blurEnabled: Boolean
         get() = realBlurEnabled

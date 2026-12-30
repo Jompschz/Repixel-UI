@@ -1,8 +1,10 @@
 package com.example.search
 
+import android.os.UserHandle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.model.AppInfo
 
@@ -23,9 +25,10 @@ enum class DrawerSurfaceMode {
  */
 enum class LocalSearchSource(val displayOrder: Int) {
     APPS(displayOrder = 0),
-    SETTINGS(displayOrder = 1),
-    CONTACTS(displayOrder = 2),
-    FILES(displayOrder = 3),
+    SHORTCUTS(displayOrder = 1),
+    SETTINGS(displayOrder = 2),
+    CONTACTS(displayOrder = 3),
+    FILES(displayOrder = 4),
 }
 
 /**
@@ -48,6 +51,22 @@ sealed interface LocalSearchResult {
         override val subtitle: String? = null,
     ) : LocalSearchResult {
         override val source: LocalSearchSource = LocalSearchSource.APPS
+    }
+
+    @Immutable
+    data class Shortcut(
+        val shortcutId: String,
+        val packageName: String,
+        val appLabel: String,
+        val label: String,
+        val icon: ImageBitmap? = null,
+        val userHandle: UserHandle? = null,
+        override val score: Int = 0,
+        override val id: String = "shortcut:$packageName:$shortcutId",
+        override val title: String = label,
+        override val subtitle: String? = appLabel,
+    ) : LocalSearchResult {
+        override val source: LocalSearchSource = LocalSearchSource.SHORTCUTS
     }
 
     @Immutable
@@ -116,4 +135,47 @@ data class LocalSearchUiState(
             .filterIsInstance<LocalSearchResult.App>()
             .firstOrNull()
             ?.app
+}
+
+/**
+ * Destination category for an entry persisted in the local search opened-destination history.
+ */
+enum class SearchHistoryDestinationType {
+    APP,
+    SETTING,
+}
+
+/**
+ * Represents a real destination previously opened from local search (never raw typed query text).
+ */
+@Immutable
+data class SearchHistoryEntry(
+    val type: SearchHistoryDestinationType,
+    val label: String,
+    val target: String,
+    val fallbackTarget: String? = null,
+    val packageName: String? = null,
+) {
+    val dedupeKey: String
+        get() = when (type) {
+            SearchHistoryDestinationType.APP -> {
+                val appId = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: target.trim()
+                "APP:$appId"
+            }
+            SearchHistoryDestinationType.SETTING -> "SETTING:${target.trim()}"
+        }
+}
+
+/**
+ * Persisted reference to a recently launched app shortcut from local search.
+ */
+@Immutable
+data class RecentShortcutEntry(
+    val packageName: String,
+    val shortcutId: String,
+    val label: String,
+    val appLabel: String,
+) {
+    val uniqueKey: String
+        get() = "${packageName.trim()}:${shortcutId.trim()}"
 }

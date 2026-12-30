@@ -43,6 +43,8 @@ import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.model.WidgetPlacement
 import com.example.model.WidgetResizeBounds
+import com.example.search.RecentShortcutEntry
+import com.example.search.SearchHistoryEntry
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.UnclippedAppIconLoader
 import kotlinx.coroutines.Dispatchers
@@ -940,6 +942,8 @@ class LauncherViewModel(
         auraRuntimeStateFlow,
         widgetPrefsFlow,
         preferencesRepository.recentSearchAppKeys,
+        preferencesRepository.searchHistory,
+        preferencesRepository.recentSearchShortcuts,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val allApps = values[0] as List<AppInfo>
@@ -955,10 +959,22 @@ class LauncherViewModel(
         val widgetPrefs = values[8] as WidgetPrefsBundle
         @Suppress("UNCHECKED_CAST")
         val recentSearchKeys = values[9] as List<String>
+        @Suppress("UNCHECKED_CAST")
+        val rawSearchHistory = values[10] as List<SearchHistoryEntry>
+        @Suppress("UNCHECKED_CAST")
+        val rawRecentShortcuts = values[11] as List<RecentShortcutEntry>
         val recentSearchApps = LauncherPreferencesRepository.resolveRecentSearchApps(
             savedKeys = recentSearchKeys,
             installedApps = allApps,
         )
+        val searchHistory = LauncherPreferencesRepository.resolveSearchHistory(
+            savedEntries = rawSearchHistory,
+            installedApps = allApps,
+        )
+        val installedPackages = allApps.mapTo(HashSet(allApps.size)) { it.packageName }
+        val recentSearchShortcuts = rawRecentShortcuts
+            .filter { it.packageName in installedPackages }
+            .take(LauncherPreferencesRepository.MAX_RECENT_SEARCH_SHORTCUTS)
         val auraTotalTrackedLaunches = auraRuntime.totalTrackedLaunches
         val auraTimeBlock = auraRuntime.timeBlock
         val auraUsageAccessGranted = auraRuntime.usageAccessGranted
@@ -1114,6 +1130,8 @@ class LauncherViewModel(
             contextMenuShortcutsExpanded = prefs.contextMenuShortcutsExpanded,
             contextMenuHighLuminosity = prefs.contextMenuHighLuminosity,
             recentSearchApps = recentSearchApps,
+            searchHistory = searchHistory,
+            recentSearchShortcuts = recentSearchShortcuts,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -1750,6 +1768,18 @@ class LauncherViewModel(
     fun recordRecentSearchApp(app: AppInfo) {
         viewModelScope.launch {
             preferencesRepository.recordRecentSearchApp(app.componentKey)
+        }
+    }
+
+    fun recordSearchHistory(entry: SearchHistoryEntry) {
+        viewModelScope.launch {
+            preferencesRepository.recordSearchHistory(entry)
+        }
+    }
+
+    fun recordRecentSearchShortcut(entry: RecentShortcutEntry) {
+        viewModelScope.launch {
+            preferencesRepository.recordRecentSearchShortcut(entry)
         }
     }
 

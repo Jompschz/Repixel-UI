@@ -1,6 +1,7 @@
 package com.example.ui.search
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -30,6 +31,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Icon
@@ -80,6 +84,7 @@ import com.example.search.LocalSearchResult
 import com.example.search.LocalSearchSection
 import com.example.search.LocalSearchSource
 import com.example.search.LocalSearchUiState
+import com.example.search.SearchHistoryEntry
 import com.example.ui.components.AppIconGraphic
 import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.relativeBoundsTo
@@ -90,6 +95,8 @@ import kotlin.math.abs
 
 private val SEARCH_RESULTS_BOTTOM_PADDING_DP = 128.dp
 private const val TOP_APPS_SLOT_COUNT = 4
+private const val HISTORY_COLLAPSED_COUNT = 4
+private const val HISTORY_EXPANDED_COUNT = 7
 
 /**
  * Full-height modular local search surface rendered inside the unified Drawer/Search container
@@ -114,6 +121,10 @@ fun LocalSearchScreen(
     iconSizeOption: AppIconSizeOption = AppIconSizeOption.MEDIUM,
     recentApps: List<AppInfo> = emptyList(),
     dockFallbackApps: List<AppInfo> = emptyList(),
+    recentShortcuts: List<LocalSearchResult.Shortcut> = emptyList(),
+    onShortcutClick: ((LocalSearchResult.Shortcut) -> Unit)? = null,
+    searchHistory: List<SearchHistoryEntry> = emptyList(),
+    onHistoryEntryClick: ((SearchHistoryEntry) -> Unit)? = null,
     showAllAppsWhenBlank: Boolean = false,
     showAppLabels: Boolean = true,
     contentBottomPadding: Dp = SEARCH_RESULTS_BOTTOM_PADDING_DP,
@@ -203,13 +214,19 @@ fun LocalSearchScreen(
     val isShowingRecents = isQueryBlank && recentApps.isNotEmpty()
     val topSlotApps = if (isQueryBlank) blankStateApps else matchedTopApps
     val showTopSlotBlock = topSlotApps.isNotEmpty()
-    val hasSectionsBelow = (showAllAppsWhenBlank && isQueryBlank && searchState.sections.isNotEmpty()) ||
+    val showRecentShortcuts = isQueryBlank && !showAllAppsWhenBlank && recentShortcuts.isNotEmpty()
+    val showSearchHistory = isQueryBlank && !showAllAppsWhenBlank && searchHistory.isNotEmpty()
+    val hasSectionsBelow = showRecentShortcuts ||
+        showSearchHistory ||
+        (showAllAppsWhenBlank && isQueryBlank && searchState.sections.isNotEmpty()) ||
         (!isQueryBlank && nonAppSections.isNotEmpty())
     val showDiscreteEmptyState = !isQueryBlank &&
         searchState.query == searchQuery &&
         !searchState.isSearching &&
         matchedTopApps.isEmpty() &&
         nonAppSections.isEmpty()
+
+    var isHistoryExpanded by remember(isQueryBlank) { mutableStateOf(false) }
 
     var lastRenderedTopApps by remember { mutableStateOf(topSlotApps) }
     var lastRenderedTopWasBlank by remember { mutableStateOf(isQueryBlank) }
@@ -266,6 +283,41 @@ fun LocalSearchScreen(
                         onAppLongClick = onAppLongClick,
                         onShowAppContextMenu = onShowAppContextMenu,
                         modifier = Modifier.padding(bottom = if (hasSectionsBelow) 14.dp else 0.dp),
+                    )
+                }
+            }
+
+            if (showRecentShortcuts) {
+                item(
+                    key = "local_search_recent_shortcuts_section",
+                    contentType = "recent_shortcuts",
+                ) {
+                    LocalSearchRecentShortcutsBlock(
+                        shortcuts = recentShortcuts,
+                        cardColor = sectionCardColor,
+                        primaryTextColor = primaryTextColor,
+                        secondaryTextColor = secondaryTextColor,
+                        onShortcutClick = { shortcut ->
+                            onShortcutClick?.invoke(shortcut) ?: onResultClick?.invoke(shortcut)
+                        },
+                        modifier = Modifier.padding(bottom = if (showSearchHistory) 14.dp else 0.dp),
+                    )
+                }
+            }
+
+            if (showSearchHistory) {
+                item(
+                    key = "local_search_history_section",
+                    contentType = "search_history",
+                ) {
+                    LocalSearchHistoryBlock(
+                        entries = searchHistory.take(HISTORY_EXPANDED_COUNT),
+                        isExpanded = isHistoryExpanded,
+                        onToggleExpanded = { isHistoryExpanded = !isHistoryExpanded },
+                        cardColor = sectionCardColor,
+                        primaryTextColor = primaryTextColor,
+                        secondaryTextColor = secondaryTextColor,
+                        onEntryClick = { entry -> onHistoryEntryClick?.invoke(entry) },
                     )
                 }
             }
@@ -451,6 +503,154 @@ private fun LocalSearchTopAppsBlock(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LocalSearchHistoryBlock(
+    entries: List<SearchHistoryEntry>,
+    isExpanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    cardColor: Color,
+    primaryTextColor: Color,
+    secondaryTextColor: Color,
+    onEntryClick: (SearchHistoryEntry) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    val canExpand = entries.size > HISTORY_COLLAPSED_COUNT
+    val visibleEntries = if (isExpanded) {
+        entries.take(HISTORY_EXPANDED_COUNT)
+    } else {
+        entries.take(HISTORY_COLLAPSED_COUNT)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("local_search_history_section"),
+    ) {
+        Text(
+            text = stringResource(R.string.local_search_section_history),
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontFamily = GoogleSansFlexFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.2.sp,
+            ),
+            color = secondaryTextColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = cardColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = tween(durationMillis = 220))
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            ) {
+                visibleEntries.forEach { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .combinedClickable(
+                                onClickLabel = entry.label,
+                                role = Role.Button,
+                                onClick = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onEntryClick(entry)
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("local_search_history_item_${entry.dedupeKey}"),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            tint = secondaryTextColor.copy(alpha = 0.78f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = GoogleSansFlexFontFamily,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = primaryTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                if (canExpand) {
+                    val toggleLabel = stringResource(
+                        if (isExpanded) {
+                            R.string.local_search_history_show_less
+                        } else {
+                            R.string.local_search_history_see_more
+                        },
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .combinedClickable(
+                                onClickLabel = toggleLabel,
+                                role = Role.Button,
+                                onClick = {
+                                    RepixelHaptics.performSubtleTick(view, haptic)
+                                    onToggleExpanded()
+                                },
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("local_search_history_toggle_button"),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = toggleLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = GoogleSansFlexFontFamily,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Icon(
+                            imageVector = if (isExpanded) {
+                                Icons.Rounded.ExpandLess
+                            } else {
+                                Icons.Rounded.ExpandMore
+                            },
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LocalSearchSectionBlock(
     section: LocalSearchSection,
@@ -472,6 +672,7 @@ private fun LocalSearchSectionBlock(
 ) {
     val sectionTitle = when (section.source) {
         LocalSearchSource.APPS -> stringResource(R.string.local_search_section_apps)
+        LocalSearchSource.SHORTCUTS -> stringResource(R.string.local_search_section_shortcuts)
         LocalSearchSource.SETTINGS -> stringResource(R.string.local_search_section_settings)
         LocalSearchSource.CONTACTS -> stringResource(R.string.local_search_section_contacts)
         LocalSearchSource.FILES -> stringResource(R.string.local_search_section_files)
@@ -680,7 +881,8 @@ private fun LocalSearchGenericRow(
 ) {
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
-    val leadingIcon: ImageVector = when (result) {
+    val leadingIcon: ImageVector? = when (result) {
+        is LocalSearchResult.Shortcut -> null
         is LocalSearchResult.Setting -> result.icon
         is LocalSearchResult.Contact -> Icons.Rounded.Person
         is LocalSearchResult.File -> Icons.Rounded.Description
@@ -705,20 +907,27 @@ private fun LocalSearchGenericRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.size(40.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.size(20.dp),
-                )
+        if (result is LocalSearchResult.Shortcut) {
+            LocalSearchShortcutIconBadge(
+                icon = result.icon,
+                size = 40.dp,
+            )
+        } else if (leadingIcon != null) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
 
