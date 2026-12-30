@@ -5335,11 +5335,9 @@ class RepixelLauncherTest {
         assertTrue((drawerCardBounds.bottom.value - drawerCardBounds.top.value) >= 119.5f)
         assertTrue(descCardBounds.top.value > drawerCardBounds.bottom.value)
 
-        // Both cards display wireframe phone previews; only App Drawer preview shows the drawer hint
+        // Both cards display wireframe phone vector previews
         composeRule.onNodeWithTag("mode_app_drawer_card_preview", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("mode_app_drawer_card_preview_drawer_hint", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("mode_home_only_card_preview", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("mode_home_only_card_preview_drawer_hint", useUnmergedTree = true).assertDoesNotExist()
 
         // Initially APP_DRAWER is selected: only its checkmark and description are shown
         composeRule.onNodeWithTag("mode_app_drawer_card_check", useUnmergedTree = true).assertIsDisplayed()

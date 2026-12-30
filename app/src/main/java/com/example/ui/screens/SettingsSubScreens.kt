@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,15 +66,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -108,7 +108,6 @@ import com.example.ui.components.AnimatedExpressiveMorphBadge
 import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.components.LocalIconBevelDarkTheme
 import com.example.ui.components.iconBevelOverlay
-import com.example.ui.components.toComposeShape
 import com.example.ui.components.rei.BaseShapePicker
 import com.example.ui.components.rei.ReiAccentShapesPicker
 import com.example.ui.components.rei.ReiCategoryShapesExpandableSection
@@ -2172,27 +2171,27 @@ private fun LauncherModeCard(
     )
     val previewFrameColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.16f)
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainer
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.60f)
         },
         animationSpec = colorTransitionSpec,
         label = "mode_card_preview_frame_color",
     )
-    val previewScreenColor by animateColorAsState(
+    val previewDockColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.22f)
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLowest
+            MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.80f)
         },
         animationSpec = colorTransitionSpec,
-        label = "mode_card_preview_screen_color",
+        label = "mode_card_preview_dock_color",
     )
     val previewGlyphColor by animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.90f)
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
         },
         animationSpec = colorTransitionSpec,
         label = "mode_card_preview_glyph_color",
@@ -2203,7 +2202,7 @@ private fun LauncherModeCard(
         shape = RoundedCornerShape(24.dp),
         color = containerColor,
         modifier = modifier
-            .heightIn(min = 148.dp)
+            .heightIn(min = 160.dp)
             .testTag(testTag),
     ) {
         Box(
@@ -2233,7 +2232,7 @@ private fun LauncherModeCard(
                 LauncherModeWireframePreview(
                     mode = mode,
                     frameColor = previewFrameColor,
-                    screenColor = previewScreenColor,
+                    dockColor = previewDockColor,
                     glyphColor = previewGlyphColor,
                     testTag = "${testTag}_preview",
                 )
@@ -2251,170 +2250,91 @@ private fun LauncherModeCard(
     }
 }
 
+private val WIREFRAME_ICON_COLUMNS_X = floatArrayOf(11f, 25.5f, 40f, 54.5f)
+private val WIREFRAME_HOME_ONLY_ROWS_Y = floatArrayOf(14f, 29.5f, 45f, 60.5f, 76f)
+
 @Composable
 private fun LauncherModeWireframePreview(
     mode: LauncherMode,
     frameColor: Color,
-    screenColor: Color,
+    dockColor: Color,
     glyphColor: Color,
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    val squircleShape = remember { IconShape.SQUIRCLE.toComposeShape() }
-
-    Box(
+    Canvas(
         modifier = modifier
-            .size(width = 50.dp, height = 76.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(frameColor)
-            .padding(horizontal = 3.5.dp, vertical = 3.5.dp)
+            .size(width = 62.dp, height = 112.dp)
             .testTag(testTag),
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.5.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(12.dp)
-                    .height(2.dp)
-                    .clip(CircleShape)
-                    .background(glyphColor.copy(alpha = 0.36f)),
-            )
+        val sx = size.width / 76f
+        val sy = size.height / 138f
+        val s = minOf(sx, sy)
+        val iconSize = Size(10.5f * s, 10.5f * s)
+        val iconCorner = CornerRadius(3.4f * s, 3.4f * s)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .clip(RoundedCornerShape(9.5.dp))
-                    .background(screenColor)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-            ) {
-                if (mode == LauncherMode.APP_DRAWER) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            repeat(2) { rowIndex ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    repeat(3) { colIndex ->
-                                        val iconAlpha = if ((rowIndex + colIndex) % 2 == 0) 0.78f else 0.52f
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(squircleShape)
-                                                .background(glyphColor.copy(alpha = iconAlpha)),
-                                        )
-                                    }
-                                }
-                            }
-                        }
+        // Marco del teléfono
+        drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(2f * s, 2f * s),
+            size = Size(72f * s, 134f * s),
+            cornerRadius = CornerRadius(14f * s, 14f * s),
+            style = Stroke(width = 2.5f * s),
+        )
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(CircleShape)
-                                    .background(glyphColor.copy(alpha = 0.16f))
-                                    .padding(horizontal = 3.5.dp, vertical = 2.5.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    repeat(3) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(5.dp)
-                                                .clip(squircleShape)
-                                                .background(glyphColor.copy(alpha = 0.85f)),
-                                        )
-                                    }
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                    .background(glyphColor.copy(alpha = 0.11f))
-                                    .padding(vertical = 2.dp)
-                                    .testTag("${testTag}_drawer_hint"),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.5.dp),
-                                ) {
-                                    Canvas(modifier = Modifier.size(width = 7.dp, height = 3.dp)) {
-                                        val strokeWidth = 1.2.dp.toPx()
-                                        val chevronColor = glyphColor.copy(alpha = 0.65f)
-                                        val midX = size.width / 2f
-                                        drawLine(
-                                            color = chevronColor,
-                                            start = Offset(0f, size.height),
-                                            end = Offset(midX, 0f),
-                                            strokeWidth = strokeWidth,
-                                            cap = StrokeCap.Round,
-                                        )
-                                        drawLine(
-                                            color = chevronColor,
-                                            start = Offset(midX, 0f),
-                                            end = Offset(size.width, size.height),
-                                            strokeWidth = strokeWidth,
-                                            cap = StrokeCap.Round,
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .width(14.dp)
-                                            .height(2.dp)
-                                            .clip(CircleShape)
-                                            .background(glyphColor.copy(alpha = 0.72f)),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        repeat(4) { rowIndex ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                repeat(3) { colIndex ->
-                                    val iconAlpha = if ((rowIndex + colIndex) % 2 == 0) 0.78f else 0.54f
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(squircleShape)
-                                            .background(glyphColor.copy(alpha = iconAlpha)),
-                                    )
-                                }
-                            }
-                        }
-                    }
+        // Apps sobre el dock: 1 fila en Inicio y cajón, cuadrícula 4x5 en Solo inicio
+        if (mode == LauncherMode.APP_DRAWER) {
+            for (x in WIREFRAME_ICON_COLUMNS_X) {
+                drawRoundRect(
+                    color = glyphColor,
+                    topLeft = Offset(x * s, 76f * s),
+                    size = iconSize,
+                    cornerRadius = iconCorner,
+                )
+            }
+        } else {
+            for (y in WIREFRAME_HOME_ONLY_ROWS_Y) {
+                for (x in WIREFRAME_ICON_COLUMNS_X) {
+                    drawRoundRect(
+                        color = glyphColor,
+                        topLeft = Offset(x * s, y * s),
+                        size = iconSize,
+                        cornerRadius = iconCorner,
+                    )
                 }
             }
         }
+
+        // Fondo del dock (píldora)
+        drawRoundRect(
+            color = dockColor,
+            topLeft = Offset(7f * s, 92f * s),
+            size = Size(62f * s, 19f * s),
+            cornerRadius = CornerRadius(9.5f * s, 9.5f * s),
+        )
+
+        // Íconos del dock
+        for (x in WIREFRAME_ICON_COLUMNS_X) {
+            drawRoundRect(
+                color = glyphColor,
+                topLeft = Offset(x * s, 96.25f * s),
+                size = iconSize,
+                cornerRadius = iconCorner,
+            )
+        }
+
+        // Barra de búsqueda dividida (Círculo + Píldora)
+        drawCircle(
+            color = glyphColor,
+            radius = 4.5f * s,
+            center = Offset(15.5f * s, 122f * s),
+        )
+        drawRoundRect(
+            color = glyphColor,
+            topLeft = Offset(23f * s, 117.5f * s),
+            size = Size(42f * s, 9f * s),
+            cornerRadius = CornerRadius(4.5f * s, 4.5f * s),
+        )
     }
 }
 
