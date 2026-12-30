@@ -183,6 +183,7 @@ import com.example.search.SearchHistoryEntry
 import com.example.search.SystemSettingsSearchProvider
 import com.example.search.launchAppShortcutById
 import com.example.search.launchSystemSetting
+import com.example.search.resolveSystemSettingTitle
 import com.example.ui.LauncherViewModel
 import com.example.ui.components.ActiveDragIconOverlay
 import com.example.ui.components.AllAppsWidgetsSheet
@@ -3244,17 +3245,17 @@ fun RepixelLauncherRoot(
                         }
                     }
                     val effectiveSearchHistory = remember(uiState.searchHistory, uiState.allApps, context) {
-                        val settingTitleByAction = SystemSettingsSearchProvider.DEFAULT_ENTRIES
-                            .associate { entry -> entry.intentAction to entry.titleRes }
+                        val settingEntryByAction = SystemSettingsSearchProvider.DEFAULT_ENTRIES
+                            .associateBy { entry -> entry.intentAction }
                         LauncherPreferencesRepository.resolveSearchHistory(
                             savedEntries = uiState.searchHistory,
                             installedApps = uiState.allApps,
                         ).map { entry ->
                             if (entry.type == SearchHistoryDestinationType.SETTING) {
-                                val localized = settingTitleByAction[entry.target]?.let { resId ->
-                                    runCatching { context.getString(resId) }.getOrNull()
+                                val resolved = settingEntryByAction[entry.target]?.let { settingEntry ->
+                                    resolveSystemSettingTitle(context, settingEntry)
                                 }
-                                if (!localized.isNullOrBlank()) entry.copy(label = localized) else entry
+                                if (!resolved.isNullOrBlank()) entry.copy(label = resolved) else entry
                             } else {
                                 entry
                             }

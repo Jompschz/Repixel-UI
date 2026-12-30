@@ -638,6 +638,33 @@ class LocalSearchEngineTest {
         assertEquals("Brillo, tema oscuro y tamaño de fuente", esDisplay.subtitle)
         val esAbout = esProvider.search("about phone").filterIsInstance<LocalSearchResult.Setting>().first()
         assertEquals("Información del teléfono", esAbout.title)
+
+        // When PackageManager resolves a real system Settings activity label (e.g. Pixel "Pantalla y toque"),
+        // it becomes the primary title and is directly searchable alongside bilingual keywords, while
+        // unresolved actions fall back cleanly to @StringRes titleRes.
+        val shadowPm = Shadows.shadowOf(composeRule.activity.packageManager)
+        val displayActivityInfo = android.content.pm.ActivityInfo().apply {
+            packageName = "com.android.settings"
+            name = "com.android.settings.DisplaySettings"
+            nonLocalizedLabel = "Pantalla y toque"
+        }
+        val displayResolveInfo = android.content.pm.ResolveInfo().apply {
+            activityInfo = displayActivityInfo
+            nonLocalizedLabel = "Pantalla y toque"
+        }
+        shadowPm.addResolveInfoForIntent(Intent(Settings.ACTION_DISPLAY_SETTINGS), displayResolveInfo)
+
+        val pmProvider = SystemSettingsSearchProvider(context = esContext)
+        val pmBySystemTitle = pmProvider.search("toque").filterIsInstance<LocalSearchResult.Setting>()
+        assertTrue("Expected search to match PackageManager-resolved system label", pmBySystemTitle.isNotEmpty())
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, pmBySystemTitle.first().action)
+        assertEquals("Pantalla y toque", pmBySystemTitle.first().title)
+
+        val pmByBilingualKeyword = pmProvider.search("brightness").filterIsInstance<LocalSearchResult.Setting>().first()
+        assertEquals("Pantalla y toque", pmByBilingualKeyword.title)
+
+        val pmFallback = pmProvider.search("bluetooth").filterIsInstance<LocalSearchResult.Setting>().first()
+        assertEquals("Bluetooth", pmFallback.title)
     }
 
     @Test

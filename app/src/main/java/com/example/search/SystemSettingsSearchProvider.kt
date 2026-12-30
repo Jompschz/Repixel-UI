@@ -3,6 +3,8 @@ package com.example.search
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
@@ -26,8 +28,8 @@ import com.example.R
 import java.util.Locale
 
 /**
- * Static definition for a searchable Android system settings shortcut backed by localizable
- * string resources.
+ * Static definition for a searchable Android system settings shortcut backed by real system
+ * activity labels (via [PackageManager.resolveActivity]) with localizable `@StringRes` fallbacks.
  */
 data class SystemSettingEntry(
     val id: String,
@@ -43,12 +45,16 @@ data class SystemSettingEntry(
  * Zero-permission local search provider for common Android system settings using `Settings.ACTION_*`
  * intents.
  *
- * Resolves localized titles and subtitles via Android string resources on each search, normalizes
- * queries (lowercase, diacritic-insensitive), and ranks localized title matches strictly above
- * bilingual (English & Spanish) keyword matches. Returns an empty list for blank queries.
+ * Resolves each entry's primary title dynamically from the device's own Settings app via
+ * [PackageManager.resolveActivity] + `ResolveInfo.loadLabel(packageManager)` (cached per active
+ * locale), falling back to `@StringRes titleRes` when unresolved. Normalizes queries (lowercase,
+ * diacritic-insensitive) and ranks title matches strictly above bilingual (English & Spanish)
+ * keyword matches. Returns an empty list for blank queries.
  */
 class SystemSettingsSearchProvider(
     private val stringResolver: (Int) -> String,
+    private val systemTitleResolver: (intentAction: String, fallbackAction: String?) -> String? = { _, _ -> null },
+    private val localeSignatureProvider: () -> String = { Locale.getDefault().toLanguageTag() },
     override val isEnabled: Boolean = true,
     private val maxResults: Int = DEFAULT_MAX_RESULTS,
     private val entries: List<SystemSettingEntry> = DEFAULT_ENTRIES,
@@ -60,6 +66,14 @@ class SystemSettingsSearchProvider(
         maxResults: Int = DEFAULT_MAX_RESULTS,
     ) : this(
         stringResolver = { resId -> context.getString(resId) },
+        systemTitleResolver = { action, fallbackAction ->
+            resolveSystemSettingLabelFromPackageManager(
+                context = context,
+                intentAction = action,
+                fallbackAction = fallbackAction,
+            )
+        },
+        localeSignatureProvider = { currentLocaleSignature(context) },
         isEnabled = isEnabled,
         maxResults = maxResults,
     )
@@ -69,16 +83,20 @@ class SystemSettingsSearchProvider(
     override val isAvailable: Boolean
         get() = isEnabled
 
+    @Volatile
+    private var cachedTitlesByLocale: Pair<String, Map<String, String>>? = null
+
     override suspend fun search(query: String): List<LocalSearchResult> = searchSync(query)
 
     fun searchSync(query: String): List<LocalSearchResult.Setting> {
         val normalizedQuery = normalizeSearchText(query)
         if (normalizedQuery.isEmpty()) return emptyList()
         val compactQuery = normalizedQuery.replace("-", "").replace(" ", "")
+        val resolvedTitles = resolveAllTitlesForCurrentLocale()
 
         val scored = ArrayList<LocalSearchResult.Setting>(entries.size)
         for (entry in entries) {
-            val resolvedTitle = resolveText(entry.titleRes)
+            val resolvedTitle = resolvedTitles[entry.id].orEmpty()
             val resolvedSubtitle = resolveText(entry.subtitleRes)
             val score = scoreSettingMatch(
                 title = resolvedTitle,
@@ -107,6 +125,23 @@ class SystemSettingsSearchProvider(
                 .thenBy { it.title.lowercase(Locale.ROOT) },
         )
         return scored.take(maxResults.coerceAtLeast(1))
+    }
+
+    private fun resolveAllTitlesForCurrentLocale(): Map<String, String> {
+        val localeSig = runCatching { localeSignatureProvider() }.getOrDefault("")
+        val cached = cachedTitlesByLocale
+        if (cached != null && cached.first == localeSig) {
+            return cached.second
+        }
+        val resolved = LinkedHashMap<String, String>(entries.size)
+        for (entry in entries) {
+            val systemLabel = runCatching {
+                systemTitleResolver(entry.intentAction, entry.fallbackAction)
+            }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+            resolved[entry.id] = systemLabel ?: resolveText(entry.titleRes)
+        }
+        cachedTitlesByLocale = localeSig to resolved
+        return resolved
     }
 
     private fun resolveText(@StringRes resId: Int): String =
@@ -360,6 +395,57 @@ class SystemSettingsSearchProvider(
         )
     }
 }
+
+private fun currentLocaleSignature(context: Context): String =
+    runCatching {
+        context.resources.configuration.locales.toLanguageTags()
+    }.getOrDefault(Locale.getDefault().toLanguageTag())
+
+/**
+ * Resolves the real localized label of a system Settings destination using
+ * [PackageManager.resolveActivity] + `ResolveInfo.loadLabel(packageManager)`.
+ * Returns `null` if no activity resolves or an error occurs so callers can fall back cleanly.
+ */
+fun resolveSystemSettingLabelFromPackageManager(
+    context: Context,
+    intentAction: String,
+    fallbackAction: String? = null,
+): String? {
+    val pm = runCatching { context.packageManager }.getOrNull() ?: return null
+    val candidates = buildList {
+        if (intentAction.isNotBlank()) add(intentAction)
+        if (!fallbackAction.isNullOrBlank() && fallbackAction != intentAction) add(fallbackAction)
+    }
+    for (candidateAction in candidates) {
+        val label = runCatching {
+            val intent = Intent(candidateAction)
+            val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(intent, 0)
+            }
+            resolveInfo?.loadLabel(pm)?.toString()?.trim()
+        }.getOrNull()
+        if (!label.isNullOrEmpty()) {
+            return label
+        }
+    }
+    return null
+}
+
+/**
+ * Resolves the display title for a [SystemSettingEntry], preferring the real localized label from
+ * the device's Settings app via [PackageManager] and falling back to `@StringRes titleRes`.
+ */
+fun resolveSystemSettingTitle(
+    context: Context,
+    entry: SystemSettingEntry,
+): String = resolveSystemSettingLabelFromPackageManager(
+    context = context,
+    intentAction = entry.intentAction,
+    fallbackAction = entry.fallbackAction,
+) ?: runCatching { context.getString(entry.titleRes) }.getOrDefault("").trim()
 
 /**
  * Safely launches an Android system settings screen using [action], falling back to
