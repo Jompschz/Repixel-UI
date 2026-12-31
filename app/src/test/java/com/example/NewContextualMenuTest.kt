@@ -7,6 +7,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.example.model.AppInfo
 import com.example.model.HomeContextMenuState
@@ -14,6 +16,8 @@ import com.example.model.HomeItemPlacement
 import com.example.ui.components.AppShortcutItem
 import com.example.ui.components.NewContextualMenu
 import com.example.ui.theme.RepixelTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -93,13 +97,15 @@ class NewContextualMenuTest {
             actionsWidthDp >= 179.5.dp && actionsWidthDp <= 236.5.dp,
         )
 
-        // Utility circles row is inside the column at the top (opposite caret) and right-aligned (icon on left)
+        // Utility circles row is opposite caret (top), Actions sits above Shortcuts, and Shortcuts sits above caret
         val mainCardBounds = composeRule.onNodeWithTag("context_menu_main_card").getBoundsInRoot()
+        val shortcutsCardBounds = composeRule.onNodeWithTag("context_menu_shortcuts_card").getBoundsInRoot()
         val editCircleBounds = composeRule.onNodeWithTag("context_menu_icon_shape").getBoundsInRoot()
         val infoCircleBounds = composeRule.onNodeWithTag("context_menu_app_info").getBoundsInRoot()
         val caretBounds = composeRule.onNodeWithTag("context_menu_caret").getBoundsInRoot()
-        assertTrue("Circles should sit above main card when menu is above icon", editCircleBounds.bottom <= mainCardBounds.top)
-        assertTrue("Caret should sit below main card", caretBounds.top >= mainCardBounds.bottom - 4.dp)
+        assertTrue("Circles should sit above Actions card when menu is above icon", editCircleBounds.bottom <= mainCardBounds.top)
+        assertTrue("Actions card should sit above Shortcuts card", mainCardBounds.bottom <= shortcutsCardBounds.top)
+        assertTrue("Caret should sit below Shortcuts card", caretBounds.top >= shortcutsCardBounds.bottom - 4.dp)
         assertTrue("Info circle should align to right edge of menu column", infoCircleBounds.right <= menuBoundsActions.right + 1.dp)
 
         // Tap collapsed Shortcuts card -> Shortcuts expands (no title/button), Actions collapses (title + button)
@@ -174,5 +180,44 @@ class NewContextualMenuTest {
         composeRule.onNodeWithTag("context_menu_shortcuts_toggle_badge", useUnmergedTree = true).assertDoesNotExist()
         composeRule.onNodeWithTag("context_menu_shortcuts_header").assertDoesNotExist()
         composeRule.onNodeWithText("Shortcuts").assertDoesNotExist()
+    }
+
+    @Test
+    fun newContextualMenu_staysStaticOnUpwardDrag() {
+        var dismissed = false
+        val shortcuts = listOf(
+            AppShortcutItem(id = "short", label = "Selfie"),
+        )
+
+        composeRule.setContent {
+            RepixelTheme(darkTheme = true, dynamicColor = false) {
+                NewContextualMenu(
+                    menuState = HomeContextMenuState(
+                        app = sampleApp,
+                        placement = samplePlacement,
+                        anchorBounds = Rect(40f, 600f, 140f, 740f),
+                    ),
+                    onAppInfo = {},
+                    onEditShape = {},
+                    onRemoveFromHome = {},
+                    onUninstall = {},
+                    onDismiss = { dismissed = true },
+                    shortcutsOverride = shortcuts,
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        val initialBounds = composeRule.onNodeWithTag("home_icon_context_menu").getBoundsInRoot()
+
+        composeRule.onNodeWithTag("home_icon_context_menu").performTouchInput {
+            swipeUp()
+        }
+        composeRule.waitForIdle()
+
+        assertFalse("Swiping upward should not dismiss the contextual menu", dismissed)
+        composeRule.onNodeWithTag("home_icon_context_menu").assertIsDisplayed()
+        val afterBounds = composeRule.onNodeWithTag("home_icon_context_menu").getBoundsInRoot()
+        assertEquals(initialBounds.top, afterBounds.top)
     }
 }

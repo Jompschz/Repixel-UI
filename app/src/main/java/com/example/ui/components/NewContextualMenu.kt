@@ -14,7 +14,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,7 +58,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TransformOrigin
@@ -91,7 +89,6 @@ import com.example.model.HomeContextMenuState
 import com.example.model.HomeItemPlacement
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val NEW_MENU_MIN_WIDTH = 180.dp
@@ -104,10 +101,6 @@ private val NEW_ROW_CORNER_RADIUS = 18.dp
 private val NEW_BLOCK_VERTICAL_GAP = 5.dp
 private val NEW_CARET_WIDTH = 18.dp
 private val NEW_CARET_HEIGHT = 9.dp
-private val NEW_DRAG_DISMISS_THRESHOLD = 40.dp
-private val NEW_DRAG_OUTSIDE_MARGIN = 24.dp
-private val NEW_DRAG_FADE_DISTANCE = 110.dp
-private val NEW_DRAG_SLIDE_OUT_EXTRA = 24.dp
 private const val NEW_MAX_DISPLAYED_SHORTCUTS = 4
 
 enum class ContextMenuExpandedSection {
@@ -197,7 +190,6 @@ fun NewContextualMenu(
 
     val scaleAnim = remember(menuState) { Animatable(0.86f) }
     val alphaAnim = remember(menuState) { Animatable(0f) }
-    val dragOffsetY = remember(menuState) { Animatable(0f) }
 
     LaunchedEffect(menuState) {
         launch {
@@ -217,25 +209,10 @@ fun NewContextualMenu(
         }
     }
 
-    val slideOutExtraPx = with(density) { NEW_DRAG_SLIDE_OUT_EXTRA.toPx() }
-    val dragDismissThresholdPx = with(density) { NEW_DRAG_DISMISS_THRESHOLD.toPx() }
-    val dragOutsideMarginPx = with(density) { NEW_DRAG_OUTSIDE_MARGIN.toPx() }
-    val dragFadeDistancePx = with(density) { NEW_DRAG_FADE_DISTANCE.toPx() }
-
-    fun requestAnimatedDismiss(
-        slideAwayDirection: Float = 0f,
-    ) {
+    fun requestAnimatedDismiss() {
         if (isDismissing) return
         isDismissing = true
         scope.launch {
-            if (slideAwayDirection != 0f) {
-                launch {
-                    dragOffsetY.animateTo(
-                        targetValue = dragOffsetY.value + slideAwayDirection * slideOutExtraPx,
-                        animationSpec = tween(durationMillis = 110),
-                    )
-                }
-            }
             launch {
                 scaleAnim.animateTo(
                     targetValue = 0.90f,
@@ -476,89 +453,10 @@ fun NewContextualMenu(
                 .onSizeChanged { measuredMenuSize = it }
                 .graphicsLayer {
                     clip = false
-                    val currentDragY = dragOffsetY.value
-                    val dragFade = (1f - (abs(currentDragY) / dragFadeDistancePx) * 0.45f)
-                        .coerceIn(0.55f, 1f)
                     transformOrigin = TransformOrigin(pivotX, pivotY)
-                    translationY = currentDragY
                     scaleX = scaleAnim.value
                     scaleY = scaleAnim.value
-                    alpha = (alphaAnim.value * dragFade).coerceIn(0f, 1f)
-                }
-                .pointerInput(menuState, placeAbove) {
-                    var totalDrag = Offset.Zero
-                    var draggedOutsideBounds = false
-                    detectDragGestures(
-                        onDragStart = {
-                            totalDrag = Offset.Zero
-                            draggedOutsideBounds = false
-                        },
-                        onDragCancel = {
-                            totalDrag = Offset.Zero
-                            draggedOutsideBounds = false
-                            if (!isDismissing) {
-                                scope.launch {
-                                    dragOffsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.72f,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
-                                    )
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            val awayDistance = if (placeAbove) -totalDrag.y else totalDrag.y
-                            val awayDirection = if (placeAbove) -1f else 1f
-                            val shouldDismiss = awayDistance >= dragDismissThresholdPx ||
-                                (draggedOutsideBounds && totalDrag.getDistance() >= dragDismissThresholdPx)
-                            if (shouldDismiss) {
-                                RepixelHaptics.performSubtleTick(view, haptic)
-                                requestAnimatedDismiss(
-                                    slideAwayDirection = if (awayDistance >= dragDismissThresholdPx) {
-                                        awayDirection
-                                    } else {
-                                        0f
-                                    },
-                                )
-                            } else if (!isDismissing) {
-                                scope.launch {
-                                    dragOffsetY.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = 0.72f,
-                                            stiffness = Spring.StiffnessMedium,
-                                        ),
-                                    )
-                                }
-                            }
-                            totalDrag = Offset.Zero
-                            draggedOutsideBounds = false
-                        },
-                        onDrag = { change, dragAmount ->
-                            if (isDismissing) return@detectDragGestures
-                            change.consume()
-                            totalDrag += dragAmount
-                            val pos = change.position
-                            if (pos.x < -dragOutsideMarginPx ||
-                                pos.x > size.width + dragOutsideMarginPx ||
-                                pos.y < -dragOutsideMarginPx ||
-                                pos.y > size.height + dragOutsideMarginPx
-                            ) {
-                                draggedOutsideBounds = true
-                            }
-                            val awayDelta = if (placeAbove) -totalDrag.y else totalDrag.y
-                            val visualOffsetY = if (awayDelta >= 0f) {
-                                if (placeAbove) -awayDelta else awayDelta
-                            } else {
-                                (totalDrag.y * 0.30f).coerceIn(-24f, 24f)
-                            }
-                            scope.launch {
-                                dragOffsetY.snapTo(visualOffsetY)
-                            }
-                        },
-                    )
+                    alpha = alphaAnim.value.coerceIn(0f, 1f)
                 }
                 .pointerInput(Unit) {
                     // Consume stray taps on gaps inside the menu so the backdrop does not dismiss.
@@ -582,13 +480,13 @@ fun NewContextualMenu(
 
             if (placeAbove) {
                 UtilityCircleButtonsRow()
-                if (hasShortcutsCard) {
-                    Spacer(modifier = Modifier.height(NEW_BLOCK_VERTICAL_GAP))
-                    ShortcutsCardBlock()
-                }
                 if (hasActionsCard) {
                     Spacer(modifier = Modifier.height(NEW_BLOCK_VERTICAL_GAP))
                     ActionsCardBlock()
+                }
+                if (hasShortcutsCard) {
+                    Spacer(modifier = Modifier.height(NEW_BLOCK_VERTICAL_GAP))
+                    ShortcutsCardBlock()
                 }
             } else {
                 if (hasActionsCard) {
