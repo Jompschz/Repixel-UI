@@ -91,6 +91,7 @@ import com.example.model.AppInfo
 import com.example.model.AppShapeCategory
 import com.example.model.IconShape
 import com.example.model.IconType
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.model.ReiCategoryShapesConfig
 import com.example.ui.util.RepixelHaptics
@@ -1049,6 +1050,7 @@ fun IconShapePickerBottomSheet(
                                 baseColor = previewBevelBaseColor,
                                 monetAccentColor = monetAccentColor,
                                 isThemed = themedIconsEnabled,
+                                darkBevelOpacity = LocalDebugFlags.current.iconDarkBevelOpacity,
                             )
                             .semantics {
                                 contentDescription = previewDescription

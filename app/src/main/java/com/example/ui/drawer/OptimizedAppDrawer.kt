@@ -131,6 +131,7 @@ import com.example.model.DynamicIconType
 import com.example.model.HomeGridSize
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.ui.components.DynamicIconLayerContent
 import com.example.ui.components.IconLabelTokens
@@ -802,6 +803,9 @@ fun OptimizedAppDrawer(
                                     val dynamicIconsEnabled = LocalDynamicIconsEnabled.current
                                     val bevelStrength = LocalIconBevelStrength.current
                                     val bevelSoftGlow = LocalIconBevelSoftGlowEnabled.current
+                                    val darkBevelOpacityPercent = DebugFlags.iconDarkBevelOpacityPercent(
+                                        LocalDebugFlags.current.iconDarkBevelOpacity
+                                    )
                                     val customShapes = LocalCustomIconShapes.current
                                     val reiCustomShapes = LocalReiCustomIconShapes.current
                                     val globalShape = LocalGlobalIconShape.current
@@ -856,6 +860,7 @@ fun OptimizedAppDrawer(
                                         iconBevelEnabled,
                                         bevelStrength,
                                         bevelSoftGlow,
+                                        darkBevelOpacityPercent,
                                         monetBgArgb,
                                         monetFgArgb,
                                         monetAccentArgb,
@@ -907,6 +912,7 @@ fun OptimizedAppDrawer(
                                                     fallbackContainerArgb = fallbackContainerArgb,
                                                     iconBevelEnabled = iconBevelEnabled,
                                                     monetAccentArgb = monetAccentArgb,
+                                                    darkBevelOpacityPercent = darkBevelOpacityPercent,
                                                 )
                                             },
                                             loadIcon = loadIcon,
@@ -1143,6 +1149,7 @@ fun OptimizedAppDrawer(
                                                                 iconBevelEnabled,
                                                                 bevelStrength,
                                                                 bevelSoftGlow,
+                                                                darkBevelOpacityPercent,
                                                                 monetBgArgb,
                                                                 monetFgArgb,
                                                                 monetAccentArgb,
@@ -1162,6 +1169,7 @@ fun OptimizedAppDrawer(
                                                                     fallbackContainerArgb = fallbackContainerArgb,
                                                                     iconBevelEnabled = iconBevelEnabled,
                                                                     monetAccentArgb = monetAccentArgb,
+                                                                    darkBevelOpacityPercent = darkBevelOpacityPercent,
                                                                 )
                                                             }
                                                             val onItemClick = remember(app) {
@@ -1302,6 +1310,7 @@ fun OptimizedAppDrawer(
                                                 iconBevelEnabled,
                                                 bevelStrength,
                                                 bevelSoftGlow,
+                                                darkBevelOpacityPercent,
                                                 monetBgArgb,
                                                 monetFgArgb,
                                                 monetAccentArgb,
@@ -1321,6 +1330,7 @@ fun OptimizedAppDrawer(
                                                     fallbackContainerArgb = fallbackContainerArgb,
                                                     iconBevelEnabled = iconBevelEnabled,
                                                     monetAccentArgb = monetAccentArgb,
+                                                    darkBevelOpacityPercent = darkBevelOpacityPercent,
                                                 )
                                             }
 
@@ -1704,6 +1714,7 @@ private fun OptimizedDrawerAppItem(
             iconBevelEnabled = iconKey.iconBevelEnabled,
             bevelStrength = iconKey.bevelStrength,
             bevelSoftGlowEnabled = iconKey.bevelSoftGlow,
+            darkBevelOpacity = iconKey.darkBevelOpacityPercent / 100f,
             monetAccentColor = Color(iconKey.monetAccentArgb),
             modifier = Modifier
                 .onPlaced { iconCoordsHolder.coords = it }
@@ -1744,6 +1755,7 @@ private fun OptimizedDrawerIconGraphic(
     iconBevelEnabled: Boolean = false,
     bevelStrength: IconBevelStrength = IconBevelStrength.LOW,
     bevelSoftGlowEnabled: Boolean = false,
+    darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
     monetAccentColor: Color = MaterialTheme.colorScheme.primary,
     modifier: Modifier = Modifier,
 ) {
@@ -1806,6 +1818,7 @@ private fun OptimizedDrawerIconGraphic(
                     baseColor = monetAccentColor,
                     monetAccentColor = monetAccentColor,
                     isThemed = themedIconsEnabled,
+                    darkBevelOpacity = darkBevelOpacity,
                 ),
             contentAlignment = Alignment.Center,
         ) {

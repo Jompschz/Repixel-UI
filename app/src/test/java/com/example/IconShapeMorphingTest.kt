@@ -3139,4 +3139,146 @@ class IconShapeMorphingTest {
         composeRule.waitForIdle()
         assertEquals(listOf(IconShape.COOKIE_6_SIDED, IconShape.SQUIRCLE), selectedShapes)
     }
+
+    @Test
+    fun iconBevelHslPalette_defaultsDarkBottomBevelTo20PercentAndHonorsCustomOpacity() {
+        val brandGreen = Color(0xFF1DB954)
+        val monetBlue = Color(0xFF3A6EA5)
+
+        // Default DebugFlags normalization & 5% snapping across 10%..50%
+        assertEquals(0.20f, DebugFlags().iconDarkBevelOpacity, 0.0001f)
+        assertEquals(20, DebugFlags.iconDarkBevelOpacityPercent(DebugFlags().iconDarkBevelOpacity))
+        assertEquals(0.10f, DebugFlags.normalizeIconDarkBevelOpacity(0.00f), 0.0001f)
+        assertEquals(0.10f, DebugFlags.normalizeIconDarkBevelOpacity(0.12f), 0.0001f)
+        assertEquals(0.15f, DebugFlags.normalizeIconDarkBevelOpacity(0.13f), 0.0001f)
+        assertEquals(0.20f, DebugFlags.normalizeIconDarkBevelOpacity(0.22f), 0.0001f)
+        assertEquals(0.25f, DebugFlags.normalizeIconDarkBevelOpacity(0.23f), 0.0001f)
+        assertEquals(0.35f, DebugFlags.normalizeIconDarkBevelOpacity(0.36f), 0.0001f)
+        assertEquals(0.50f, DebugFlags.normalizeIconDarkBevelOpacity(0.85f), 0.0001f)
+
+        // Default bottomShadowAlpha is 0.20f in both light and dark themes (full-color & themed),
+        // while topHighlightAlpha remains unchanged.
+        val lightFull = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = false,
+            isDarkTheme = false,
+        )
+        val darkFull = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = false,
+            isDarkTheme = true,
+        )
+        val lightThemed = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = true,
+            isDarkTheme = false,
+        )
+        val darkThemed = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = true,
+            isDarkTheme = true,
+        )
+
+        assertEquals(0.20f, lightFull.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.20f, darkFull.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.20f, lightThemed.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.20f, darkThemed.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.50f, lightFull.topHighlightAlpha, 0.0001f)
+        assertEquals(0.46f, darkFull.topHighlightAlpha, 0.0001f)
+        assertEquals(0.46f, lightThemed.topHighlightAlpha, 0.0001f)
+        assertEquals(0.46f, darkThemed.topHighlightAlpha, 0.0001f)
+
+        // Custom opacity overrides ONLY bottomShadowAlpha
+        val customFull = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = false,
+            isDarkTheme = true,
+            darkBevelOpacity = 0.35f,
+        )
+        val customThemed = computeIconBevelHslPalette(
+            baseColor = brandGreen,
+            monetAccentColor = monetBlue,
+            isThemed = true,
+            isDarkTheme = false,
+            darkBevelOpacity = 0.45f,
+        )
+        assertEquals(0.35f, customFull.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.46f, customFull.topHighlightAlpha, 0.0001f)
+        assertEquals(0.45f, customThemed.bottomShadowAlpha, 0.0001f)
+        assertEquals(0.46f, customThemed.topHighlightAlpha, 0.0001f)
+    }
+
+    @Test
+    fun settingsDebug_iconDarkBevelOpacitySliderSteps5PercentAndPersists() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("repixel_ui_shape_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        val vm = LauncherViewModel(app)
+        assertEquals(0.20f, vm.debugFlags.value.iconDarkBevelOpacity, 0.0001f)
+
+        var debugFlagsState by mutableStateOf(vm.debugFlags.value)
+
+        composeRule.setContent {
+            RepixelTheme {
+                SettingsScreen(
+                    currentMode = LauncherMode.APP_DRAWER,
+                    currentGridSize = HomeGridSize.GRID_4X6,
+                    currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    currentSearchSpherePosition = SearchSpherePosition.RIGHT,
+                    hapticsEnabled = false,
+                    pixelEdgeEnabled = false,
+                    currentThemeMode = ThemeMode.SYSTEM,
+                    dynamicColorEnabled = false,
+                    isDefaultLauncher = true,
+                    dockCount = 4,
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleShowDockBackground = {},
+                    onSelectSearchSpherePosition = {},
+                    onToggleHaptics = {},
+                    onTogglePixelEdge = {},
+                    onSelectThemeMode = {},
+                    onToggleDynamicColor = {},
+                    onOpenDefaultLauncherSettings = {},
+                    onResetDock = {},
+                    onBack = {},
+                    debugFlags = debugFlagsState,
+                    onChangeIconDarkBevelOpacity = { next ->
+                        vm.setIconDarkBevelOpacity(next)
+                        debugFlagsState = vm.debugFlags.value
+                    },
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("debug_icon_dark_bevel_opacity_value")
+            .performScrollTo()
+            .assertTextEquals("Dark icon bevel opacity: 20%")
+        composeRule.onNodeWithTag("debug_icon_dark_bevel_opacity_slider")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.36f) }
+        composeRule.waitForIdle()
+
+        assertEquals(0.35f, debugFlagsState.iconDarkBevelOpacity, 0.001f)
+        assertEquals(0.35f, vm.debugFlags.value.iconDarkBevelOpacity, 0.001f)
+        composeRule.onNodeWithTag("debug_icon_dark_bevel_opacity_value")
+            .assertTextEquals("Dark icon bevel opacity: 35%")
+
+        val reloaded = LauncherViewModel(app)
+        assertEquals(0.35f, reloaded.debugFlags.value.iconDarkBevelOpacity, 0.001f)
+    }
 }
+

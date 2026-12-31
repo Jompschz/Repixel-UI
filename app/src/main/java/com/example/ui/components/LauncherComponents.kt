@@ -765,7 +765,9 @@ internal fun computeIconBevelHslPalette(
     monetAccentColor: Color = DEFAULT_BEVEL_MONET_FALLBACK,
     isThemed: Boolean = false,
     isDarkTheme: Boolean = false,
+    darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
 ): IconBevelHslPalette {
+    val resolvedBottomShadowAlpha = darkBevelOpacity.coerceIn(0f, 1f)
     val hsl = FloatArray(3)
     if (isThemed) {
         ColorUtils.colorToHSL(monetAccentColor.toArgb(), hsl)
@@ -794,7 +796,7 @@ internal fun computeIconBevelHslPalette(
             topHighlight = topHighlight,
             bottomShadow = bottomShadow,
             topHighlightAlpha = 0.46f,
-            bottomShadowAlpha = 0.44f,
+            bottomShadowAlpha = resolvedBottomShadowAlpha,
             sheenTopAlpha = if (isDarkTheme) 0.13f else 0.16f,
             sheenBottomAlpha = if (isDarkTheme) 0.14f else 0.10f,
             softBloomAlpha = 0.20f,
@@ -854,7 +856,7 @@ internal fun computeIconBevelHslPalette(
         topHighlight = topHighlight,
         bottomShadow = bottomShadow,
         topHighlightAlpha = if (isDarkTheme) 0.46f else 0.50f,
-        bottomShadowAlpha = if (isDarkTheme) 0.50f else 0.42f,
+        bottomShadowAlpha = resolvedBottomShadowAlpha,
         sheenTopAlpha = if (isDarkTheme) 0.13f else 0.16f,
         sheenBottomAlpha = if (isDarkTheme) 0.14f else 0.10f,
         softBloomAlpha = 0.20f,
@@ -879,6 +881,7 @@ private data class IconBevelBrushCacheKey(
     val softGlowEnabled: Boolean,
     val baseColorQuantized: Int,
     val monetColorQuantized: Int,
+    val darkBevelOpacityPercent: Int,
 )
 
 private data class IconBevelOutlineCacheKey(
@@ -912,6 +915,7 @@ private fun getOrCreateIconBevelBrushes(
     softGlowEnabled: Boolean,
     baseColor: Color?,
     monetAccentColor: Color,
+    darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
 ): CachedIconBevelBrushes {
     val brushKey = IconBevelBrushCacheKey(
         widthBits = width.toBits(),
@@ -923,6 +927,7 @@ private fun getOrCreateIconBevelBrushes(
         softGlowEnabled = softGlowEnabled,
         baseColorQuantized = if (isThemed) 0 else quantizeBevelColorArgb(baseColor),
         monetColorQuantized = quantizeBevelColorArgb(monetAccentColor),
+        darkBevelOpacityPercent = DebugFlags.iconDarkBevelOpacityPercent(darkBevelOpacity),
     )
     return IconBevelBrushCache.get(brushKey) ?: run {
         val centerX = width / 2f
@@ -933,6 +938,7 @@ private fun getOrCreateIconBevelBrushes(
             monetAccentColor = monetAccentColor,
             isThemed = isThemed,
             isDarkTheme = isDarkTheme,
+            darkBevelOpacity = darkBevelOpacity,
         )
 
         val bevelBrush = Brush.linearGradient(
@@ -1012,6 +1018,7 @@ internal fun Modifier.iconBevelOverlay(
     baseColor: Color? = null,
     monetAccentColor: Color = DEFAULT_BEVEL_MONET_FALLBACK,
     isThemed: Boolean = false,
+    darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
@@ -1042,6 +1049,7 @@ internal fun Modifier.iconBevelOverlay(
             softGlowEnabled = softGlowEnabled,
             baseColor = baseColor,
             monetAccentColor = monetAccentColor,
+            darkBevelOpacity = darkBevelOpacity,
         )
 
         val softSheen = cachedBrushes.softSheenBrush
@@ -1090,6 +1098,7 @@ internal fun Modifier.morphingIconBevelOverlay(
     baseColor: Color? = null,
     monetAccentColor: Color = DEFAULT_BEVEL_MONET_FALLBACK,
     isThemed: Boolean = false,
+    darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
 ): Modifier {
     if (!enabled) return this
     val startComposeShape = startShape.toComposeShape()
@@ -1117,6 +1126,7 @@ internal fun Modifier.morphingIconBevelOverlay(
             softGlowEnabled = softGlowEnabled,
             baseColor = baseColor,
             monetAccentColor = monetAccentColor,
+            darkBevelOpacity = darkBevelOpacity,
         )
 
         val bevelMorphPath = android.graphics.Path()
@@ -1206,6 +1216,7 @@ fun AppIconGraphic(
     morphFromCircleProgress: (() -> Float)? = null,
     scrollPhysicsTiltProvider: (() -> Float)? = null,
 ) {
+    val darkBevelOpacity = LocalDebugFlags.current.iconDarkBevelOpacity
     val customShapes = LocalCustomIconShapes.current
     val reiCustomShapes = LocalReiCustomIconShapes.current
     val globalShape = LocalGlobalIconShape.current
@@ -1417,6 +1428,7 @@ fun AppIconGraphic(
                     baseColor = bevelBaseColor,
                     monetAccentColor = monetAccentColor,
                     isThemed = themedIconsEnabled,
+                    darkBevelOpacity = darkBevelOpacity,
                 )
             Box(
                 modifier = morphContainerModifier,
@@ -1482,6 +1494,7 @@ fun AppIconGraphic(
                 baseColor = bevelBaseColor,
                 monetAccentColor = monetAccentColor,
                 isThemed = themedIconsEnabled,
+                darkBevelOpacity = darkBevelOpacity,
             )
 
         Box(
@@ -1552,6 +1565,7 @@ fun AppIconGraphic(
                     baseColor = loaded.dominantColor,
                     monetAccentColor = monetAccentColor,
                     isThemed = themedIconsEnabled,
+                    darkBevelOpacity = darkBevelOpacity,
                 )
         } else {
             Modifier
@@ -1612,6 +1626,7 @@ fun AppIconGraphic(
                 baseColor = loaded?.dominantColor,
                 monetAccentColor = monetAccentColor,
                 isThemed = themedIconsEnabled,
+                darkBevelOpacity = darkBevelOpacity,
             ),
         contentAlignment = Alignment.Center,
     ) {

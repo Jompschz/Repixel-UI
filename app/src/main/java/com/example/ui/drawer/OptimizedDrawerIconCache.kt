@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.graphics.shapes.toPath
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.IconType
@@ -76,6 +77,7 @@ data class OptimizedDrawerIconKey(
     val fallbackContainerArgb: Int,
     val iconBevelEnabled: Boolean = false,
     val monetAccentArgb: Int = DEFAULT_BEVEL_MONET_FALLBACK.toArgb(),
+    val darkBevelOpacityPercent: Int = DebugFlags.iconDarkBevelOpacityPercent(DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY),
 )
 
 /**
@@ -496,6 +498,7 @@ object OptimizedDrawerIconCache {
                 softGlowEnabled = key.bevelSoftGlow,
                 baseColor = bevelBaseColor,
                 monetAccentColor = Color(key.monetAccentArgb),
+                darkBevelOpacity = key.darkBevelOpacityPercent / 100f,
             )
         }
         canvas.restore()
@@ -513,6 +516,7 @@ object OptimizedDrawerIconCache {
         softGlowEnabled: Boolean,
         baseColor: Color?,
         monetAccentColor: Color,
+        darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
     ) {
         val densityScale = (sizePx / 56f).coerceAtLeast(0.75f)
         val strokeWidthPx = (strength.strokeWidthDp * densityScale).coerceAtLeast(1.25f)
@@ -522,6 +526,7 @@ object OptimizedDrawerIconCache {
             monetAccentColor = monetAccentColor,
             isThemed = isThemed,
             isDarkTheme = isDarkTheme,
+            darkBevelOpacity = darkBevelOpacity,
         )
 
         if (softGlowEnabled) {

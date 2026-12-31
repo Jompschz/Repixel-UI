@@ -99,6 +99,7 @@ import com.example.model.IconBevelStrength
 import com.example.model.IconShape
 import com.example.model.InvocationHaloStyle
 import com.example.model.LauncherMode
+import com.example.model.LocalDebugFlags
 import com.example.model.ProcessedAppIcon
 import com.example.model.ReiCategoryRule
 import com.example.model.ReiCategoryShapesConfig
@@ -1252,6 +1253,7 @@ private fun BevelStyleOptionCard(
                             softGlowEnabled = bevelSoftGlowEnabled,
                             baseColor = iconBackdropColor,
                             monetAccentColor = iconBackdropColor,
+                            darkBevelOpacity = LocalDebugFlags.current.iconDarkBevelOpacity,
                         )
                         .testTag("${testTag}_preview"),
                     contentAlignment = Alignment.Center,

@@ -8,6 +8,7 @@ data class DebugFlags(
     val optimizedDrawerOpacity: Float = DEFAULT_OPTIMIZED_DRAWER_OPACITY,
     val experimentalWidgetsEnabled: Boolean = DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     val newContextualMenuEnabled: Boolean = DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
+    val iconDarkBevelOpacity: Float = DEFAULT_ICON_DARK_BEVEL_OPACITY,
 ) {
     companion object {
         const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
@@ -16,6 +17,11 @@ data class DebugFlags(
         const val OPTIMIZED_DRAWER_OPACITY_STEP = 0.20f
         const val DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED = true
         const val DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED = true
+        const val DEFAULT_ICON_DARK_BEVEL_OPACITY = 0.20f
+        const val MIN_ICON_DARK_BEVEL_OPACITY = 0.10f
+        const val MAX_ICON_DARK_BEVEL_OPACITY = 0.50f
+        const val ICON_DARK_BEVEL_OPACITY_STEP = 0.05f
+        const val ICON_DARK_BEVEL_OPACITY_SLIDER_STEPS = 7
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)
@@ -28,6 +34,17 @@ data class DebugFlags(
                 else -> 0.90f
             }
         }
+
+        fun iconDarkBevelOpacityPercent(raw: Float): Int {
+            val clamped = raw.coerceIn(MIN_ICON_DARK_BEVEL_OPACITY, MAX_ICON_DARK_BEVEL_OPACITY)
+            val stepIndex = kotlin.math.round(
+                (clamped - MIN_ICON_DARK_BEVEL_OPACITY) / ICON_DARK_BEVEL_OPACITY_STEP
+            ).toInt().coerceIn(0, 8)
+            return 10 + stepIndex * 5
+        }
+
+        fun normalizeIconDarkBevelOpacity(raw: Float): Float =
+            iconDarkBevelOpacityPercent(raw) / 100f
 
         fun resolveEffectiveSurfaceOpacity(
             configuredOpacity: Float,

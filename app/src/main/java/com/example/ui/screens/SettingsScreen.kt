@@ -199,6 +199,7 @@ fun SettingsScreen(
     onChangeReiBaseShapeProbability: (Int) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
@@ -354,6 +355,13 @@ fun SettingsScreen(
                                     if (abs(debugFlags.optimizedDrawerOpacity - normalized) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeOptimizedDrawerOpacity(normalized)
+                                    }
+                                },
+                                onChangeIconDarkBevelOpacity = { opacity ->
+                                    val normalized = DebugFlags.normalizeIconDarkBevelOpacity(opacity)
+                                    if (abs(debugFlags.iconDarkBevelOpacity - normalized) >= 0.001f) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeIconDarkBevelOpacity(normalized)
                                     }
                                 },
                                 onToggleExperimentalWidgets = { enabled ->
@@ -689,6 +697,7 @@ private fun SettingsMainMenu(
     debugFlags: DebugFlags = DebugFlags(),
     isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
@@ -820,6 +829,8 @@ private fun SettingsMainMenu(
         optimizedDrawerOpacity = debugFlags.optimizedDrawerOpacity,
         isDrawerBlurConfigured = isDrawerBlurConfigured,
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+        iconDarkBevelOpacity = debugFlags.iconDarkBevelOpacity,
+        onChangeIconDarkBevelOpacity = onChangeIconDarkBevelOpacity,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
         newContextualMenuEnabled = debugFlags.newContextualMenuEnabled,
@@ -1005,6 +1016,8 @@ private fun ReiDebugSettingsCard(
     optimizedDrawerOpacity: Float,
     isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
+    iconDarkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     newContextualMenuEnabled: Boolean = DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
@@ -1204,6 +1217,66 @@ private fun ReiDebugSettingsCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("debug_drawer_opacity_blur_notice"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val clampedDarkBevelOpacity = DebugFlags.normalizeIconDarkBevelOpacity(iconDarkBevelOpacity)
+            val darkBevelOpacityPercent = DebugFlags.iconDarkBevelOpacityPercent(clampedDarkBevelOpacity)
+            val darkBevelOpacityLabel = stringResource(
+                R.string.settings_debug_icon_dark_bevel_opacity_label,
+                darkBevelOpacityPercent,
+            )
+
+            Text(
+                text = darkBevelOpacityLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("debug_icon_dark_bevel_opacity_value"),
+            )
+
+            Slider(
+                value = clampedDarkBevelOpacity,
+                onValueChange = { rawValue ->
+                    val normalized = DebugFlags.normalizeIconDarkBevelOpacity(rawValue)
+                    if (abs(normalized - clampedDarkBevelOpacity) >= 0.001f) {
+                        onChangeIconDarkBevelOpacity(normalized)
+                    }
+                },
+                valueRange = DebugFlags.MIN_ICON_DARK_BEVEL_OPACITY..DebugFlags.MAX_ICON_DARK_BEVEL_OPACITY,
+                steps = DebugFlags.ICON_DARK_BEVEL_OPACITY_SLIDER_STEPS,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = darkBevelOpacityLabel }
+                    .testTag("debug_icon_dark_bevel_opacity_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 10),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 30),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_percent_label, 50),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 

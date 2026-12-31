@@ -323,6 +323,7 @@
     <string name="settings_debug_rei_slider_desc">Calibra en vivo cuántas apps mantienen la forma base frente a las demás formas Expressive.</string>
     <string name="settings_debug_percent_label">%1$d%%</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Opacidad de superficies: %1$d%%</string>
+    <string name="settings_debug_icon_dark_bevel_opacity_label">Opacidad del bisel oscuro: %1$d%%</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requiere configurar Desenfoque en Íconos y apariencia. Sin desenfoque, el cajón, el Dock y la barra de búsqueda son totalmente opacos (100%).</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->

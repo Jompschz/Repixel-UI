@@ -198,6 +198,12 @@ class LauncherViewModel(
                 KEY_DEBUG_NEW_CONTEXTUAL_MENU,
                 DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
             ),
+            iconDarkBevelOpacity = DebugFlags.normalizeIconDarkBevelOpacity(
+                uiShapePrefs.getFloat(
+                    KEY_DEBUG_ICON_DARK_BEVEL_OPACITY,
+                    DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+                )
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
@@ -387,6 +393,15 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(newContextualMenuEnabled = enabled)
         uiShapePrefs.edit()
             .putBoolean(KEY_DEBUG_NEW_CONTEXTUAL_MENU, enabled)
+            .apply()
+    }
+
+    fun setIconDarkBevelOpacity(opacity: Float) {
+        val normalized = DebugFlags.normalizeIconDarkBevelOpacity(opacity)
+        if (_debugFlags.value.iconDarkBevelOpacity == normalized) return
+        _debugFlags.value = _debugFlags.value.copy(iconDarkBevelOpacity = normalized)
+        uiShapePrefs.edit()
+            .putFloat(KEY_DEBUG_ICON_DARK_BEVEL_OPACITY, normalized)
             .apply()
     }
 
@@ -2893,6 +2908,7 @@ class LauncherViewModel(
         const val KEY_DEBUG_OPTIMIZED_DRAWER_OPACITY = "debug_optimized_drawer_opacity"
         const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
         const val KEY_DEBUG_NEW_CONTEXTUAL_MENU = "debug_new_contextual_menu_enabled"
+        const val KEY_DEBUG_ICON_DARK_BEVEL_OPACITY = "debug_icon_dark_bevel_opacity"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4

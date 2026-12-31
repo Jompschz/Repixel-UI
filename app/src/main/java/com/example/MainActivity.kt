@@ -458,6 +458,7 @@ class MainActivity : ComponentActivity() {
                     onToggleReiShapePhysics = viewModel::setReiShapePhysicsEnabled,
                     debugFlags = debugFlags,
                     onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
+                    onChangeIconDarkBevelOpacity = viewModel::setIconDarkBevelOpacity,
                     onToggleExperimentalWidgets = { enabled ->
                         viewModel.setExperimentalWidgetsEnabled(enabled)
                         if (enabled) {
@@ -1020,6 +1021,7 @@ fun RepixelLauncherRoot(
     onToggleReiShapePhysics: (Boolean) -> Unit = {},
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
+    onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     widgetHost: RepixelWidgetHost? = null,
@@ -2546,6 +2548,7 @@ fun RepixelLauncherRoot(
                         onChangeReiBaseShapeProbability = onChangeReiBaseShapeProbability,
                         debugFlags = debugFlags,
                         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
+                        onChangeIconDarkBevelOpacity = onChangeIconDarkBevelOpacity,
                         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
                         onToggleNewContextualMenu = onToggleNewContextualMenu,
                         auraSettings = uiState.auraSettings,
