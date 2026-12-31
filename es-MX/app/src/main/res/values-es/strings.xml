@@ -330,6 +330,7 @@
     <string name="settings_debug_logs_clear">Limpiar</string>
     <string name="settings_debug_logs_close">Cerrar</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Surface opacity: %1$d%%</string>
+    <string name="settings_debug_icon_dark_bevel_opacity_label">Dark icon bevel opacity: %1$d%%</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requires Blur to be configured in Icons &amp; appearance. Without blur, the drawer, Dock, and search bar stay fully opaque (100%).</string>
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>
