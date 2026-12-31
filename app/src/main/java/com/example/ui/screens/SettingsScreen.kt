@@ -170,8 +170,10 @@ fun SettingsScreen(
     hasBlurWallpaperFile: Boolean = false,
     isBlurWallpaperOutdated: Boolean = false,
     blurGlobalWallpaperInDrawerMode: Boolean = false,
+    useOwnWallpaperWithoutSystemZoom: Boolean = false,
     onToggleRealBlur: (Boolean) -> Unit = {},
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
+    onToggleUseOwnWallpaperWithoutSystemZoom: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
@@ -203,6 +205,7 @@ fun SettingsScreen(
     onToggleFuzzySearch: (Boolean) -> Unit = {},
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
+    onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
@@ -387,6 +390,13 @@ fun SettingsScreen(
                                         onChangeFuzzyMaxEdits(normalized)
                                     }
                                 },
+                                onChangeOwnWallpaperResumeScale = { scale ->
+                                    val normalized = DebugFlags.normalizeOwnWallpaperResumeScale(scale)
+                                    if (abs(debugFlags.ownWallpaperResumeScale - normalized) >= 0.001f) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeOwnWallpaperResumeScale(normalized)
+                                    }
+                                },
                                 onToggleExperimentalWidgets = { enabled ->
                                     if (debugFlags.experimentalWidgetsEnabled != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
@@ -438,6 +448,7 @@ fun SettingsScreen(
                                 hasBlurWallpaperFile = hasBlurWallpaperFile,
                                 isBlurWallpaperOutdated = isBlurWallpaperOutdated,
                                 blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+                                useOwnWallpaperWithoutSystemZoom = useOwnWallpaperWithoutSystemZoom,
                                 onSelectIconSize = { size ->
                                     if (currentIconSizeOption != size) {
                                         HapticsHelper.playSubtleTick(view, haptic)
@@ -506,6 +517,12 @@ fun SettingsScreen(
                                     if (blurGlobalWallpaperInDrawerMode != enabled) {
                                         RepixelHaptics.performModeSwitch(view, haptic)
                                         onToggleBlurGlobalWallpaperInDrawerMode(enabled)
+                                    }
+                                },
+                                onToggleUseOwnWallpaperWithoutSystemZoom = { enabled ->
+                                    if (useOwnWallpaperWithoutSystemZoom != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleUseOwnWallpaperWithoutSystemZoom(enabled)
                                     }
                                 },
                                 onStartCaptureBlurWallpaper = {
@@ -724,6 +741,7 @@ private fun SettingsMainMenu(
     onToggleFuzzySearch: (Boolean) -> Unit = {},
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
+    onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
@@ -863,6 +881,8 @@ private fun SettingsMainMenu(
         onChangeFuzzyMinQueryLength = onChangeFuzzyMinQueryLength,
         fuzzyMaxEdits = debugFlags.fuzzyMaxEdits,
         onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
+        ownWallpaperResumeScale = debugFlags.ownWallpaperResumeScale,
+        onChangeOwnWallpaperResumeScale = onChangeOwnWallpaperResumeScale,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
         newContextualMenuEnabled = debugFlags.newContextualMenuEnabled,
@@ -1056,6 +1076,8 @@ private fun ReiDebugSettingsCard(
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     fuzzyMaxEdits: Int = DebugFlags.DEFAULT_FUZZY_MAX_EDITS,
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
+    ownWallpaperResumeScale: Float = DebugFlags.DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
+    onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     newContextualMenuEnabled: Boolean = DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
@@ -1627,6 +1649,65 @@ private fun ReiDebugSettingsCard(
                     text = stringResource(R.string.settings_debug_integer_label, 2),
                     style = MaterialTheme.typography.labelSmall,
                     color = fuzzyTickLabelColor,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val clampedOwnWallpaperScale = DebugFlags.normalizeOwnWallpaperResumeScale(ownWallpaperResumeScale)
+            val ownWallpaperScaleLabel = stringResource(
+                R.string.settings_debug_own_wallpaper_resume_scale_label,
+                clampedOwnWallpaperScale,
+            )
+
+            Text(
+                text = ownWallpaperScaleLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("debug_own_wallpaper_resume_scale_value"),
+            )
+
+            Slider(
+                value = clampedOwnWallpaperScale,
+                onValueChange = { rawValue ->
+                    val normalized = DebugFlags.normalizeOwnWallpaperResumeScale(rawValue)
+                    if (abs(normalized - clampedOwnWallpaperScale) >= 0.001f) {
+                        onChangeOwnWallpaperResumeScale(normalized)
+                    }
+                },
+                valueRange = DebugFlags.MIN_OWN_WALLPAPER_RESUME_SCALE..DebugFlags.MAX_OWN_WALLPAPER_RESUME_SCALE,
+                steps = DebugFlags.OWN_WALLPAPER_RESUME_SCALE_SLIDER_STEPS,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                    inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = ownWallpaperScaleLabel }
+                    .testTag("debug_own_wallpaper_resume_scale_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_scale_tick_label, 1.00f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_scale_tick_label, 1.04f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_scale_tick_label, 1.08f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

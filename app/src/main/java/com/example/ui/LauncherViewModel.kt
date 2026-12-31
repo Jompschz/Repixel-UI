@@ -121,6 +121,12 @@ class LauncherViewModel(
     val blurGlobalWallpaperInDrawerMode: StateFlow<Boolean> =
         _blurGlobalWallpaperInDrawerMode.asStateFlow()
 
+    private val _useOwnWallpaperWithoutSystemZoom = MutableStateFlow(
+        uiBlurPrefs.getBoolean(KEY_USE_OWN_WALLPAPER_WITHOUT_SYSTEM_ZOOM, false)
+    )
+    val useOwnWallpaperWithoutSystemZoom: StateFlow<Boolean> =
+        _useOwnWallpaperWithoutSystemZoom.asStateFlow()
+
     val wallpaperBlurState: StateFlow<WallpaperBlurSnapshot> = wallpaperBlurCache.snapshot
 
     fun setBlurGlobalWallpaperInDrawerMode(enabled: Boolean) {
@@ -129,6 +135,21 @@ class LauncherViewModel(
         uiBlurPrefs.edit()
             .putBoolean(KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE, enabled)
             .apply()
+    }
+
+    fun setUseOwnWallpaperWithoutSystemZoom(enabled: Boolean) {
+        if (_useOwnWallpaperWithoutSystemZoom.value == enabled) return
+        _useOwnWallpaperWithoutSystemZoom.value = enabled
+        uiBlurPrefs.edit()
+            .putBoolean(KEY_USE_OWN_WALLPAPER_WITHOUT_SYSTEM_ZOOM, enabled)
+            .apply()
+        viewModelScope.launch {
+            wallpaperBlurCache.refreshIfNeeded(
+                realBlurEnabled = realBlurEnabledFlow.value,
+                loadSharpWallpaper = enabled,
+                force = true,
+            )
+        }
     }
 
     private val uiShapePrefs = application.getSharedPreferences(UI_SHAPE_PREFS_NAME, Context.MODE_PRIVATE)
@@ -218,6 +239,12 @@ class LauncherViewModel(
                 uiShapePrefs.getInt(
                     KEY_DEBUG_FUZZY_MAX_EDITS,
                     DebugFlags.DEFAULT_FUZZY_MAX_EDITS,
+                )
+            ),
+            ownWallpaperResumeScale = DebugFlags.normalizeOwnWallpaperResumeScale(
+                uiShapePrefs.getFloat(
+                    KEY_DEBUG_OWN_WALLPAPER_RESUME_SCALE,
+                    DebugFlags.DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
                 )
             ),
         )
@@ -444,6 +471,15 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(fuzzyMaxEdits = normalized)
         uiShapePrefs.edit()
             .putInt(KEY_DEBUG_FUZZY_MAX_EDITS, normalized)
+            .apply()
+    }
+
+    fun setOwnWallpaperResumeScale(scale: Float) {
+        val normalized = DebugFlags.normalizeOwnWallpaperResumeScale(scale)
+        if (_debugFlags.value.ownWallpaperResumeScale == normalized) return
+        _debugFlags.value = _debugFlags.value.copy(ownWallpaperResumeScale = normalized)
+        uiShapePrefs.edit()
+            .putFloat(KEY_DEBUG_OWN_WALLPAPER_RESUME_SCALE, normalized)
             .apply()
     }
 
@@ -1215,6 +1251,7 @@ class LauncherViewModel(
                 realBlurEnabledFlow.value = enabled
                 wallpaperBlurCache.refreshIfNeeded(
                     realBlurEnabled = enabled,
+                    loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
                     force = true,
                 )
                 if (enabled) {
@@ -1242,6 +1279,7 @@ class LauncherViewModel(
             wallpaperBlurCache.observeWallpaperChanges().collect {
                 wallpaperBlurCache.refreshIfNeeded(
                     realBlurEnabled = realBlurEnabledFlow.value,
+                    loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
                     force = true,
                 )
                 evaluateWallpaperColorSignatureChange()
@@ -1691,6 +1729,7 @@ class LauncherViewModel(
                 screenHeightPx = screenHeightPx,
                 force = force,
                 realBlurEnabled = realBlurEnabledFlow.value,
+                loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
             )
             evaluateWallpaperColorSignatureChange()
         }
@@ -1708,6 +1747,7 @@ class LauncherViewModel(
             wallpaperBlurCache.refreshIfNeeded(
                 force = true,
                 realBlurEnabled = enabled,
+                loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
             )
             hasBlurWallpaperFlow.value = wallpaperBlurCache.hasSavedBlurWallpaper()
         }
@@ -1741,6 +1781,7 @@ class LauncherViewModel(
         val saved = wallpaperBlurCache.saveCapturedBlurWallpaperUri(
             uri = screenshotUri,
             enableRealBlur = true,
+            loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
         )
         if (saved) {
             hasBlurWallpaperFlow.value = true
@@ -2934,6 +2975,7 @@ class LauncherViewModel(
     private companion object {
         const val UI_BLUR_PREFS_NAME = "repixel_ui_blur_prefs"
         const val KEY_BLUR_GLOBAL_WALLPAPER_IN_DRAWER_MODE = "blur_global_wallpaper_in_drawer_mode"
+        const val KEY_USE_OWN_WALLPAPER_WITHOUT_SYSTEM_ZOOM = "use_own_wallpaper_without_system_zoom"
         const val UI_SHAPE_PREFS_NAME = "repixel_ui_shape_prefs"
         const val KEY_CUSTOM_SHAPE_PREFIX = "custom_shape_"
         const val KEY_REI_CUSTOM_SHAPE_PREFIX = "rei_custom_shape_"
@@ -2954,6 +2996,7 @@ class LauncherViewModel(
         const val KEY_DEBUG_FUZZY_SEARCH_ENABLED = "debug_fuzzy_search_enabled"
         const val KEY_DEBUG_FUZZY_MIN_QUERY_LENGTH = "debug_fuzzy_min_query_length"
         const val KEY_DEBUG_FUZZY_MAX_EDITS = "debug_fuzzy_max_edits"
+        const val KEY_DEBUG_OWN_WALLPAPER_RESUME_SCALE = "debug_own_wallpaper_resume_scale"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4

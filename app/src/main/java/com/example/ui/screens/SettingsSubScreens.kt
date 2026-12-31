@@ -178,6 +178,7 @@ internal fun IconsAppearanceSettingsContent(
     hasBlurWallpaperFile: Boolean = false,
     isBlurWallpaperOutdated: Boolean = false,
     blurGlobalWallpaperInDrawerMode: Boolean = false,
+    useOwnWallpaperWithoutSystemZoom: Boolean = false,
     onSelectIconSize: (AppIconSizeOption) -> Unit,
     onToggleShowHomeLabels: (Boolean) -> Unit,
     onToggleShowDrawerLabels: (Boolean) -> Unit = {},
@@ -190,6 +191,7 @@ internal fun IconsAppearanceSettingsContent(
     onWallpaperPermissionGranted: () -> Unit = {},
     onToggleRealBlur: (Boolean) -> Unit = {},
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
+    onToggleUseOwnWallpaperWithoutSystemZoom: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
@@ -304,9 +306,11 @@ internal fun IconsAppearanceSettingsContent(
         hasBlurWallpaperFile = hasBlurWallpaperFile,
         isBlurWallpaperOutdated = isBlurWallpaperOutdated,
         blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
+        useOwnWallpaperWithoutSystemZoom = useOwnWallpaperWithoutSystemZoom,
         onPermissionGranted = onWallpaperPermissionGranted,
         onToggleRealBlur = onToggleRealBlur,
         onToggleBlurGlobalWallpaperInDrawerMode = onToggleBlurGlobalWallpaperInDrawerMode,
+        onToggleUseOwnWallpaperWithoutSystemZoom = onToggleUseOwnWallpaperWithoutSystemZoom,
         onStartCaptureBlurWallpaper = onStartCaptureBlurWallpaper,
         onBlurPermissionDenied = onBlurPermissionDenied,
         onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
@@ -418,9 +422,11 @@ private fun WallpaperBlurFallbackCard(
     hasBlurWallpaperFile: Boolean = false,
     isBlurWallpaperOutdated: Boolean = false,
     blurGlobalWallpaperInDrawerMode: Boolean = false,
+    useOwnWallpaperWithoutSystemZoom: Boolean = false,
     onPermissionGranted: () -> Unit,
     onToggleRealBlur: (Boolean) -> Unit = {},
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
+    onToggleUseOwnWallpaperWithoutSystemZoom: (Boolean) -> Unit = {},
     onStartCaptureBlurWallpaper: () -> Unit = {},
     onBlurPermissionDenied: () -> Unit = {},
     onDismissBlurWallpaperOutdated: () -> Unit = {},
@@ -618,6 +624,51 @@ private fun WallpaperBlurFallbackCard(
                         )
                     }
                 }
+            }
+
+            val handleOwnWallpaperToggle: (Boolean) -> Unit = { enabled ->
+                onToggleUseOwnWallpaperWithoutSystemZoom(enabled)
+                if (enabled) {
+                    val fileReady = hasBlurWallpaperFile ||
+                        WallpaperBlurCache(context).hasSavedBlurWallpaper()
+                    if (!fileReady && accessState != WallpaperAccessState.SYSTEM_WALLPAPER) {
+                        launchCaptureFlow()
+                    }
+                }
+            }
+            val ownWallpaperTitle = stringResource(R.string.settings_own_wallpaper_without_system_zoom_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { handleOwnWallpaperToggle(!useOwnWallpaperWithoutSystemZoom) }
+                    .padding(vertical = 2.dp)
+                    .testTag("own_wallpaper_without_system_zoom_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = ownWallpaperTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_own_wallpaper_without_system_zoom_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = useOwnWallpaperWithoutSystemZoom,
+                    onCheckedChange = handleOwnWallpaperToggle,
+                    modifier = Modifier
+                        .semantics { contentDescription = ownWallpaperTitle }
+                        .testTag("own_wallpaper_without_system_zoom_switch"),
+                )
             }
 
             FilledTonalButton(

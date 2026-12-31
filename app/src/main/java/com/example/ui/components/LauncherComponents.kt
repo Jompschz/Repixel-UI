@@ -75,10 +75,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -158,6 +160,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.graphics.shapes.Morph
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.data.WallpaperBlurCache
 import com.example.model.AppIconSizeOption
@@ -582,6 +587,86 @@ internal fun computeDrawerWallpaperDrawPlacement(
         ),
     )
 }
+
+/**
+ * Renders RepixelUI's own full-screen sharp wallpaper bitmap in Compose so the launcher window
+ * does not depend on SystemUI's wallpaper zoom-out/zoom-in transition when returning to Home.
+ *
+ * On each [Lifecycle.Event.ON_RESUME], plays a light, draw-phase-only `graphicsLayer` spring
+ * from [resumeScale] down to `1.0f` (with `1.00f` keeping the wallpaper completely static).
+ */
+@Composable
+fun OwnWallpaperBackdrop(
+    wallpaper: ImageBitmap,
+    resumeScale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val normalizedResumeScale = DebugFlags.normalizeOwnWallpaperResumeScale(resumeScale)
+    val latestResumeScale by rememberUpdatedState(normalizedResumeScale)
+    val scaleAnim = remember { Animatable(1f) }
+    var resumeTrigger by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeTrigger += 1
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(normalizedResumeScale) {
+        if (normalizedResumeScale <= 1.0005f) {
+            scaleAnim.snapTo(1f)
+        }
+    }
+
+    LaunchedEffect(resumeTrigger) {
+        if (resumeTrigger == 0) return@LaunchedEffect
+        val startScale = latestResumeScale
+        if (startScale <= 1.0005f) {
+            scaleAnim.snapTo(1f)
+            return@LaunchedEffect
+        }
+        scaleAnim.snapTo(startScale)
+        scaleAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = OWN_WALLPAPER_RESUME_SPRING_STIFFNESS,
+            ),
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clipToBounds()
+            .testTag("own_wallpaper_backdrop"),
+    ) {
+        Image(
+            bitmap = wallpaper,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            filterQuality = FilterQuality.Medium,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val scale = scaleAnim.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .testTag("own_wallpaper_image"),
+        )
+    }
+}
+
+private const val OWN_WALLPAPER_RESUME_SPRING_STIFFNESS = 220f
 
 @Composable
 fun GlobalBlurredWallpaperBackdrop(

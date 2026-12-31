@@ -12,6 +12,7 @@ data class DebugFlags(
     val fuzzySearchEnabled: Boolean = DEFAULT_FUZZY_SEARCH_ENABLED,
     val fuzzyMinQueryLength: Int = DEFAULT_FUZZY_MIN_QUERY_LENGTH,
     val fuzzyMaxEdits: Int = DEFAULT_FUZZY_MAX_EDITS,
+    val ownWallpaperResumeScale: Float = DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
 ) {
     companion object {
         const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
@@ -34,6 +35,10 @@ data class DebugFlags(
         const val MIN_FUZZY_MAX_EDITS = 0
         const val MAX_FUZZY_MAX_EDITS = 2
         const val FUZZY_MAX_EDITS_SLIDER_STEPS = 1
+        const val DEFAULT_OWN_WALLPAPER_RESUME_SCALE = 1.04f
+        const val MIN_OWN_WALLPAPER_RESUME_SCALE = 1.00f
+        const val MAX_OWN_WALLPAPER_RESUME_SCALE = 1.08f
+        const val OWN_WALLPAPER_RESUME_SCALE_SLIDER_STEPS = 7
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)
@@ -63,6 +68,12 @@ data class DebugFlags(
 
         fun normalizeFuzzyMaxEdits(raw: Int): Int =
             raw.coerceIn(MIN_FUZZY_MAX_EDITS, MAX_FUZZY_MAX_EDITS)
+
+        fun normalizeOwnWallpaperResumeScale(raw: Float): Float {
+            val clamped = raw.coerceIn(MIN_OWN_WALLPAPER_RESUME_SCALE, MAX_OWN_WALLPAPER_RESUME_SCALE)
+            val hundredths = kotlin.math.round(clamped * 100f).toInt().coerceIn(100, 108)
+            return hundredths / 100f
+        }
 
         fun resolveEffectiveSurfaceOpacity(
             configuredOpacity: Float,

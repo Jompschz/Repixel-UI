@@ -192,6 +192,7 @@ import com.example.ui.components.loadAllAppsWidgetGroups
 import com.example.ui.components.DEFAULT_REI_SEED
 import com.example.ui.components.FrostedGlassTokens
 import com.example.ui.components.GlobalBlurredWallpaperBackdrop
+import com.example.ui.components.OwnWallpaperBackdrop
 import com.example.ui.components.HomeGridDragPhysics
 import com.example.ui.components.HomeIconContextMenu
 import com.example.ui.components.HomePageSnapshotCache
@@ -350,6 +351,13 @@ class MainActivity : ComponentActivity() {
             val initialSetupState by viewModel.initialSetupState.collectAsStateWithLifecycle()
             val wallpaperBlurState by viewModel.wallpaperBlurState.collectAsStateWithLifecycle()
             val blurGlobalWallpaperInDrawerMode by viewModel.blurGlobalWallpaperInDrawerMode.collectAsStateWithLifecycle()
+            val useOwnWallpaperWithoutSystemZoom by viewModel.useOwnWallpaperWithoutSystemZoom.collectAsStateWithLifecycle()
+            val shouldUseOwnWallpaperWindow = useOwnWallpaperWithoutSystemZoom &&
+                wallpaperBlurState.sharpBitmap != null &&
+                !uiState.isCapturingBlurWallpaper
+            LaunchedEffect(shouldUseOwnWallpaperWindow) {
+                applyWallpaperWindowMode(useOwnOpaqueWallpaper = shouldUseOwnWallpaperWindow)
+            }
             val globalIconShape by viewModel.globalIconShape.collectAsStateWithLifecycle()
             val customIconShapes by viewModel.customIconShapes.collectAsStateWithLifecycle()
             val reiCustomShapes by viewModel.reiCustomShapes.collectAsStateWithLifecycle()
@@ -421,6 +429,7 @@ class MainActivity : ComponentActivity() {
                     onSelectBevelStrength = viewModel::setIconBevelStrength,
                     onToggleBevelSoftGlow = viewModel::setIconBevelSoftGlowEnabled,
                     blurredWallpaper = wallpaperBlurState.bitmap,
+                    ownWallpaperBitmap = wallpaperBlurState.sharpBitmap,
                     wallpaperAccessState = wallpaperBlurState.accessState,
                     hasBlurWallpaperFile = wallpaperBlurState.hasBlurWallpaper,
                     onWallpaperPermissionGranted = viewModel::onWallpaperPermissionGranted,
@@ -433,6 +442,8 @@ class MainActivity : ComponentActivity() {
                     onDismissBlurWallpaperOutdated = viewModel::dismissBlurWallpaperOutdated,
                     blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
                     onToggleBlurGlobalWallpaperInDrawerMode = viewModel::setBlurGlobalWallpaperInDrawerMode,
+                    useOwnWallpaperWithoutSystemZoom = useOwnWallpaperWithoutSystemZoom,
+                    onToggleUseOwnWallpaperWithoutSystemZoom = viewModel::setUseOwnWallpaperWithoutSystemZoom,
                     globalIconShape = globalIconShape,
                     customIconShapes = customIconShapes,
                     reiCustomShapes = reiCustomShapes,
@@ -463,6 +474,7 @@ class MainActivity : ComponentActivity() {
                     onToggleFuzzySearch = viewModel::setFuzzySearchEnabled,
                     onChangeFuzzyMinQueryLength = viewModel::setFuzzyMinQueryLength,
                     onChangeFuzzyMaxEdits = viewModel::setFuzzyMaxEdits,
+                    onChangeOwnWallpaperResumeScale = viewModel::setOwnWallpaperResumeScale,
                     onToggleExperimentalWidgets = { enabled ->
                         viewModel.setExperimentalWidgetsEnabled(enabled)
                         if (enabled) {
@@ -498,12 +510,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyTransparentWallpaperWindow() {
+        applyWallpaperWindowMode(useOwnOpaqueWallpaper = false)
+    }
+
+    private fun applyWallpaperWindowMode(useOwnOpaqueWallpaper: Boolean) {
         val attrs = window.attributes
-        if ((attrs.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) == 0) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        }
-        if ((window.decorView.background as? ColorDrawable)?.color != Color.TRANSPARENT) {
-            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        val hasShowWallpaper = (attrs.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0
+        if (useOwnOpaqueWallpaper) {
+            if (hasShowWallpaper) {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            }
+            if ((window.decorView.background as? ColorDrawable)?.color != Color.BLACK) {
+                window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+            }
+        } else {
+            if (!hasShowWallpaper) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            }
+            if ((window.decorView.background as? ColorDrawable)?.color != Color.TRANSPARENT) {
+                window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isStatusBarContrastEnforced = false
@@ -987,6 +1013,7 @@ fun RepixelLauncherRoot(
     onSelectBevelStrength: (IconBevelStrength) -> Unit = {},
     onToggleBevelSoftGlow: (Boolean) -> Unit = {},
     blurredWallpaper: ImageBitmap? = null,
+    ownWallpaperBitmap: ImageBitmap? = null,
     wallpaperAccessState: WallpaperAccessState = WallpaperAccessState.PERMISSION_REQUIRED,
     hasBlurWallpaperFile: Boolean = false,
     onWallpaperPermissionGranted: () -> Unit = {},
@@ -999,6 +1026,8 @@ fun RepixelLauncherRoot(
     onDismissBlurWallpaperOutdated: () -> Unit = {},
     blurGlobalWallpaperInDrawerMode: Boolean = false,
     onToggleBlurGlobalWallpaperInDrawerMode: (Boolean) -> Unit = {},
+    useOwnWallpaperWithoutSystemZoom: Boolean = false,
+    onToggleUseOwnWallpaperWithoutSystemZoom: (Boolean) -> Unit = {},
     globalIconShape: IconShape = IconShape.DEFAULT_BASE_SHAPE,
     customIconShapes: Map<String, IconShape> = emptyMap(),
     reiCustomShapes: Map<String, IconShape> = emptyMap(),
@@ -1029,6 +1058,7 @@ fun RepixelLauncherRoot(
     onToggleFuzzySearch: (Boolean) -> Unit = {},
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
+    onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     widgetHost: RepixelWidgetHost? = null,
@@ -2456,6 +2486,12 @@ fun RepixelLauncherRoot(
             null
         }
         if (!uiState.isCapturingBlurWallpaper) {
+            if (useOwnWallpaperWithoutSystemZoom && ownWallpaperBitmap != null) {
+                OwnWallpaperBackdrop(
+                    wallpaper = ownWallpaperBitmap,
+                    resumeScale = debugFlags.ownWallpaperResumeScale,
+                )
+            }
             GlobalBlurredWallpaperBackdrop(
                 blurredWallpaper = effectiveBlurredWallpaper,
                 shouldBlurGlobalWallpaper = shouldBlurGlobalWallpaper,
@@ -2548,6 +2584,8 @@ fun RepixelLauncherRoot(
                         onDismissBlurWallpaperOutdated = onDismissBlurWallpaperOutdated,
                         blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
                         onToggleBlurGlobalWallpaperInDrawerMode = onToggleBlurGlobalWallpaperInDrawerMode,
+                        useOwnWallpaperWithoutSystemZoom = useOwnWallpaperWithoutSystemZoom,
+                        onToggleUseOwnWallpaperWithoutSystemZoom = onToggleUseOwnWallpaperWithoutSystemZoom,
                         isReiEnabled = isReiEnabled,
                         onToggleRei = onToggleRei,
                         onShuffleReiSeed = onShuffleReiSeed,
@@ -2578,6 +2616,7 @@ fun RepixelLauncherRoot(
                         onToggleFuzzySearch = onToggleFuzzySearch,
                         onChangeFuzzyMinQueryLength = onChangeFuzzyMinQueryLength,
                         onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
+                        onChangeOwnWallpaperResumeScale = onChangeOwnWallpaperResumeScale,
                         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
                         onToggleNewContextualMenu = onToggleNewContextualMenu,
                         auraSettings = uiState.auraSettings,

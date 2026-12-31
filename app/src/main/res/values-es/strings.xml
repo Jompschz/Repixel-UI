@@ -227,6 +227,8 @@
     <string name="settings_real_blur_desc">Usa una captura limpia del fondo del sistema para el blur real del dock, la barra de búsqueda y el cajón.</string>
     <string name="settings_blur_global_drawer_title">Desenfoque global en inicio y cajón</string>
     <string name="settings_blur_global_drawer_desc">Aplica el desenfoque al fondo tanto en el escritorio como detrás del cajón de apps</string>
+    <string name="settings_own_wallpaper_without_system_zoom_title">Fondo propio (sin zoom del sistema)</string>
+    <string name="settings_own_wallpaper_without_system_zoom_desc">Dibuja tu fondo capturado dentro de RepixelUI para evitar el tirón de zoom de Android al volver al inicio.</string>
     <string name="settings_real_blur_refresh_button">Actualizar fondo</string>
     <string name="blur_outdated_home_title">Fondo de pantalla cambiado</string>
     <string name="blur_outdated_home_message">Actualiza la captura de desenfoque para adaptarla al fondo actual.</string>
@@ -329,6 +331,8 @@
     <string name="settings_debug_fuzzy_min_length_label">Longitud mínima de consulta: %1$d</string>
     <string name="settings_debug_fuzzy_max_edits_label">Máximo de errores permitidos: %1$d</string>
     <string name="settings_debug_integer_label">%1$d</string>
+    <string name="settings_debug_own_wallpaper_resume_scale_label">Escala al volver al inicio (fondo propio): %1$.2fx</string>
+    <string name="settings_debug_scale_tick_label">%1$.2fx</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requiere configurar Desenfoque en Íconos y apariencia. Sin desenfoque, el cajón, el Dock y la barra de búsqueda son totalmente opacos (100%).</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->

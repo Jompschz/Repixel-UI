@@ -7895,4 +7895,107 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         composeRule.onAllNodesWithText(sampleApps[0].label)[0].assertIsDisplayed()
     }
+
+    @Test
+    fun ownWallpaperWithoutSystemZoom_rendersBackdropExposesSettingsSwitchAndDebugScaleSlider() {
+        // Bounds and defaults on DebugFlags
+        assertEquals(1.04f, DebugFlags.DEFAULT_OWN_WALLPAPER_RESUME_SCALE, 0.0001f)
+        assertEquals(1.00f, DebugFlags.normalizeOwnWallpaperResumeScale(0.95f), 0.0001f)
+        assertEquals(1.04f, DebugFlags.normalizeOwnWallpaperResumeScale(1.041f), 0.0001f)
+        assertEquals(1.08f, DebugFlags.normalizeOwnWallpaperResumeScale(1.20f), 0.0001f)
+
+        val wallpaperBitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.BLUE)
+        }.asImageBitmap()
+
+        var useOwnWallpaper by mutableStateOf(false)
+        var isSettingsOpen by mutableStateOf(false)
+        var isCapturingWallpaper by mutableStateOf(false)
+        var debugFlags by mutableStateOf(DebugFlags())
+
+        composeRule.setContent {
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = sampleApps.take(4),
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isSettingsOpen = isSettingsOpen,
+                        isCapturingBlurWallpaper = isCapturingWallpaper,
+                        hasBlurWallpaper = true,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = {},
+                    onCloseDrawer = {},
+                    onSearchQueryChanged = {},
+                    onOpenSettings = { isSettingsOpen = true },
+                    onCloseSettings = { isSettingsOpen = false },
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                    ownWallpaperBitmap = wallpaperBitmap,
+                    hasBlurWallpaperFile = true,
+                    useOwnWallpaperWithoutSystemZoom = useOwnWallpaper,
+                    onToggleUseOwnWallpaperWithoutSystemZoom = { useOwnWallpaper = it },
+                    debugFlags = debugFlags,
+                    onChangeOwnWallpaperResumeScale = { scale ->
+                        debugFlags = debugFlags.copy(ownWallpaperResumeScale = scale)
+                    },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Default OFF -> system wallpaper mode, no own-wallpaper Compose backdrop
+        composeRule.onNodeWithTag("own_wallpaper_backdrop").assertDoesNotExist()
+
+        // Enable ON -> full-screen own-wallpaper backdrop renders
+        useOwnWallpaper = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("own_wallpaper_backdrop").assertIsDisplayed()
+        composeRule.onNodeWithTag("own_wallpaper_image").assertIsDisplayed()
+
+        // During wallpaper capture flow -> backdrop temporarily hidden so system wallpaper is visible
+        isCapturingWallpaper = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("own_wallpaper_backdrop").assertDoesNotExist()
+        isCapturingWallpaper = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("own_wallpaper_backdrop").assertIsDisplayed()
+
+        // Open Settings -> Debug slider is displayed with default 1.04x
+        isSettingsOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("debug_own_wallpaper_resume_scale_value")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextContains("1.04x", substring = true)
+        composeRule.onNodeWithTag("debug_own_wallpaper_resume_scale_slider")
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Navigate to Icons & Appearance -> ExpressiveSwitch toggles useOwnWallpaperWithoutSystemZoom
+        composeRule.onNodeWithTag("settings_category_icons")
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("own_wallpaper_without_system_zoom_switch")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertFalse("Toggling switch should disable own-wallpaper mode", useOwnWallpaper)
+    }
 }
