@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
-import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -128,9 +127,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.LauncherLayoutEngine
@@ -500,9 +496,6 @@ class MainActivity : ComponentActivity() {
         val attrs = window.attributes
         if ((attrs.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) == 0) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        }
-        if (attrs.format != PixelFormat.TRANSLUCENT) {
-            window.setFormat(PixelFormat.TRANSLUCENT)
         }
         if ((window.decorView.background as? ColorDrawable)?.color != Color.TRANSPARENT) {
             window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -1317,7 +1310,6 @@ fun RepixelLauncherRoot(
     var isHomeOnlySearchOpen by remember { mutableStateOf(false) }
 
     val hostActivity = remember(context) { context.findActivity() }
-    val lifecycleOwner = LocalLifecycleOwner.current
     var wallpaperSupportsDarkText by remember(context, wallpaperSupportsDarkTextOverride) {
         mutableStateOf(
             wallpaperSupportsDarkTextOverride ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -1332,9 +1324,7 @@ fun RepixelLauncherRoot(
         )
     }
 
-    val latestIsDarkTheme by rememberUpdatedState(isDarkTheme)
     val latestUiState by rememberUpdatedState(uiState)
-    val latestInitialSetupVisible by rememberUpdatedState(initialSetupState.isVisible)
 
     val installedAppsSearchProvider = remember {
         InstalledAppsSearchProvider(appsProvider = { latestUiState.allApps })
@@ -1395,7 +1385,7 @@ fun RepixelLauncherRoot(
     }
 
     if (wallpaperSupportsDarkTextOverride == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-        DisposableEffect(context, lifecycleOwner, hostActivity, view) {
+        DisposableEffect(context) {
             val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
             fun refreshWallpaperColors(explicitColors: WallpaperColors? = null) {
                 val resolvedColors = explicitColors ?: runCatching {
@@ -1420,29 +1410,7 @@ fun RepixelLauncherRoot(
                 null
             }
 
-            val lifecycleObserver = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    refreshWallpaperColors()
-                    val shouldLight = StatusBarAppearanceHelper.shouldUseLightStatusBars(
-                        isDarkTheme = latestIsDarkTheme,
-                        isSettingsOpen = latestUiState.isSettingsOpen,
-                        launcherMode = latestUiState.launcherMode,
-                        isDrawerOpen = latestUiState.isDrawerOpen,
-                        drawerProgress = drawerProgress.value,
-                        wallpaperSupportsDarkText = wallpaperSupportsDarkText,
-                        isInitialSetupVisible = latestInitialSetupVisible,
-                    )
-                    StatusBarAppearanceHelper.applyLightStatusBars(
-                        window = hostActivity?.window,
-                        view = view,
-                        isLightStatusBars = shouldLight,
-                    )
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
-
             onDispose {
-                lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
                 if (wm != null && colorsListener != null) {
                     runCatching { wm.removeOnColorsChangedListener(colorsListener) }
                 }
@@ -2324,7 +2292,9 @@ fun RepixelLauncherRoot(
 
     val launchWithFeedback: (AppInfo) -> Unit = { app ->
         homeContextMenuState = null
-        if (!onAppClick(app)) {
+        if (onAppClick(app)) {
+            onRecordRecentSearchApp(app)
+        } else {
             scope.launch {
                 snackbarHostState.showSnackbar(
                     context.getString(R.string.launch_error_message, app.label)
@@ -3268,7 +3238,6 @@ fun RepixelLauncherRoot(
                         getCachedIcon = getCachedIcon,
                         rootCoordinates = { rootCoords },
                         onAppClick = { app ->
-                            onRecordRecentSearchApp(app)
                             onRecordSearchHistory(
                                 SearchHistoryEntry(
                                     type = SearchHistoryDestinationType.APP,
@@ -3331,7 +3300,6 @@ fun RepixelLauncherRoot(
                                             it.packageName == entry.target
                                     }
                                     if (targetApp != null) {
-                                        onRecordRecentSearchApp(targetApp)
                                         onSearchQueryChanged("")
                                         launchWithFeedback(targetApp)
                                     }
@@ -3426,7 +3394,6 @@ fun RepixelLauncherRoot(
                         getCachedIcon = getCachedIcon,
                         rootCoordinates = { rootCoords },
                         onAppClick = { app ->
-                            onRecordRecentSearchApp(app)
                             onRecordSearchHistory(
                                 SearchHistoryEntry(
                                     type = SearchHistoryDestinationType.APP,
@@ -3606,7 +3573,6 @@ fun RepixelLauncherRoot(
                     onSearchQueryChanged = onSearchQueryChanged,
                     onSubmitTopSearchMatch = {
                         (localSearchState.topAppResult ?: uiState.filteredApps.firstOrNull())?.let { topMatch ->
-                            onRecordRecentSearchApp(topMatch)
                             onRecordSearchHistory(
                                 SearchHistoryEntry(
                                     type = SearchHistoryDestinationType.APP,

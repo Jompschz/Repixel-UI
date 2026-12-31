@@ -818,7 +818,7 @@ class LocalSearchEngineTest {
     }
 
     @Test
-    fun searchMode_historyCardShowsFourExpandableToSevenHidesOnQueryAndLaunchesDestinations() {
+    fun searchMode_historyCardShowsThreeExpandableToSevenHidesOnQueryAndLaunchesDestinations() {
         val historySeed = listOf(
             SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[0].label, sampleApps[0].componentKey, packageName = sampleApps[0].packageName),
             SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Wi-Fi", Settings.ACTION_WIFI_SETTINGS),
@@ -826,6 +826,7 @@ class LocalSearchEngineTest {
             SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Bluetooth", Settings.ACTION_BLUETOOTH_SETTINGS),
             SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[2].label, sampleApps[2].componentKey, packageName = sampleApps[2].packageName),
             SearchHistoryEntry(SearchHistoryDestinationType.APP, sampleApps[4].label, sampleApps[4].componentKey, packageName = sampleApps[4].packageName),
+            SearchHistoryEntry(SearchHistoryDestinationType.SETTING, "Display", Settings.ACTION_DISPLAY_SETTINGS),
         )
         var isDrawerOpen by mutableStateOf(false)
         var searchQuery by mutableStateOf("")
@@ -880,25 +881,30 @@ class LocalSearchEngineTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("local_search_history_section").assertDoesNotExist()
 
-        // 2. Populate 6 history entries -> shows first 4 by default and displays "See more" toggle
+        // 2. Populate 7 history entries -> shows first 3 by default (4 hidden) and displays "See more" toggle
         savedHistory = historySeed
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("local_search_history_section").assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_history_item_${historySeed[0].dedupeKey}").assertIsDisplayed()
-        composeRule.onNodeWithTag("local_search_history_item_${historySeed[3].dedupeKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[2].dedupeKey}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[3].dedupeKey}").assertDoesNotExist()
         composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").assertDoesNotExist()
         composeRule.onNodeWithTag("local_search_history_item_${historySeed[5].dedupeKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[6].dedupeKey}").assertDoesNotExist()
         composeRule.onNodeWithTag("local_search_history_toggle_button").performScrollTo().assertIsDisplayed()
 
-        // 3. Tap "See more" -> expands to show all 6 entries; tap "Show less" -> collapses back to 4
+        // 3. Tap "See more" -> expands to show all 7 entries; tap "Show less" -> collapses back to 3
         composeRule.onNodeWithTag("local_search_history_toggle_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[3].dedupeKey}").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("local_search_history_item_${historySeed[5].dedupeKey}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[6].dedupeKey}").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("local_search_history_toggle_button").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("local_search_history_item_${historySeed[4].dedupeKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[3].dedupeKey}").assertDoesNotExist()
+        composeRule.onNodeWithTag("local_search_history_item_${historySeed[6].dedupeKey}").assertDoesNotExist()
 
         // 4. Typing a query hides history card so search results have full focus
         composeRule.onNodeWithTag("drawer_search_input").performTextInput("wifi")
@@ -927,6 +933,85 @@ class LocalSearchEngineTest {
         composeRule.waitForIdle()
         assertEquals(listOf(sampleApps[1].packageName), launchedApps)
         assertEquals(historySeed[2].dedupeKey, savedHistory.first().dedupeKey)
+    }
+
+    @Test
+    fun searchMode_recordsRecentAppsLaunchedFromDockWithoutModifyingSearchHistory() {
+        val dockApps = sampleApps.take(4)
+        var isDrawerOpen by mutableStateOf(false)
+        var searchQuery by mutableStateOf("")
+        var recentKeys by mutableStateOf<List<String>>(emptyList())
+        var savedHistory by mutableStateOf<List<SearchHistoryEntry>>(emptyList())
+
+        composeRule.setContent {
+            val resolvedRecents = LauncherPreferencesRepository.resolveRecentSearchApps(
+                savedKeys = recentKeys,
+                installedApps = sampleApps,
+            )
+            RepixelTheme {
+                RepixelLauncherRoot(
+                    uiState = LauncherUiState(
+                        isLoading = false,
+                        allApps = sampleApps,
+                        filteredApps = sampleApps,
+                        dockSlots = dockApps,
+                        dockApps = dockApps,
+                        launcherMode = LauncherMode.APP_DRAWER,
+                        homeGridSize = HomeGridSize.GRID_4X6,
+                        isDrawerOpen = isDrawerOpen,
+                        searchQuery = searchQuery,
+                        recentSearchApps = resolvedRecents,
+                        searchHistory = savedHistory,
+                    ),
+                    loadIcon = { null },
+                    getCachedIcon = { null },
+                    onAppClick = { true },
+                    onAppLongClick = {},
+                    onOpenDrawer = { isDrawerOpen = true },
+                    onCloseDrawer = { isDrawerOpen = false },
+                    onSearchQueryChanged = { searchQuery = it },
+                    onRecordRecentSearchApp = { app ->
+                        recentKeys = LauncherPreferencesRepository.updateRecentSearchAppKeys(
+                            current = recentKeys,
+                            openedKey = app.componentKey,
+                        )
+                    },
+                    onRecordSearchHistory = { entry ->
+                        savedHistory = LauncherPreferencesRepository.updateSearchHistory(savedHistory, entry)
+                    },
+                    onOpenSettings = {},
+                    onCloseSettings = {},
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onOpenDefaultLauncherSettings = { true },
+                    onToggleDockPin = { true },
+                    onOpenAppInfo = { true },
+                    onDismissAppActions = {},
+                    onResetDock = {},
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Launch the 3rd dock app directly from the Dock (outside Search)
+        val dockThirdApp = dockApps[2]
+        composeRule.onNodeWithTag("dock_icon_${dockThirdApp.packageName}").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(dockThirdApp.componentKey), recentKeys)
+        assertTrue("Launching outside Search must not modify search history", savedHistory.isEmpty())
+
+        // Open Search with blank query -> launched dock app is first, followed by remaining dock apps without duplicates
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("local_search_recent_item_${dockThirdApp.packageName}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_recent_item_${dockApps[0].packageName}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_recent_item_${dockApps[1].packageName}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_recent_item_${dockApps[3].packageName}").assertIsDisplayed()
+        composeRule.onNodeWithTag("local_search_history_section").assertDoesNotExist()
     }
 
     @Test

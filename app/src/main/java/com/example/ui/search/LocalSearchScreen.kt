@@ -95,7 +95,7 @@ import kotlin.math.abs
 
 private val SEARCH_RESULTS_BOTTOM_PADDING_DP = 128.dp
 private const val TOP_APPS_SLOT_COUNT = 4
-private const val HISTORY_COLLAPSED_COUNT = 4
+private const val HISTORY_COLLAPSED_COUNT = 3
 private const val HISTORY_EXPANDED_COUNT = 7
 
 /**
