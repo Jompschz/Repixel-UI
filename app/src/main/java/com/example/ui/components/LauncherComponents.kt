@@ -824,12 +824,13 @@ internal fun computeIconBevelHslPalette(
                     )
                 )
             )
+            val complementaryHue = (hue + 180f) % 360f
             val bottomShadow = Color(
                 ColorUtils.HSLToColor(
                     floatArrayOf(
-                        hue,
-                        (sat * 1.05f).coerceIn(0.30f, 0.96f),
-                        (light - 0.16f).coerceIn(0.18f, 0.42f),
+                        complementaryHue,
+                        (sat * 0.22f).coerceIn(0.08f, 0.20f),
+                        (light - 0.34f).coerceIn(0.14f, 0.24f),
                     )
                 )
             )

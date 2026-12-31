@@ -3355,7 +3355,7 @@ class IconShapeMorphingTest {
         assertFalse("Full-bleed colored foreground must NOT be treated as white border", fullBleedAnalysis.isWhiteBorder)
 
         // 6. Palette math & Debug slider behavior:
-        //    - White border + colored glyph: top & bottom share glyph hue (bottom darker), BOTH alphas == debug slider
+        //    - White border + colored glyph: top uses glyph hue, bottom uses complementary dark near-gray, BOTH alphas == debug slider
         val whiteColoredPalette = computeIconBevelHslPalette(
             baseColor = Color.White,
             isThemed = false,
@@ -3366,9 +3366,15 @@ class IconShapeMorphingTest {
         )
         val whiteTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteColoredPalette.topHighlight.toArgb(), it) }
         val whiteBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteColoredPalette.bottomShadow.toArgb(), it) }
+        val expectedCompHue = (orangeHsl[0] + 180f) % 360f
+        val compHueDiff = kotlin.math.min(
+            kotlin.math.abs(whiteBottomHsl[0] - expectedCompHue),
+            360f - kotlin.math.abs(whiteBottomHsl[0] - expectedCompHue),
+        )
         assertTrue("Top bevel must match orange glyph hue", kotlin.math.abs(whiteTopHsl[0] - orangeHsl[0]) < 8f)
-        assertTrue("Bottom bevel must match orange glyph hue", kotlin.math.abs(whiteBottomHsl[0] - orangeHsl[0]) < 8f)
-        assertTrue("Bottom bevel must be darker than top bevel", whiteBottomHsl[2] < whiteTopHsl[2])
+        assertTrue("Bottom bevel must use complementary hue (~$expectedCompHue°), got ${whiteBottomHsl[0]}°", compHueDiff < 12f)
+        assertTrue("Bottom bevel should stay desaturated near dark gray (S <= 0.24), got ${whiteBottomHsl[1]}", whiteBottomHsl[1] in 0.06f..0.24f)
+        assertTrue("Bottom bevel must be dark and clearly darker than top bevel", whiteBottomHsl[2] <= 0.26f && whiteBottomHsl[2] < whiteTopHsl[2] - 0.15f)
         assertEquals(0.35f, whiteColoredPalette.topHighlightAlpha, 0.0001f)
         assertEquals(0.35f, whiteColoredPalette.bottomShadowAlpha, 0.0001f)
 
