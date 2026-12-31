@@ -348,6 +348,11 @@
     <string name="settings_debug_logs_close">Cerrar</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Surface opacity: %1$d%%</string>
     <string name="settings_debug_icon_dark_bevel_opacity_label">Dark icon bevel opacity: %1$d%%</string>
+    <string name="settings_debug_fuzzy_search_title">Fuzzy search</string>
+    <string name="settings_debug_fuzzy_search_desc">Tolerate typos and abbreviations in local search results for apps, settings, and shortcuts.</string>
+    <string name="settings_debug_fuzzy_min_length_label">Fuzzy min query length: %1$d</string>
+    <string name="settings_debug_fuzzy_max_edits_label">Fuzzy max errors: %1$d</string>
+    <string name="settings_debug_integer_label">%1$d</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requires Blur to be configured in Icons &amp; appearance. Without blur, the drawer, Dock, and search bar stay fully opaque (100%).</string>
 
     <!-- Initial Setup / Icon Pre-cache -->

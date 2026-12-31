@@ -9,6 +9,9 @@ data class DebugFlags(
     val experimentalWidgetsEnabled: Boolean = DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     val newContextualMenuEnabled: Boolean = DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
     val iconDarkBevelOpacity: Float = DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    val fuzzySearchEnabled: Boolean = DEFAULT_FUZZY_SEARCH_ENABLED,
+    val fuzzyMinQueryLength: Int = DEFAULT_FUZZY_MIN_QUERY_LENGTH,
+    val fuzzyMaxEdits: Int = DEFAULT_FUZZY_MAX_EDITS,
 ) {
     companion object {
         const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
@@ -22,6 +25,15 @@ data class DebugFlags(
         const val MAX_ICON_DARK_BEVEL_OPACITY = 0.50f
         const val ICON_DARK_BEVEL_OPACITY_STEP = 0.05f
         const val ICON_DARK_BEVEL_OPACITY_SLIDER_STEPS = 7
+        const val DEFAULT_FUZZY_SEARCH_ENABLED = true
+        const val DEFAULT_FUZZY_MIN_QUERY_LENGTH = 3
+        const val MIN_FUZZY_MIN_QUERY_LENGTH = 2
+        const val MAX_FUZZY_MIN_QUERY_LENGTH = 5
+        const val FUZZY_MIN_QUERY_LENGTH_SLIDER_STEPS = 2
+        const val DEFAULT_FUZZY_MAX_EDITS = 2
+        const val MIN_FUZZY_MAX_EDITS = 0
+        const val MAX_FUZZY_MAX_EDITS = 2
+        const val FUZZY_MAX_EDITS_SLIDER_STEPS = 1
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)
@@ -45,6 +57,12 @@ data class DebugFlags(
 
         fun normalizeIconDarkBevelOpacity(raw: Float): Float =
             iconDarkBevelOpacityPercent(raw) / 100f
+
+        fun normalizeFuzzyMinQueryLength(raw: Int): Int =
+            raw.coerceIn(MIN_FUZZY_MIN_QUERY_LENGTH, MAX_FUZZY_MIN_QUERY_LENGTH)
+
+        fun normalizeFuzzyMaxEdits(raw: Int): Int =
+            raw.coerceIn(MIN_FUZZY_MAX_EDITS, MAX_FUZZY_MAX_EDITS)
 
         fun resolveEffectiveSurfaceOpacity(
             configuredOpacity: Float,

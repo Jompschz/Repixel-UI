@@ -200,6 +200,9 @@ fun SettingsScreen(
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
+    onToggleFuzzySearch: (Boolean) -> Unit = {},
+    onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
+    onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
@@ -362,6 +365,26 @@ fun SettingsScreen(
                                     if (abs(debugFlags.iconDarkBevelOpacity - normalized) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeIconDarkBevelOpacity(normalized)
+                                    }
+                                },
+                                onToggleFuzzySearch = { enabled ->
+                                    if (debugFlags.fuzzySearchEnabled != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleFuzzySearch(enabled)
+                                    }
+                                },
+                                onChangeFuzzyMinQueryLength = { minLength ->
+                                    val normalized = DebugFlags.normalizeFuzzyMinQueryLength(minLength)
+                                    if (debugFlags.fuzzyMinQueryLength != normalized) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeFuzzyMinQueryLength(normalized)
+                                    }
+                                },
+                                onChangeFuzzyMaxEdits = { maxEdits ->
+                                    val normalized = DebugFlags.normalizeFuzzyMaxEdits(maxEdits)
+                                    if (debugFlags.fuzzyMaxEdits != normalized) {
+                                        HapticsHelper.playSubtleTick(view, haptic)
+                                        onChangeFuzzyMaxEdits(normalized)
                                     }
                                 },
                                 onToggleExperimentalWidgets = { enabled ->
@@ -698,6 +721,9 @@ private fun SettingsMainMenu(
     isDrawerBlurConfigured: Boolean = false,
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
+    onToggleFuzzySearch: (Boolean) -> Unit = {},
+    onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
+    onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
@@ -831,6 +857,12 @@ private fun SettingsMainMenu(
         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
         iconDarkBevelOpacity = debugFlags.iconDarkBevelOpacity,
         onChangeIconDarkBevelOpacity = onChangeIconDarkBevelOpacity,
+        fuzzySearchEnabled = debugFlags.fuzzySearchEnabled,
+        onToggleFuzzySearch = onToggleFuzzySearch,
+        fuzzyMinQueryLength = debugFlags.fuzzyMinQueryLength,
+        onChangeFuzzyMinQueryLength = onChangeFuzzyMinQueryLength,
+        fuzzyMaxEdits = debugFlags.fuzzyMaxEdits,
+        onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
         newContextualMenuEnabled = debugFlags.newContextualMenuEnabled,
@@ -1018,6 +1050,12 @@ private fun ReiDebugSettingsCard(
     onChangeOptimizedDrawerOpacity: (Float) -> Unit,
     iconDarkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
     onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
+    fuzzySearchEnabled: Boolean = DebugFlags.DEFAULT_FUZZY_SEARCH_ENABLED,
+    onToggleFuzzySearch: (Boolean) -> Unit = {},
+    fuzzyMinQueryLength: Int = DebugFlags.DEFAULT_FUZZY_MIN_QUERY_LENGTH,
+    onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
+    fuzzyMaxEdits: Int = DebugFlags.DEFAULT_FUZZY_MAX_EDITS,
+    onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     newContextualMenuEnabled: Boolean = DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
@@ -1416,6 +1454,179 @@ private fun ReiDebugSettingsCard(
                     modifier = Modifier
                         .semantics { contentDescription = dynamicIconsTitle }
                         .testTag("dynamic_icons_switch"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val fuzzySearchTitle = stringResource(R.string.settings_debug_fuzzy_search_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleFuzzySearch(!fuzzySearchEnabled) }
+                    .padding(vertical = 4.dp)
+                    .testTag("debug_fuzzy_search_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = fuzzySearchTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_fuzzy_search_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = fuzzySearchEnabled,
+                    onCheckedChange = onToggleFuzzySearch,
+                    modifier = Modifier
+                        .semantics { contentDescription = fuzzySearchTitle }
+                        .testTag("debug_fuzzy_search_switch"),
+                )
+            }
+
+            val clampedMinQueryLength = DebugFlags.normalizeFuzzyMinQueryLength(fuzzyMinQueryLength)
+            val fuzzyMinLengthLabel = stringResource(
+                R.string.settings_debug_fuzzy_min_length_label,
+                clampedMinQueryLength,
+            )
+            val fuzzySliderColors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f),
+                inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+                disabledThumbColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                disabledActiveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+                disabledInactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                disabledActiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+                disabledInactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.24f),
+            )
+            val fuzzyTickLabelColor = if (fuzzySearchEnabled) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+            }
+
+            Text(
+                text = fuzzyMinLengthLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (fuzzySearchEnabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("debug_fuzzy_min_length_value"),
+            )
+
+            Slider(
+                value = clampedMinQueryLength.toFloat(),
+                onValueChange = { rawValue ->
+                    if (!fuzzySearchEnabled) return@Slider
+                    val normalized = DebugFlags.normalizeFuzzyMinQueryLength(rawValue.roundToInt())
+                    if (normalized != clampedMinQueryLength) {
+                        onChangeFuzzyMinQueryLength(normalized)
+                    }
+                },
+                enabled = fuzzySearchEnabled,
+                valueRange = DebugFlags.MIN_FUZZY_MIN_QUERY_LENGTH.toFloat()..DebugFlags.MAX_FUZZY_MIN_QUERY_LENGTH.toFloat(),
+                steps = DebugFlags.FUZZY_MIN_QUERY_LENGTH_SLIDER_STEPS,
+                colors = fuzzySliderColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = fuzzyMinLengthLabel }
+                    .testTag("debug_fuzzy_min_length_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 2),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 3),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 4),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 5),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+            }
+
+            val clampedMaxEdits = DebugFlags.normalizeFuzzyMaxEdits(fuzzyMaxEdits)
+            val fuzzyMaxEditsLabel = stringResource(
+                R.string.settings_debug_fuzzy_max_edits_label,
+                clampedMaxEdits,
+            )
+
+            Text(
+                text = fuzzyMaxEditsLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (fuzzySearchEnabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.testTag("debug_fuzzy_max_edits_value"),
+            )
+
+            Slider(
+                value = clampedMaxEdits.toFloat(),
+                onValueChange = { rawValue ->
+                    if (!fuzzySearchEnabled) return@Slider
+                    val normalized = DebugFlags.normalizeFuzzyMaxEdits(rawValue.roundToInt())
+                    if (normalized != clampedMaxEdits) {
+                        onChangeFuzzyMaxEdits(normalized)
+                    }
+                },
+                enabled = fuzzySearchEnabled,
+                valueRange = DebugFlags.MIN_FUZZY_MAX_EDITS.toFloat()..DebugFlags.MAX_FUZZY_MAX_EDITS.toFloat(),
+                steps = DebugFlags.FUZZY_MAX_EDITS_SLIDER_STEPS,
+                colors = fuzzySliderColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = fuzzyMaxEditsLabel }
+                    .testTag("debug_fuzzy_max_edits_slider"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 0),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 1),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
+                )
+                Text(
+                    text = stringResource(R.string.settings_debug_integer_label, 2),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = fuzzyTickLabelColor,
                 )
             }
         }

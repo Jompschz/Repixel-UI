@@ -64,6 +64,7 @@ class AppShortcutsSearchProvider(
     override val isEnabled: Boolean = true,
     private val maxResults: Int = DEFAULT_MAX_RESULTS,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val fuzzyConfigProvider: () -> FuzzySearchConfig = { FuzzySearchConfig() },
 ) : LocalSearchProvider {
 
     constructor(
@@ -72,12 +73,14 @@ class AppShortcutsSearchProvider(
         isEnabled: Boolean = true,
         maxResults: Int = DEFAULT_MAX_RESULTS,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        fuzzyConfigProvider: () -> FuzzySearchConfig = { FuzzySearchConfig() },
     ) : this(
         appsProvider = appsProvider,
         shortcutsLoader = { installedApps -> loadSystemAppShortcuts(context, installedApps) },
         isEnabled = isEnabled,
         maxResults = maxResults,
         ioDispatcher = ioDispatcher,
+        fuzzyConfigProvider = fuzzyConfigProvider,
     )
 
     data class ShortcutIndexLoadResult(
@@ -165,13 +168,15 @@ class AppShortcutsSearchProvider(
     }
 
     internal fun searchCached(normalizedQuery: String): List<LocalSearchResult.Shortcut> {
-        if (normalizedQuery.isEmpty()) return emptyList()
+        val cleanQuery = normalizeSearchText(normalizedQuery)
+        if (cleanQuery.isEmpty()) return emptyList()
         val snapshot = cachedShortcuts
         if (snapshot.isEmpty()) return emptyList()
 
+        val fuzzyConfig = fuzzyConfigProvider()
         val scored = ArrayList<Pair<IndexedAppShortcut, Int>>()
         for (shortcut in snapshot) {
-            val score = scoreShortcutMatch(shortcut, normalizedQuery)
+            val score = scoreShortcutMatch(shortcut, cleanQuery, fuzzyConfig)
             if (score > 0) {
                 scored.add(shortcut to score)
             }
@@ -189,28 +194,30 @@ class AppShortcutsSearchProvider(
             .map { (shortcut, score) -> shortcut.toSearchResult(score = score) }
     }
 
-    private fun scoreShortcutMatch(shortcut: IndexedAppShortcut, normalizedQuery: String): Int {
-        val normalizedLabel = normalizeSearchText(shortcut.label)
-        if (normalizedLabel == normalizedQuery) return SCORE_EXACT_LABEL
-        if (normalizedLabel.startsWith(normalizedQuery)) return SCORE_PREFIX_LABEL
-        if (normalizedLabel.split(SEARCH_WORD_SPLIT_REGEX).any { word ->
-                word.isNotEmpty() && word.startsWith(normalizedQuery)
-            }
-        ) {
-            return SCORE_WORD_PREFIX_LABEL
+    private fun scoreShortcutMatch(
+        shortcut: IndexedAppShortcut,
+        normalizedQuery: String,
+        fuzzyConfig: FuzzySearchConfig,
+    ): Int {
+        val labelScore = computeFuzzyScoreNormalized(
+            normalizedQuery = normalizedQuery,
+            normalizedTarget = normalizeSearchText(shortcut.label),
+            config = fuzzyConfig,
+        )
+        if (labelScore != null && labelScore >= FuzzySearchScores.CONTAINS) {
+            return TIER_DIRECT_LABEL + labelScore
         }
-        if (normalizedLabel.contains(normalizedQuery)) return SCORE_CONTAINS_LABEL
 
-        val normalizedAppLabel = normalizeSearchText(shortcut.appLabel)
-        if (normalizedAppLabel == normalizedQuery) return SCORE_EXACT_APP_LABEL
-        if (normalizedAppLabel.startsWith(normalizedQuery)) return SCORE_PREFIX_APP_LABEL
-        if (normalizedAppLabel.split(SEARCH_WORD_SPLIT_REGEX).any { word ->
-                word.isNotEmpty() && word.startsWith(normalizedQuery)
-            }
-        ) {
-            return SCORE_WORD_PREFIX_APP_LABEL
+        val appLabelScore = computeFuzzyScoreNormalized(
+            normalizedQuery = normalizedQuery,
+            normalizedTarget = normalizeSearchText(shortcut.appLabel),
+            config = fuzzyConfig,
+        )
+        if (appLabelScore != null && appLabelScore >= FuzzySearchScores.CONTAINS) {
+            return TIER_DIRECT_APP_LABEL + appLabelScore
         }
-        if (normalizedAppLabel.contains(normalizedQuery)) return SCORE_CONTAINS_APP_LABEL
+        if (labelScore != null) return TIER_FUZZY_LABEL + labelScore
+        if (appLabelScore != null) return TIER_FUZZY_APP_LABEL + appLabelScore
 
         return 0
     }
@@ -218,14 +225,10 @@ class AppShortcutsSearchProvider(
     companion object {
         const val DEFAULT_MAX_RESULTS = 6
 
-        private const val SCORE_EXACT_LABEL = 120
-        private const val SCORE_PREFIX_LABEL = 100
-        private const val SCORE_WORD_PREFIX_LABEL = 85
-        private const val SCORE_CONTAINS_LABEL = 70
-        private const val SCORE_EXACT_APP_LABEL = 55
-        private const val SCORE_PREFIX_APP_LABEL = 45
-        private const val SCORE_WORD_PREFIX_APP_LABEL = 35
-        private const val SCORE_CONTAINS_APP_LABEL = 25
+        private const val TIER_DIRECT_LABEL = 4000
+        private const val TIER_DIRECT_APP_LABEL = 3000
+        private const val TIER_FUZZY_LABEL = 2000
+        private const val TIER_FUZZY_APP_LABEL = 1000
 
         private fun loadSystemAppShortcuts(
             context: Context,

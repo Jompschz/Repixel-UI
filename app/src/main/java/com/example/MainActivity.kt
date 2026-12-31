@@ -167,6 +167,7 @@ import com.example.search.AppShortcutsSearchProvider
 import com.example.search.ContactsSearchProvider
 import com.example.search.DrawerSurfaceMode
 import com.example.search.FilesSearchProvider
+import com.example.search.FuzzySearchConfig
 import com.example.search.InstalledAppsSearchProvider
 import com.example.search.LocalSearchEngine
 import com.example.search.LocalSearchResult
@@ -459,6 +460,9 @@ class MainActivity : ComponentActivity() {
                     debugFlags = debugFlags,
                     onChangeOptimizedDrawerOpacity = viewModel::setOptimizedDrawerOpacity,
                     onChangeIconDarkBevelOpacity = viewModel::setIconDarkBevelOpacity,
+                    onToggleFuzzySearch = viewModel::setFuzzySearchEnabled,
+                    onChangeFuzzyMinQueryLength = viewModel::setFuzzyMinQueryLength,
+                    onChangeFuzzyMaxEdits = viewModel::setFuzzyMaxEdits,
                     onToggleExperimentalWidgets = { enabled ->
                         viewModel.setExperimentalWidgetsEnabled(enabled)
                         if (enabled) {
@@ -1022,6 +1026,9 @@ fun RepixelLauncherRoot(
     debugFlags: DebugFlags = DebugFlags(),
     onChangeOptimizedDrawerOpacity: (Float) -> Unit = {},
     onChangeIconDarkBevelOpacity: (Float) -> Unit = {},
+    onToggleFuzzySearch: (Boolean) -> Unit = {},
+    onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
+    onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     widgetHost: RepixelWidgetHost? = null,
@@ -1327,19 +1334,31 @@ fun RepixelLauncherRoot(
     }
 
     val latestUiState by rememberUpdatedState(uiState)
+    val latestDebugFlags by rememberUpdatedState(debugFlags)
+    val fuzzyConfigProvider = remember {
+        { FuzzySearchConfig.from(latestDebugFlags) }
+    }
 
     val installedAppsSearchProvider = remember {
-        InstalledAppsSearchProvider(appsProvider = { latestUiState.allApps })
+        InstalledAppsSearchProvider(
+            appsProvider = { latestUiState.allApps },
+            fuzzyConfigProvider = fuzzyConfigProvider,
+        )
     }
     val appShortcutsSearchProvider = remember(context, appShortcutsSearchProviderOverride) {
         appShortcutsSearchProviderOverride ?: AppShortcutsSearchProvider(
             context = context,
             appsProvider = { latestUiState.allApps },
             isEnabled = true,
+            fuzzyConfigProvider = fuzzyConfigProvider,
         )
     }
     val systemSettingsSearchProvider = remember(context) {
-        SystemSettingsSearchProvider(context = context, isEnabled = true)
+        SystemSettingsSearchProvider(
+            context = context,
+            isEnabled = true,
+            fuzzyConfigProvider = fuzzyConfigProvider,
+        )
     }
     val localSearchEngine = remember(
         installedAppsSearchProvider,
@@ -1378,7 +1397,14 @@ fun RepixelLauncherRoot(
             ),
         )
     }
-    LaunchedEffect(localSearchEngine, uiState.allApps, shortcutIndexVersion) {
+    LaunchedEffect(
+        localSearchEngine,
+        uiState.allApps,
+        shortcutIndexVersion,
+        debugFlags.fuzzySearchEnabled,
+        debugFlags.fuzzyMinQueryLength,
+        debugFlags.fuzzyMaxEdits,
+    ) {
         localSearchEngine
             .observe(snapshotFlow { latestUiState.searchQuery })
             .collect { updatedState ->
@@ -2549,6 +2575,9 @@ fun RepixelLauncherRoot(
                         debugFlags = debugFlags,
                         onChangeOptimizedDrawerOpacity = onChangeOptimizedDrawerOpacity,
                         onChangeIconDarkBevelOpacity = onChangeIconDarkBevelOpacity,
+                        onToggleFuzzySearch = onToggleFuzzySearch,
+                        onChangeFuzzyMinQueryLength = onChangeFuzzyMinQueryLength,
+                        onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
                         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
                         onToggleNewContextualMenu = onToggleNewContextualMenu,
                         auraSettings = uiState.auraSettings,

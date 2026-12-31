@@ -204,6 +204,22 @@ class LauncherViewModel(
                     DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
                 )
             ),
+            fuzzySearchEnabled = uiShapePrefs.getBoolean(
+                KEY_DEBUG_FUZZY_SEARCH_ENABLED,
+                DebugFlags.DEFAULT_FUZZY_SEARCH_ENABLED,
+            ),
+            fuzzyMinQueryLength = DebugFlags.normalizeFuzzyMinQueryLength(
+                uiShapePrefs.getInt(
+                    KEY_DEBUG_FUZZY_MIN_QUERY_LENGTH,
+                    DebugFlags.DEFAULT_FUZZY_MIN_QUERY_LENGTH,
+                )
+            ),
+            fuzzyMaxEdits = DebugFlags.normalizeFuzzyMaxEdits(
+                uiShapePrefs.getInt(
+                    KEY_DEBUG_FUZZY_MAX_EDITS,
+                    DebugFlags.DEFAULT_FUZZY_MAX_EDITS,
+                )
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
@@ -402,6 +418,32 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(iconDarkBevelOpacity = normalized)
         uiShapePrefs.edit()
             .putFloat(KEY_DEBUG_ICON_DARK_BEVEL_OPACITY, normalized)
+            .apply()
+    }
+
+    fun setFuzzySearchEnabled(enabled: Boolean) {
+        if (_debugFlags.value.fuzzySearchEnabled == enabled) return
+        _debugFlags.value = _debugFlags.value.copy(fuzzySearchEnabled = enabled)
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DEBUG_FUZZY_SEARCH_ENABLED, enabled)
+            .apply()
+    }
+
+    fun setFuzzyMinQueryLength(minLength: Int) {
+        val normalized = DebugFlags.normalizeFuzzyMinQueryLength(minLength)
+        if (_debugFlags.value.fuzzyMinQueryLength == normalized) return
+        _debugFlags.value = _debugFlags.value.copy(fuzzyMinQueryLength = normalized)
+        uiShapePrefs.edit()
+            .putInt(KEY_DEBUG_FUZZY_MIN_QUERY_LENGTH, normalized)
+            .apply()
+    }
+
+    fun setFuzzyMaxEdits(maxEdits: Int) {
+        val normalized = DebugFlags.normalizeFuzzyMaxEdits(maxEdits)
+        if (_debugFlags.value.fuzzyMaxEdits == normalized) return
+        _debugFlags.value = _debugFlags.value.copy(fuzzyMaxEdits = normalized)
+        uiShapePrefs.edit()
+            .putInt(KEY_DEBUG_FUZZY_MAX_EDITS, normalized)
             .apply()
     }
 
@@ -2909,6 +2951,9 @@ class LauncherViewModel(
         const val KEY_DEBUG_EXPERIMENTAL_WIDGETS = "debug_experimental_widgets_enabled"
         const val KEY_DEBUG_NEW_CONTEXTUAL_MENU = "debug_new_contextual_menu_enabled"
         const val KEY_DEBUG_ICON_DARK_BEVEL_OPACITY = "debug_icon_dark_bevel_opacity"
+        const val KEY_DEBUG_FUZZY_SEARCH_ENABLED = "debug_fuzzy_search_enabled"
+        const val KEY_DEBUG_FUZZY_MIN_QUERY_LENGTH = "debug_fuzzy_min_query_length"
+        const val KEY_DEBUG_FUZZY_MAX_EDITS = "debug_fuzzy_max_edits"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4

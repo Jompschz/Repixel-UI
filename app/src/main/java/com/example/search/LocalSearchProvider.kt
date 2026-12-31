@@ -1,7 +1,6 @@
 package com.example.search
 
 import com.example.model.AppInfo
-import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -24,25 +23,17 @@ interface LocalSearchProvider {
     suspend fun search(query: String): List<LocalSearchResult>
 }
 
-internal fun normalizeSearchText(input: String): String {
-    val trimmed = input.trim()
-    if (trimmed.isEmpty()) return ""
-    val decomposed = Normalizer.normalize(trimmed, Normalizer.Form.NFD)
-    return SEARCH_DIACRITICS_REGEX.replace(decomposed, "").lowercase(Locale.ROOT)
-}
-
-internal val SEARCH_DIACRITICS_REGEX = Regex("\\p{InCombiningDiacriticalMarks}+")
-internal val SEARCH_WORD_SPLIT_REGEX = Regex("[\\s._\\-/&]+")
-
 /**
  * Active local search provider over installed launcher apps.
  *
- * Performs diacritic- and case-insensitive ranking:
- * exact label > label prefix > word prefix > label substring > package substring.
+ * Delegates label matching to the shared [computeFuzzyScore] tiered matcher
+ * (exact > prefix > word prefix > substring > subsequence > Damerau-Levenshtein),
+ * with package-name substring match as the lowest fallback tier.
  */
 class InstalledAppsSearchProvider(
     private val appsProvider: () -> List<AppInfo>,
     override val isEnabled: Boolean = true,
+    private val fuzzyConfigProvider: () -> FuzzySearchConfig = { FuzzySearchConfig() },
 ) : LocalSearchProvider {
     override val source: LocalSearchSource = LocalSearchSource.APPS
 
@@ -55,9 +46,10 @@ class InstalledAppsSearchProvider(
             return apps.map { app -> LocalSearchResult.App(app = app, score = 0) }
         }
 
+        val fuzzyConfig = fuzzyConfigProvider()
         val scored = ArrayList<LocalSearchResult.App>(apps.size)
         for (app in apps) {
-            val score = scoreAppMatch(app, normalizedQuery)
+            val score = scoreAppMatch(app, normalizedQuery, fuzzyConfig)
             if (score > 0) {
                 scored.add(LocalSearchResult.App(app = app, score = score))
             }
@@ -69,16 +61,18 @@ class InstalledAppsSearchProvider(
         return scored
     }
 
-    private fun scoreAppMatch(app: AppInfo, normalizedQuery: String): Int {
+    private fun scoreAppMatch(
+        app: AppInfo,
+        normalizedQuery: String,
+        fuzzyConfig: FuzzySearchConfig,
+    ): Int {
         val normalizedLabel = normalizeSearchText(app.label)
-        if (normalizedLabel == normalizedQuery) return SCORE_EXACT_LABEL
-        if (normalizedLabel.startsWith(normalizedQuery)) return SCORE_PREFIX_LABEL
-
-        val words = normalizedLabel.split(SEARCH_WORD_SPLIT_REGEX)
-        if (words.any { word -> word.isNotEmpty() && word.startsWith(normalizedQuery) }) {
-            return SCORE_WORD_PREFIX_LABEL
-        }
-        if (normalizedLabel.contains(normalizedQuery)) return SCORE_CONTAINS_LABEL
+        val labelScore = computeFuzzyScoreNormalized(
+            normalizedQuery = normalizedQuery,
+            normalizedTarget = normalizedLabel,
+            config = fuzzyConfig,
+        )
+        if (labelScore != null) return labelScore
 
         val normalizedPackage = app.packageName.lowercase(Locale.ROOT)
         if (normalizedPackage.contains(normalizedQuery)) return SCORE_CONTAINS_PACKAGE
@@ -87,11 +81,8 @@ class InstalledAppsSearchProvider(
     }
 
     private companion object {
-        const val SCORE_EXACT_LABEL = 100
-        const val SCORE_PREFIX_LABEL = 80
-        const val SCORE_WORD_PREFIX_LABEL = 65
-        const val SCORE_CONTAINS_LABEL = 45
-        const val SCORE_CONTAINS_PACKAGE = 20
+        // Strictly below the minimum score emitted by computeFuzzyScore (>= 100).
+        const val SCORE_CONTAINS_PACKAGE = 50
     }
 }
 

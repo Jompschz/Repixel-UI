@@ -58,12 +58,14 @@ class SystemSettingsSearchProvider(
     override val isEnabled: Boolean = true,
     private val maxResults: Int = DEFAULT_MAX_RESULTS,
     private val entries: List<SystemSettingEntry> = DEFAULT_ENTRIES,
+    private val fuzzyConfigProvider: () -> FuzzySearchConfig = { FuzzySearchConfig() },
 ) : LocalSearchProvider {
 
     constructor(
         context: Context,
         isEnabled: Boolean = true,
         maxResults: Int = DEFAULT_MAX_RESULTS,
+        fuzzyConfigProvider: () -> FuzzySearchConfig = { FuzzySearchConfig() },
     ) : this(
         stringResolver = { resId -> context.getString(resId) },
         systemTitleResolver = { action, fallbackAction ->
@@ -76,6 +78,7 @@ class SystemSettingsSearchProvider(
         localeSignatureProvider = { currentLocaleSignature(context) },
         isEnabled = isEnabled,
         maxResults = maxResults,
+        fuzzyConfigProvider = fuzzyConfigProvider,
     )
 
     override val source: LocalSearchSource = LocalSearchSource.SETTINGS
@@ -91,7 +94,7 @@ class SystemSettingsSearchProvider(
     fun searchSync(query: String): List<LocalSearchResult.Setting> {
         val normalizedQuery = normalizeSearchText(query)
         if (normalizedQuery.isEmpty()) return emptyList()
-        val compactQuery = normalizedQuery.replace("-", "").replace(" ", "")
+        val fuzzyConfig = fuzzyConfigProvider()
         val resolvedTitles = resolveAllTitlesForCurrentLocale()
 
         val scored = ArrayList<LocalSearchResult.Setting>(entries.size)
@@ -103,7 +106,7 @@ class SystemSettingsSearchProvider(
                 subtitle = resolvedSubtitle,
                 keywords = entry.keywords,
                 normalizedQuery = normalizedQuery,
-                compactQuery = compactQuery,
+                fuzzyConfig = fuzzyConfig,
             )
             if (score > 0 && resolvedTitle.isNotBlank()) {
                 scored.add(
@@ -152,55 +155,48 @@ class SystemSettingsSearchProvider(
         subtitle: String,
         keywords: List<String>,
         normalizedQuery: String,
-        compactQuery: String,
+        fuzzyConfig: FuzzySearchConfig,
     ): Int {
         val normalizedTitle = normalizeSearchText(title)
-        val compactTitle = normalizedTitle.replace("-", "").replace(" ", "")
-
-        if (normalizedTitle == normalizedQuery || (compactQuery.isNotEmpty() && compactTitle == compactQuery)) {
-            return SCORE_EXACT_TITLE
-        }
-        if (normalizedTitle.startsWith(normalizedQuery) || (compactQuery.isNotEmpty() && compactTitle.startsWith(compactQuery))) {
-            return SCORE_PREFIX_TITLE
-        }
-
-        val titleWords = normalizedTitle.split(SEARCH_WORD_SPLIT_REGEX)
-        if (titleWords.any { word -> word.isNotEmpty() && word.startsWith(normalizedQuery) }) {
-            return SCORE_WORD_PREFIX_TITLE
-        }
-        if (normalizedTitle.contains(normalizedQuery) || (compactQuery.length >= 2 && compactTitle.contains(compactQuery))) {
-            return SCORE_CONTAINS_TITLE
+        val titleScore = computeFuzzyScoreNormalized(
+            normalizedQuery = normalizedQuery,
+            normalizedTarget = normalizedTitle,
+            config = fuzzyConfig,
+        )
+        if (titleScore != null && titleScore >= FuzzySearchScores.CONTAINS) {
+            return TIER_DIRECT_TITLE + titleScore
         }
 
-        var bestKeywordScore = 0
+        var bestDirectKeywordScore = 0
+        var bestFuzzyKeywordScore = 0
         for (rawKeyword in keywords) {
             val normalizedKeyword = normalizeSearchText(rawKeyword)
             if (normalizedKeyword.isEmpty()) continue
-            val compactKeyword = normalizedKeyword.replace("-", "").replace(" ", "")
-
-            val candidateScore = when {
-                normalizedKeyword == normalizedQuery || (compactQuery.isNotEmpty() && compactKeyword == compactQuery) ->
-                    SCORE_EXACT_KEYWORD
-                normalizedKeyword.startsWith(normalizedQuery) || (compactQuery.isNotEmpty() && compactKeyword.startsWith(compactQuery)) ->
-                    SCORE_PREFIX_KEYWORD
-                normalizedKeyword.split(SEARCH_WORD_SPLIT_REGEX).any { word ->
-                    word.isNotEmpty() && word.startsWith(normalizedQuery)
-                } -> SCORE_WORD_PREFIX_KEYWORD
-                normalizedKeyword.contains(normalizedQuery) -> SCORE_CONTAINS_KEYWORD
-                else -> 0
-            }
-            if (candidateScore > bestKeywordScore) {
-                bestKeywordScore = candidateScore
+            val candidateScore = computeFuzzyScoreNormalized(
+                normalizedQuery = normalizedQuery,
+                normalizedTarget = normalizedKeyword,
+                config = fuzzyConfig,
+            ) ?: continue
+            if (candidateScore >= FuzzySearchScores.CONTAINS) {
+                if (candidateScore > bestDirectKeywordScore) {
+                    bestDirectKeywordScore = candidateScore
+                }
+            } else if (candidateScore > bestFuzzyKeywordScore) {
+                bestFuzzyKeywordScore = candidateScore
             }
         }
-        if (bestKeywordScore > 0) return bestKeywordScore
+        if (bestDirectKeywordScore > 0) return TIER_DIRECT_KEYWORD + bestDirectKeywordScore
+        if (titleScore != null) return TIER_FUZZY_TITLE + titleScore
+        if (bestFuzzyKeywordScore > 0) return TIER_FUZZY_KEYWORD + bestFuzzyKeywordScore
 
         val normalizedSubtitle = normalizeSearchText(subtitle)
-        if (normalizedSubtitle.split(SEARCH_WORD_SPLIT_REGEX).any { word ->
-                word.isNotEmpty() && word.startsWith(normalizedQuery)
-            } || normalizedSubtitle.contains(normalizedQuery)
-        ) {
-            return SCORE_SUBTITLE_MATCH
+        val subtitleScore = computeFuzzyScoreNormalized(
+            normalizedQuery = normalizedQuery,
+            normalizedTarget = normalizedSubtitle,
+            config = SUBTITLE_DIRECT_ONLY_CONFIG,
+        )
+        if (subtitleScore != null) {
+            return TIER_DIRECT_SUBTITLE + subtitleScore
         }
 
         return 0
@@ -209,15 +205,12 @@ class SystemSettingsSearchProvider(
     companion object {
         const val DEFAULT_MAX_RESULTS = 4
 
-        private const val SCORE_EXACT_TITLE = 120
-        private const val SCORE_PREFIX_TITLE = 100
-        private const val SCORE_WORD_PREFIX_TITLE = 85
-        private const val SCORE_CONTAINS_TITLE = 70
-        private const val SCORE_EXACT_KEYWORD = 60
-        private const val SCORE_PREFIX_KEYWORD = 50
-        private const val SCORE_WORD_PREFIX_KEYWORD = 40
-        private const val SCORE_CONTAINS_KEYWORD = 30
-        private const val SCORE_SUBTITLE_MATCH = 15
+        private const val TIER_DIRECT_TITLE = 5000
+        private const val TIER_DIRECT_KEYWORD = 4000
+        private const val TIER_FUZZY_TITLE = 3000
+        private const val TIER_FUZZY_KEYWORD = 2000
+        private const val TIER_DIRECT_SUBTITLE = 1000
+        private val SUBTITLE_DIRECT_ONLY_CONFIG = FuzzySearchConfig(enabled = false)
 
         val DEFAULT_ENTRIES: List<SystemSettingEntry> = listOf(
             SystemSettingEntry(

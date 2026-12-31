@@ -24,12 +24,15 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import com.example.data.LauncherPreferencesRepository
 import com.example.model.AppInfo
+import com.example.model.DebugFlags
 import com.example.model.HomeGridSize
 import com.example.model.LauncherMode
 import com.example.model.LauncherUiState
 import com.example.search.AppShortcutsSearchProvider
 import com.example.search.ContactsSearchProvider
 import com.example.search.FilesSearchProvider
+import com.example.search.FuzzySearchConfig
+import com.example.search.FuzzySearchScores
 import com.example.search.IndexedAppShortcut
 import com.example.search.InstalledAppsSearchProvider
 import com.example.search.LocalSearchEngine
@@ -40,6 +43,7 @@ import com.example.search.RecentShortcutEntry
 import com.example.search.SearchHistoryDestinationType
 import com.example.search.SearchHistoryEntry
 import com.example.search.SystemSettingsSearchProvider
+import com.example.search.computeFuzzyScore
 import com.example.search.launchSystemSetting
 import com.example.ui.theme.RepixelTheme
 import kotlinx.coroutines.delay
@@ -51,6 +55,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1285,5 +1290,147 @@ class LocalSearchEngineTest {
             "Expected parent app icon to be requested via launcher cache/loader",
             sampleApps[0].packageName in requestedIconPackages,
         )
+    }
+
+    @Test
+    fun computeFuzzyScore_enforcesTierPriorityNormalizationSubsequenceAndDamerauLevenshtein() {
+        // Normalization: case, accents/diacritics, and extra spaces
+        assertEquals(FuzzySearchScores.EXACT, computeFuzzyScore("  BATERÍA  ", "bateria"))
+        assertEquals(FuzzySearchScores.EXACT, computeFuzzyScore("modo   oscuro", "Modo oscuro"))
+
+        // Strict tier ordering: exact > prefix > contains > subsequence > fuzzy
+        val exact = computeFuzzyScore("chrome", "Chrome")!!
+        val prefix = computeFuzzyScore("chr", "Chrome")!!
+        val contains = computeFuzzyScore("hro", "Chrome")!!
+        val subsequence = computeFuzzyScore("wtsp", "WhatsApp")!!
+        val fuzzyTransposition = computeFuzzyScore("chorme", "Chrome")!!
+
+        assertEquals(FuzzySearchScores.EXACT, exact)
+        assertEquals(FuzzySearchScores.PREFIX, prefix)
+        assertEquals(FuzzySearchScores.CONTAINS, contains)
+        assertTrue("Expected exact > prefix > contains > subsequence > fuzzy", exact > prefix)
+        assertTrue(prefix > contains)
+        assertTrue(contains > subsequence)
+        assertTrue(subsequence > fuzzyTransposition)
+        assertTrue(fuzzyTransposition in 100..FuzzySearchScores.FUZZY)
+
+        // Subsequence abbreviations
+        assertNotNull("Expected 'cfg' subsequence to match 'Configuración'", computeFuzzyScore("cfg", "Configuración"))
+        assertNotNull("Expected 'wtsp' subsequence to match 'WhatsApp'", computeFuzzyScore("wtsp", "WhatsApp"))
+
+        // Damerau-Levenshtein: adjacent transposition counts as 1 error even when maxEdits = 1
+        val singleEditConfig = FuzzySearchConfig(enabled = true, minQueryLength = 3, maxEdits = 1)
+        assertNotNull(
+            "Adjacent transposition 'chorme' -> 'Chrome' must count as 1 edit",
+            computeFuzzyScore("chorme", "Chrome", singleEditConfig),
+        )
+        // 2-edit typo fails under maxEdits = 1, succeeds on 6+ letter word under maxEdits = 2
+        assertNull(computeFuzzyScore("cxromz", "Chrome", singleEditConfig))
+        val twoEditConfig = FuzzySearchConfig(enabled = true, minQueryLength = 3, maxEdits = 2)
+        assertNotNull(computeFuzzyScore("cxromz", "Chrome", twoEditConfig))
+
+        // Word length cap: 3–5 letter words allow at most 1 error even when maxEdits = 2
+        assertNotNull("1 edit on 5-letter word 'Notes' allowed", computeFuzzyScore("notse", "Notes", twoEditConfig))
+        assertNull("2 edits on 5-letter word 'Notes' must be rejected", computeFuzzyScore("nxtxs", "Notes", twoEditConfig))
+
+        // Min query length gate
+        val strictMinLenConfig = FuzzySearchConfig(enabled = true, minQueryLength = 5, maxEdits = 2)
+        assertNull("4-char typo query blocked when minQueryLength = 5", computeFuzzyScore("wiif", "Wi-Fi", strictMinLenConfig))
+        assertNotNull("4-char typo query allowed when minQueryLength = 3", computeFuzzyScore("wiif", "Wi-Fi", twoEditConfig))
+
+        // maxEdits = 0 disables edit-distance matches while keeping subsequence & direct matches
+        val zeroEditConfig = FuzzySearchConfig(enabled = true, minQueryLength = 3, maxEdits = 0)
+        assertNull(computeFuzzyScore("chorme", "Chrome", zeroEditConfig))
+        assertNotNull(computeFuzzyScore("wtsp", "WhatsApp", zeroEditConfig))
+
+        // Disabling fuzzy search turns off subsequence & Damerau-Levenshtein while keeping exact/prefix/contains
+        val disabledConfig = FuzzySearchConfig(enabled = false)
+        assertNull(computeFuzzyScore("wtsp", "WhatsApp", disabledConfig))
+        assertNull(computeFuzzyScore("chorme", "Chrome", disabledConfig))
+        assertEquals(FuzzySearchScores.EXACT, computeFuzzyScore("chrome", "Chrome", disabledConfig))
+        assertEquals(FuzzySearchScores.PREFIX, computeFuzzyScore("chr", "Chrome", disabledConfig))
+        assertEquals(FuzzySearchScores.CONTAINS, computeFuzzyScore("hro", "Chrome", disabledConfig))
+    }
+
+    @Test
+    fun allThreeProviders_shareFuzzyMatcherWithPerWordMultiWordScoringAndLiveDebugConfig() = runBlocking {
+        var liveConfig = FuzzySearchConfig(enabled = true, minQueryLength = 3, maxEdits = 2)
+
+        // 1. InstalledAppsSearchProvider: abbreviations + typos without breaking exact priority
+        val apps = listOf(
+            AppInfo("Chrome", "com.android.chrome", "MainActivity"),
+            AppInfo("Chorme Tool", "com.example.chormetool", "MainActivity"),
+            AppInfo("WhatsApp", "com.whatsapp", "MainActivity"),
+            AppInfo("Configuración", "com.android.settings", "MainActivity"),
+        )
+        val appsProvider = InstalledAppsSearchProvider(
+            appsProvider = { apps },
+            fuzzyConfigProvider = { liveConfig },
+        )
+        val chormeHits = appsProvider.searchSync("chorme")
+        assertEquals("Direct prefix 'Chorme Tool' must rank ahead of fuzzy 'Chrome'", "Chorme Tool", chormeHits.first().title)
+        assertTrue("Fuzzy transposition must still find 'Chrome'", chormeHits.any { it.title == "Chrome" })
+        assertEquals(listOf("WhatsApp"), appsProvider.searchSync("wtsp").map { it.title })
+        assertEquals(listOf("Configuración"), appsProvider.searchSync("cfg").map { it.title })
+
+        // Live toggle off immediately disables fuzzy results
+        liveConfig = FuzzySearchConfig(enabled = false)
+        assertTrue(appsProvider.searchSync("wtsp").isEmpty())
+        assertEquals(listOf("Chorme Tool"), appsProvider.searchSync("chorme").map { it.title })
+        liveConfig = FuzzySearchConfig(enabled = true, minQueryLength = 3, maxEdits = 2)
+
+        // 2. SystemSettingsSearchProvider: per-word fuzzy matching on long multi-word labels & keywords
+        val settingsProvider = SystemSettingsSearchProvider(
+            context = composeRule.activity,
+            fuzzyConfigProvider = { liveConfig },
+        )
+        val typoDisplay = settingsProvider.searchSync("displya")
+        assertEquals(Settings.ACTION_DISPLAY_SETTINGS, typoDisplay.first().action)
+
+        val typoBluetooth = settingsProvider.searchSync("bluetoth")
+        assertEquals(Settings.ACTION_BLUETOOTH_SETTINGS, typoBluetooth.first().action)
+
+        val typoDeveloper = settingsProvider.searchSync("desarollador")
+        assertEquals(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, typoDeveloper.first().action)
+
+        // 3. AppShortcutsSearchProvider: per-word fuzzy matching on multi-word shortcut labels
+        val shortcutsProvider = AppShortcutsSearchProvider(
+            appsProvider = { sampleApps },
+            shortcutsLoader = {
+                AppShortcutsSearchProvider.ShortcutIndexLoadResult(
+                    hasHostPermission = true,
+                    shortcuts = listOf(
+                        IndexedAppShortcut(
+                            shortcutId = "selfie",
+                            packageName = sampleApps[0].packageName,
+                            appLabel = "Camera",
+                            label = "Take selfie portrait",
+                            isDynamic = true,
+                            rank = 0,
+                        ),
+                        IndexedAppShortcut(
+                            shortcutId = "scan",
+                            packageName = sampleApps[1].packageName,
+                            appLabel = "CamScanner",
+                            label = "Scan PDF document",
+                            isDynamic = true,
+                            rank = 1,
+                        ),
+                    ),
+                )
+            },
+            fuzzyConfigProvider = { liveConfig },
+        )
+        val typoShortcutHits = shortcutsProvider.search("slefie").filterIsInstance<LocalSearchResult.Shortcut>()
+        assertEquals(listOf("selfie"), typoShortcutHits.map { it.shortcutId })
+
+        val docTypoHits = shortcutsProvider.search("documnet").filterIsInstance<LocalSearchResult.Shortcut>()
+        assertEquals(listOf("scan"), docTypoHits.map { it.shortcutId })
+
+        // DebugFlags clamping verification
+        assertEquals(2, DebugFlags.normalizeFuzzyMinQueryLength(1))
+        assertEquals(5, DebugFlags.normalizeFuzzyMinQueryLength(9))
+        assertEquals(0, DebugFlags.normalizeFuzzyMaxEdits(-1))
+        assertEquals(2, DebugFlags.normalizeFuzzyMaxEdits(4))
     }
 }
