@@ -56,6 +56,18 @@ sealed interface UnclippedIconLayers {
     val bevelDominantColor: Color?
 
     /**
+     * True when the icon's outer 5%–10% perimeter strip is white or near-white
+     * (average relative luminance > 0.80 and average HSL saturation < 0.15).
+     */
+    val isWhiteBorder: Boolean
+
+    /**
+     * Saturated dominant glyph color extracted from the center logo when [isWhiteBorder] is true,
+     * or null when the center logo is achromatic (white, black, or gray) or [isWhiteBorder] is false.
+     */
+    val bevelWhiteGlyphColor: Color?
+
+    /**
      * Android 13+ Material You monochrome layer extracted from [AdaptiveIconDrawable.getMonochrome].
      * Tinted dynamically in Compose with Monet `ColorScheme` tokens over a solid Monet surface.
      */
@@ -64,6 +76,8 @@ sealed interface UnclippedIconLayers {
         val monochrome: ImageBitmap,
     ) : UnclippedIconLayers {
         override val bevelDominantColor: Color? get() = null
+        override val isWhiteBorder: Boolean get() = false
+        override val bevelWhiteGlyphColor: Color? get() = null
     }
 
     /**
@@ -76,8 +90,11 @@ sealed interface UnclippedIconLayers {
         val foreground: ImageBitmap?,
         val fallbackBackgroundColor: Color,
         val dominantColor: Color = fallbackBackgroundColor,
+        override val isWhiteBorder: Boolean = false,
+        val whiteBorderGlyphColor: Color? = null,
     ) : UnclippedIconLayers {
         override val bevelDominantColor: Color get() = dominantColor
+        override val bevelWhiteGlyphColor: Color? get() = whiteBorderGlyphColor
     }
 
     /**
@@ -87,8 +104,11 @@ sealed interface UnclippedIconLayers {
     data class LegacySolid(
         val bitmap: ImageBitmap,
         val dominantColor: Color,
+        override val isWhiteBorder: Boolean = false,
+        val whiteBorderGlyphColor: Color? = null,
     ) : UnclippedIconLayers {
         override val bevelDominantColor: Color get() = dominantColor
+        override val bevelWhiteGlyphColor: Color? get() = whiteBorderGlyphColor
     }
 
     /**
@@ -100,8 +120,11 @@ sealed interface UnclippedIconLayers {
         val bitmap: ImageBitmap,
         val backgroundColor: Color,
         val dominantColor: Color = backgroundColor,
+        override val isWhiteBorder: Boolean = false,
+        val whiteBorderGlyphColor: Color? = null,
     ) : UnclippedIconLayers {
         override val bevelDominantColor: Color get() = dominantColor
+        override val bevelWhiteGlyphColor: Color? get() = whiteBorderGlyphColor
     }
 }
 
@@ -115,6 +138,15 @@ object UnclippedAppIconLoader {
     private const val ADAPTIVE_LAYER_SCALE = 1.5f // 108dp full adaptive layer / 72dp visible viewport
     private const val ADAPTIVE_BG_BLEED_SCALE = 1.12f // Extra full-bleed margin so corners never show gaps
     private const val CORNER_ALPHA_THRESHOLD = 200
+    private const val WHITE_BORDER_STRIP_FRACTION = 0.08f // 8% outer perimeter strip (within 5%–10% spec)
+    private const val WHITE_BORDER_LUMINANCE_THRESHOLD = 0.80
+    private const val WHITE_BORDER_SATURATION_THRESHOLD = 0.15f
+    private const val GLYPH_SATURATION_THRESHOLD = 0.18f
+
+    internal data class WhiteBorderBevelAnalysis(
+        val isWhiteBorder: Boolean,
+        val glyphColor: Color?,
+    )
 
     private val layerCache = object : LruCache<IconLayerCacheKey, UnclippedIconLayers>(512) {}
 
@@ -263,6 +295,7 @@ object UnclippedAppIconLoader {
     )
 
     private fun IconDiskCache.UnclippedLayersRecord.toUnclippedIconLayers(): UnclippedIconLayers? {
+        val glyphColor = whiteGlyphColorArgb?.let { Color(it) }
         return when (kind) {
             IconDiskCache.UnclippedKind.THEMED_MONOCHROME -> {
                 val bmp = primaryBitmap ?: return null
@@ -274,6 +307,8 @@ object UnclippedAppIconLoader {
                     foreground = secondaryBitmap?.asImageBitmap(),
                     fallbackBackgroundColor = Color(colorArgb),
                     dominantColor = Color(bevelColorArgb),
+                    isWhiteBorder = isWhiteBorder,
+                    whiteBorderGlyphColor = glyphColor,
                 )
             }
             IconDiskCache.UnclippedKind.LEGACY_SOLID -> {
@@ -281,6 +316,8 @@ object UnclippedAppIconLoader {
                 UnclippedIconLayers.LegacySolid(
                     bitmap = bmp.asImageBitmap(),
                     dominantColor = Color(colorArgb),
+                    isWhiteBorder = isWhiteBorder,
+                    whiteBorderGlyphColor = glyphColor,
                 )
             }
             IconDiskCache.UnclippedKind.LEGACY_TRANSPARENT -> {
@@ -289,6 +326,8 @@ object UnclippedAppIconLoader {
                     bitmap = bmp.asImageBitmap(),
                     backgroundColor = Color(colorArgb),
                     dominantColor = Color(bevelColorArgb),
+                    isWhiteBorder = isWhiteBorder,
+                    whiteBorderGlyphColor = glyphColor,
                 )
             }
         }
@@ -362,6 +401,11 @@ object UnclippedAppIconLoader {
                 fgDominant = fgDominant,
                 fallbackBg = fallbackBg,
             )
+            val whiteBorderAnalysis = analyzeAdaptiveWhiteBorder(
+                bgBitmap = bgBitmap,
+                fgBitmap = fgBitmap,
+                fallbackBg = fallbackBg,
+            )
 
             return ExtractedLayersResult(
                 layers = UnclippedIconLayers.Adaptive(
@@ -369,6 +413,8 @@ object UnclippedAppIconLoader {
                     foreground = fgBitmap?.asImageBitmap(),
                     fallbackBackgroundColor = fallbackBg,
                     dominantColor = bevelDominant,
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteBorderGlyphColor = whiteBorderAnalysis.glyphColor,
                 ),
                 diskRecord = IconDiskCache.UnclippedLayersRecord(
                     kind = IconDiskCache.UnclippedKind.ADAPTIVE,
@@ -376,6 +422,8 @@ object UnclippedAppIconLoader {
                     secondaryBitmap = fgBitmap,
                     colorArgb = fallbackBg.toArgb(),
                     bevelColorArgb = bevelDominant.toArgb(),
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteGlyphColorArgb = whiteBorderAnalysis.glyphColor?.toArgb(),
                 ),
             )
         }
@@ -383,10 +431,13 @@ object UnclippedAppIconLoader {
         val rawBitmap = renderLegacyBitmap(drawable, sizePx)
         val dominantColor = extractDominantColor(rawBitmap)
         return if (hasOpaqueCorners(rawBitmap)) {
+            val whiteBorderAnalysis = analyzeBitmapWhiteBorder(rawBitmap)
             ExtractedLayersResult(
                 layers = UnclippedIconLayers.LegacySolid(
                     bitmap = rawBitmap.asImageBitmap(),
                     dominantColor = dominantColor,
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteBorderGlyphColor = whiteBorderAnalysis.glyphColor,
                 ),
                 diskRecord = IconDiskCache.UnclippedLayersRecord(
                     kind = IconDiskCache.UnclippedKind.LEGACY_SOLID,
@@ -394,15 +445,23 @@ object UnclippedAppIconLoader {
                     secondaryBitmap = null,
                     colorArgb = dominantColor.toArgb(),
                     bevelColorArgb = dominantColor.toArgb(),
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteGlyphColorArgb = whiteBorderAnalysis.glyphColor?.toArgb(),
                 ),
             )
         } else {
             val backdropColor = deriveHarmoniousBackdrop(dominantColor, rawBitmap)
+            val whiteBorderAnalysis = analyzeLegacyTransparentWhiteBorder(
+                backdropColor = backdropColor,
+                glyphBitmap = rawBitmap,
+            )
             ExtractedLayersResult(
                 layers = UnclippedIconLayers.LegacyTransparent(
                     bitmap = rawBitmap.asImageBitmap(),
                     backgroundColor = backdropColor,
                     dominantColor = dominantColor,
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteBorderGlyphColor = whiteBorderAnalysis.glyphColor,
                 ),
                 diskRecord = IconDiskCache.UnclippedLayersRecord(
                     kind = IconDiskCache.UnclippedKind.LEGACY_TRANSPARENT,
@@ -410,6 +469,8 @@ object UnclippedAppIconLoader {
                     secondaryBitmap = null,
                     colorArgb = backdropColor.toArgb(),
                     bevelColorArgb = dominantColor.toArgb(),
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteGlyphColorArgb = whiteBorderAnalysis.glyphColor?.toArgb(),
                 ),
             )
         }
@@ -547,6 +608,336 @@ object UnclippedAppIconLoader {
         }
 
         val winningKey = bucketWeight.maxByOrNull { it.value }?.key ?: return Color(0xFF4F5D75)
+        val count = (bucketCount[winningKey] ?: 1L).coerceAtLeast(1L)
+        return Color(
+            red = ((bucketSumR[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+            green = ((bucketSumG[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+            blue = ((bucketSumB[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),
+        )
+    }
+
+    /**
+     * Analyzes an adaptive icon's outer 8% perimeter strip across its visual composite
+     * (foreground over background/fallback) to determine whether the border is white/near-white
+     * (average relative luminance > 0.80 and average HSL saturation < 0.15). When white, extracts
+     * the dominant saturated brand hue from the center glyph ([fgBitmap]), returning `null` if
+     * the glyph itself is white, black, or gray.
+     */
+    internal fun analyzeAdaptiveWhiteBorder(
+        bgBitmap: Bitmap?,
+        fgBitmap: Bitmap?,
+        fallbackBg: Color,
+    ): WhiteBorderBevelAnalysis {
+        val isWhite = isAdaptiveOuterPerimeterWhite(
+            bgBitmap = bgBitmap,
+            fgBitmap = fgBitmap,
+            fallbackBg = fallbackBg,
+        )
+        if (!isWhite) {
+            return WhiteBorderBevelAnalysis(isWhiteBorder = false, glyphColor = null)
+        }
+        val glyphColor = fgBitmap?.let { extractCenterVibrantGlyphColor(it, insetFraction = 0.08f) }
+            ?: bgBitmap?.let { extractCenterVibrantGlyphColor(it, insetFraction = 0.16f) }
+        return WhiteBorderBevelAnalysis(
+            isWhiteBorder = true,
+            glyphColor = glyphColor,
+        )
+    }
+
+    /**
+     * Analyzes a single composite or legacy solid [bitmap] by sampling its outer 8% perimeter
+     * strip (within the 5%–10% perimeter band). When white/near-white, extracts the dominant
+     * saturated color from the center region while ignoring white/black/gray pixels.
+     */
+    internal fun analyzeBitmapWhiteBorder(
+        bitmap: Bitmap,
+        glyphSourceBitmap: Bitmap? = null,
+    ): WhiteBorderBevelAnalysis {
+        if (!isOuterPerimeterWhite(bitmap)) {
+            return WhiteBorderBevelAnalysis(isWhiteBorder = false, glyphColor = null)
+        }
+        val glyphColor = if (glyphSourceBitmap != null) {
+            extractCenterVibrantGlyphColor(glyphSourceBitmap, insetFraction = 0.08f)
+        } else {
+            extractCenterVibrantGlyphColor(bitmap, insetFraction = 0.14f)
+        }
+        return WhiteBorderBevelAnalysis(
+            isWhiteBorder = true,
+            glyphColor = glyphColor,
+        )
+    }
+
+    /**
+     * Analyzes a legacy transparent icon whose outer clipped edge is formed by [backdropColor].
+     */
+    internal fun analyzeLegacyTransparentWhiteBorder(
+        backdropColor: Color,
+        glyphBitmap: Bitmap,
+    ): WhiteBorderBevelAnalysis {
+        if (!isSolidColorWhiteBorder(backdropColor)) {
+            return WhiteBorderBevelAnalysis(isWhiteBorder = false, glyphColor = null)
+        }
+        val glyphColor = extractCenterVibrantGlyphColor(glyphBitmap, insetFraction = 0.06f)
+        return WhiteBorderBevelAnalysis(
+            isWhiteBorder = true,
+            glyphColor = glyphColor,
+        )
+    }
+
+    private fun isSolidColorWhiteBorder(color: Color): Boolean {
+        val argb = color.toArgb()
+        val lum = ColorUtils.calculateLuminance(argb)
+        val hsl = FloatArray(3)
+        ColorUtils.colorToHSL(argb, hsl)
+        return lum > WHITE_BORDER_LUMINANCE_THRESHOLD && hsl[1] < WHITE_BORDER_SATURATION_THRESHOLD
+    }
+
+    private fun isAdaptiveOuterPerimeterWhite(
+        bgBitmap: Bitmap?,
+        fgBitmap: Bitmap?,
+        fallbackBg: Color,
+    ): Boolean {
+        val ref = bgBitmap ?: fgBitmap ?: return isSolidColorWhiteBorder(fallbackBg)
+        val w = ref.width
+        val h = ref.height
+        if (w <= 0 || h <= 0) return isSolidColorWhiteBorder(fallbackBg)
+
+        val bgPixels = bgBitmap?.takeIf { it.width == w && it.height == h }?.let { bmp ->
+            IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+        }
+        val fgPixels = fgBitmap?.takeIf { it.width == w && it.height == h }?.let { bmp ->
+            IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+        }
+        val fallbackArgb = fallbackBg.toArgb()
+
+        val stripX = (w * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (w / 4).coerceAtLeast(2))
+        val stripY = (h * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (h / 4).coerceAtLeast(2))
+        val stepX = (w / 32).coerceAtLeast(1)
+        val stepY = (h / 32).coerceAtLeast(1)
+        val hsl = FloatArray(3)
+
+        var sumLuminance = 0.0
+        var sumSaturation = 0.0
+        var sampleCount = 0
+
+        var y = 0
+        while (y < h) {
+            val inVerticalEdge = y < stripY || y >= h - stripY
+            val rowOffset = y * w
+            var x = 0
+            while (x < w) {
+                val inHorizontalEdge = x < stripX || x >= w - stripX
+                if (inVerticalEdge || inHorizontalEdge) {
+                    val idx = rowOffset + x
+                    val fgPixel = fgPixels?.get(idx) ?: 0
+                    val fgAlpha = (fgPixel ushr 24) and 0xFF
+                    val bgPixel = bgPixels?.get(idx) ?: fallbackArgb
+                    val bgAlpha = (bgPixel ushr 24) and 0xFF
+                    val effectivePixel = when {
+                        fgAlpha >= 200 -> fgPixel
+                        fgAlpha >= 32 && bgAlpha >= 140 -> ColorUtils.compositeColors(fgPixel, bgPixel)
+                        bgAlpha >= 140 -> bgPixel
+                        else -> fallbackArgb
+                    }
+                    sumLuminance += ColorUtils.calculateLuminance(effectivePixel)
+                    ColorUtils.colorToHSL(effectivePixel, hsl)
+                    sumSaturation += hsl[1]
+                    sampleCount++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        if (sampleCount == 0) return isSolidColorWhiteBorder(fallbackBg)
+        val avgLuminance = sumLuminance / sampleCount
+        val avgSaturation = sumSaturation / sampleCount
+        return avgLuminance > WHITE_BORDER_LUMINANCE_THRESHOLD &&
+            avgSaturation < WHITE_BORDER_SATURATION_THRESHOLD
+    }
+
+    /**
+     * Samples the outer ~8% perimeter strip of [bitmap] (within its opaque bounds when transparent
+     * padding is present) and returns true iff average relative luminance > 0.80 and average HSL
+     * saturation < 0.15.
+     */
+    internal fun isOuterPerimeterWhite(bitmap: Bitmap): Boolean {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return false
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val stripX = (w * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (w / 4).coerceAtLeast(2))
+        val stripY = (h * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (h / 4).coerceAtLeast(2))
+        val stepX = (w / 32).coerceAtLeast(1)
+        val stepY = (h / 32).coerceAtLeast(1)
+        val hsl = FloatArray(3)
+
+        fun evaluatePerimeterInBounds(
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            bandX: Int,
+            bandY: Int,
+        ): Pair<Int, Boolean> {
+            var sumLum = 0.0
+            var sumSat = 0.0
+            var count = 0
+            var y = top
+            while (y < bottom) {
+                val inVEdge = y < top + bandY || y >= bottom - bandY
+                val rowOffset = y * w
+                var x = left
+                while (x < right) {
+                    val inHEdge = x < left + bandX || x >= right - bandX
+                    if (inVEdge || inHEdge) {
+                        val pixel = pixels[rowOffset + x]
+                        val alpha = (pixel ushr 24) and 0xFF
+                        if (alpha >= 140) {
+                            sumLum += ColorUtils.calculateLuminance(pixel)
+                            ColorUtils.colorToHSL(pixel, hsl)
+                            sumSat += hsl[1]
+                            count++
+                        }
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count == 0) return 0 to false
+            val isWhite = (sumLum / count) > WHITE_BORDER_LUMINANCE_THRESHOLD &&
+                (sumSat / count) < WHITE_BORDER_SATURATION_THRESHOLD
+            return count to isWhite
+        }
+
+        val (outerCount, outerWhite) = evaluatePerimeterInBounds(
+            left = 0,
+            top = 0,
+            right = w,
+            bottom = h,
+            bandX = stripX,
+            bandY = stripY,
+        )
+        if (outerCount >= 8) return outerWhite
+
+        // Fallback for icons with transparent outer padding: measure the 8% ring inside opaque bounds
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        var y = 0
+        while (y < h) {
+            val rowOffset = y * w
+            var x = 0
+            while (x < w) {
+                if (((pixels[rowOffset + x] ushr 24) and 0xFF) >= 140) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        if (maxX <= minX || maxY <= minY) return false
+        val bw = maxX - minX + 1
+        val bh = maxY - minY + 1
+        val innerBandX = (bw * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (bw / 4).coerceAtLeast(2))
+        val innerBandY = (bh * WHITE_BORDER_STRIP_FRACTION).roundToInt().coerceIn(2, (bh / 4).coerceAtLeast(2))
+        val (_, innerWhite) = evaluatePerimeterInBounds(
+            left = minX,
+            top = minY,
+            right = maxX + 1,
+            bottom = maxY + 1,
+            bandX = innerBandX,
+            bandY = innerBandY,
+        )
+        return innerWhite
+    }
+
+    /**
+     * Extracts the dominant saturated brand hue from the center glyph/logo of [bitmap], ignoring
+     * white, near-white, black, and neutral gray pixels. Returns `null` when the logo is achromatic
+     * so callers can apply the subtle neutral gray bevel fallback.
+     */
+    internal fun extractCenterVibrantGlyphColor(
+        bitmap: Bitmap,
+        insetFraction: Float = 0.14f,
+    ): Color? {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return null
+
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val insetX = (w * insetFraction).roundToInt().coerceIn(0, (w / 4).coerceAtLeast(0))
+        val insetY = (h * insetFraction).roundToInt().coerceIn(0, (h / 4).coerceAtLeast(0))
+        val left = insetX
+        val right = (w - insetX).coerceAtLeast(left + 1)
+        val top = insetY
+        val bottom = (h - insetY).coerceAtLeast(top + 1)
+
+        val stepX = ((right - left) / 28).coerceAtLeast(1)
+        val stepY = ((bottom - top) / 28).coerceAtLeast(1)
+        val hsl = FloatArray(3)
+
+        val bucketWeight = HashMap<Int, Double>(64)
+        val bucketSumR = HashMap<Int, Long>(64)
+        val bucketSumG = HashMap<Int, Long>(64)
+        val bucketSumB = HashMap<Int, Long>(64)
+        val bucketCount = HashMap<Int, Long>(64)
+
+        var opaqueSamples = 0
+        var chromaticSamples = 0
+
+        var y = top
+        while (y < bottom) {
+            val rowOffset = y * w
+            var x = left
+            while (x < right) {
+                val pixel = pixels[rowOffset + x]
+                val alpha = (pixel ushr 24) and 0xFF
+                if (alpha >= 140) {
+                    opaqueSamples++
+                    ColorUtils.colorToHSL(pixel, hsl)
+                    val sat = hsl[1]
+                    val light = hsl[2]
+                    val lum = ColorUtils.calculateLuminance(pixel)
+                    val isWhiteOrNearWhite = lum > WHITE_BORDER_LUMINANCE_THRESHOLD &&
+                        sat < WHITE_BORDER_SATURATION_THRESHOLD
+                    val isChromatic = !isWhiteOrNearWhite &&
+                        sat >= GLYPH_SATURATION_THRESHOLD &&
+                        light in 0.08f..0.92f
+                    if (isChromatic) {
+                        chromaticSamples++
+                        val r = (pixel ushr 16) and 0xFF
+                        val g = (pixel ushr 8) and 0xFF
+                        val b = pixel and 0xFF
+                        val key = ((r ushr 4) shl 8) or ((g ushr 4) shl 4) or (b ushr 4)
+                        val midLightnessBoost = if (light in 0.20f..0.75f) 1.35 else 0.85
+                        val weight = (1.0 + sat.toDouble() * 2.2) * midLightnessBoost
+
+                        bucketWeight[key] = (bucketWeight[key] ?: 0.0) + weight
+                        bucketSumR[key] = (bucketSumR[key] ?: 0L) + r
+                        bucketSumG[key] = (bucketSumG[key] ?: 0L) + g
+                        bucketSumB[key] = (bucketSumB[key] ?: 0L) + b
+                        bucketCount[key] = (bucketCount[key] ?: 0L) + 1L
+                    }
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+
+        val minChromaticThreshold = max(3, (opaqueSamples * 0.015f).roundToInt())
+        if (chromaticSamples < minChromaticThreshold) return null
+
+        val winningKey = bucketWeight.maxByOrNull { it.value }?.key ?: return null
         val count = (bucketCount[winningKey] ?: 1L).coerceAtLeast(1L)
         return Color(
             red = ((bucketSumR[winningKey] ?: 0L) / count).toInt().coerceIn(0, 255),

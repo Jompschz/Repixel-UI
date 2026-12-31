@@ -170,6 +170,8 @@ class InstalledAppsRepository(private val context: Context) {
             iconType = processedWithBitmap.processed.iconType,
             averageColor = processedWithBitmap.processed.averageColor,
             dominantColor = processedWithBitmap.processed.dominantColor,
+            isWhiteBorder = processedWithBitmap.processed.isWhiteBorder,
+            whiteBorderGlyphColor = processedWithBitmap.processed.whiteBorderGlyphColor,
         )
         iconCache.put(app.componentKey, processedWithBitmap.processed)
         return processedWithBitmap.processed
@@ -494,21 +496,46 @@ class InstalledAppsRepository(private val context: Context) {
             drawable.setBounds(0, 0, ICON_RENDER_SIZE_PX, ICON_RENDER_SIZE_PX)
             drawable.draw(canvas)
             val bgLayer = drawable.background
-            val dominantColor = if (bgLayer != null) {
-                val bgSample = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-                val bgCanvas = Canvas(bgSample)
-                val freshBg = bgLayer.constantState?.newDrawable()?.mutate() ?: bgLayer
-                freshBg.setBounds(0, 0, 48, 48)
-                freshBg.draw(bgCanvas)
-                UnclippedAppIconLoader.extractDominantColor(bgSample).also { bgSample.recycle() }
+            val fgLayer = drawable.foreground
+            val bgSample = bgLayer?.let { layer ->
+                Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { sample ->
+                    val bgCanvas = Canvas(sample)
+                    val freshBg = layer.constantState?.newDrawable()?.mutate() ?: layer
+                    freshBg.setBounds(0, 0, 48, 48)
+                    freshBg.draw(bgCanvas)
+                }
+            }
+            val fgSample = fgLayer?.let { layer ->
+                Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { sample ->
+                    val fgCanvas = Canvas(sample)
+                    val freshFg = layer.constantState?.newDrawable()?.mutate() ?: layer
+                    freshFg.setBounds(0, 0, 48, 48)
+                    freshFg.draw(fgCanvas)
+                }
+            }
+            val dominantColor = if (bgSample != null) {
+                UnclippedAppIconLoader.extractDominantColor(bgSample)
             } else {
                 UnclippedAppIconLoader.extractDominantColor(bitmap)
             }
+            val whiteBorderAnalysis = if (bgSample != null || fgSample != null) {
+                UnclippedAppIconLoader.analyzeAdaptiveWhiteBorder(
+                    bgBitmap = bgSample,
+                    fgBitmap = fgSample,
+                    fallbackBg = dominantColor,
+                )
+            } else {
+                UnclippedAppIconLoader.analyzeBitmapWhiteBorder(bitmap)
+            }
+            bgSample?.recycle()
+            fgSample?.recycle()
             return ProcessedIconWithBitmap(
                 processed = ProcessedAppIcon(
                     bitmap = bitmap.asImageBitmap(),
                     iconType = IconType.ADAPTIVE,
                     dominantColor = dominantColor,
+                    isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                    whiteBorderGlyphColor = whiteBorderAnalysis.glyphColor,
                 ),
                 rawBitmap = bitmap,
             )
@@ -517,12 +544,19 @@ class InstalledAppsRepository(private val context: Context) {
         val bitmap = drawableToBitmap(drawable, ICON_RENDER_SIZE_PX)
         val analysis = analyzeLegacyIconBitmap(bitmap)
         val dominantColor = UnclippedAppIconLoader.extractDominantColor(bitmap)
+        val whiteBorderAnalysis = if (analysis.iconType == IconType.LEGACY_SOLID) {
+            UnclippedAppIconLoader.analyzeBitmapWhiteBorder(bitmap)
+        } else {
+            UnclippedAppIconLoader.WhiteBorderBevelAnalysis(isWhiteBorder = false, glyphColor = null)
+        }
         return ProcessedIconWithBitmap(
             processed = ProcessedAppIcon(
                 bitmap = bitmap.asImageBitmap(),
                 iconType = analysis.iconType,
                 averageColor = analysis.averageColor,
                 dominantColor = dominantColor,
+                isWhiteBorder = whiteBorderAnalysis.isWhiteBorder,
+                whiteBorderGlyphColor = whiteBorderAnalysis.glyphColor,
             ),
             rawBitmap = bitmap,
         )

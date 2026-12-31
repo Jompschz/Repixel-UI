@@ -1007,6 +1007,13 @@ fun IconShapePickerBottomSheet(
                     } else {
                         unclippedLayers?.bevelDominantColor ?: fallbackIcon?.dominantColor
                     }
+                    val previewIsWhiteBorder = !themedIconsEnabled &&
+                        (unclippedLayers?.isWhiteBorder ?: fallbackIcon?.isWhiteBorder ?: false)
+                    val previewWhiteGlyphColor = if (previewIsWhiteBorder) {
+                        unclippedLayers?.bevelWhiteGlyphColor ?: fallbackIcon?.whiteBorderGlyphColor
+                    } else {
+                        null
+                    }
                     Box(
                         modifier = Modifier
                             .size(100.dp)
@@ -1051,6 +1058,8 @@ fun IconShapePickerBottomSheet(
                                 monetAccentColor = monetAccentColor,
                                 isThemed = themedIconsEnabled,
                                 darkBevelOpacity = LocalDebugFlags.current.iconDarkBevelOpacity,
+                                isWhiteBorder = previewIsWhiteBorder,
+                                whiteBorderGlyphColor = previewWhiteGlyphColor,
                             )
                             .semantics {
                                 contentDescription = previewDescription

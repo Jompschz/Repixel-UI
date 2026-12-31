@@ -750,15 +750,18 @@ private const val ACHROMATIC_SATURATION_THRESHOLD = 0.08f
 private const val VERY_LIGHT_BEVEL_LUMINANCE_THRESHOLD = 0.84f
 private const val VERY_LIGHT_BEVEL_SATURATION_THRESHOLD = 0.22f
 internal val DEFAULT_BEVEL_MONET_FALLBACK = Color(0xFF4F6B95)
+private val WHITE_BORDER_NEUTRAL_TOP = Color(0xFFA0A0A0)
+private val WHITE_BORDER_NEUTRAL_BOTTOM = Color(0xFF686868)
 
 /**
  * Derives color-theory HSL highlight and shadow tones for the icon bevel overlay:
- * - Full-color icons: shifts luminance up for top specular highlight and down with enriched
- *   saturation for bottom shadow, avoiding flat white/black/gray edges.
- * - White, achromatic, or very-light background icons: uses the cool slate-blue HSL anchor
- *   ([DEFAULT_BEVEL_MONET_FALLBACK]) matching the Shape Picker preview so top highlights stay
- *   vivid and crisp against white icon edges rather than blending into neutral white.
  * - Themed / Monet icons: derives both highlight and shadow directly from [monetAccentColor].
+ * - White-border icons ([isWhiteBorder] == true): ignores the white perimeter and tints both top
+ *   and bottom bevels from [whiteBorderGlyphColor] (with a darker bottom variant), or falls back
+ *   to subtle translucent neutral gray when the center logo is white, black, or gray. Both top and
+ *   bottom opacities follow [darkBevelOpacity] (the Debug slider).
+ * - All other icons ([isWhiteBorder] == false): preserves the exact existing HSL highlight/shadow
+ *   behavior untouched.
  */
 internal fun computeIconBevelHslPalette(
     baseColor: Color?,
@@ -766,6 +769,8 @@ internal fun computeIconBevelHslPalette(
     isThemed: Boolean = false,
     isDarkTheme: Boolean = false,
     darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    isWhiteBorder: Boolean = false,
+    whiteBorderGlyphColor: Color? = null,
 ): IconBevelHslPalette {
     val resolvedBottomShadowAlpha = darkBevelOpacity.coerceIn(0f, 1f)
     val hsl = FloatArray(3)
@@ -800,6 +805,52 @@ internal fun computeIconBevelHslPalette(
             sheenTopAlpha = if (isDarkTheme) 0.13f else 0.16f,
             sheenBottomAlpha = if (isDarkTheme) 0.14f else 0.10f,
             softBloomAlpha = 0.20f,
+        )
+    }
+
+    if (isWhiteBorder) {
+        val whiteBorderAlpha = resolvedBottomShadowAlpha
+        if (whiteBorderGlyphColor != null) {
+            ColorUtils.colorToHSL(whiteBorderGlyphColor.toArgb(), hsl)
+            val hue = hsl[0]
+            val sat = hsl[1]
+            val light = hsl[2]
+            val topHighlight = Color(
+                ColorUtils.HSLToColor(
+                    floatArrayOf(
+                        hue,
+                        (sat * 0.95f).coerceIn(0.30f, 0.94f),
+                        (light + 0.08f).coerceIn(0.42f, 0.68f),
+                    )
+                )
+            )
+            val bottomShadow = Color(
+                ColorUtils.HSLToColor(
+                    floatArrayOf(
+                        hue,
+                        (sat * 1.05f).coerceIn(0.30f, 0.96f),
+                        (light - 0.16f).coerceIn(0.18f, 0.42f),
+                    )
+                )
+            )
+            return IconBevelHslPalette(
+                topHighlight = topHighlight,
+                bottomShadow = bottomShadow,
+                topHighlightAlpha = whiteBorderAlpha,
+                bottomShadowAlpha = whiteBorderAlpha,
+                sheenTopAlpha = if (isDarkTheme) 0.10f else 0.12f,
+                sheenBottomAlpha = if (isDarkTheme) 0.10f else 0.08f,
+                softBloomAlpha = (whiteBorderAlpha * 0.70f).coerceIn(0.08f, 0.24f),
+            )
+        }
+        return IconBevelHslPalette(
+            topHighlight = WHITE_BORDER_NEUTRAL_TOP,
+            bottomShadow = WHITE_BORDER_NEUTRAL_BOTTOM,
+            topHighlightAlpha = whiteBorderAlpha,
+            bottomShadowAlpha = whiteBorderAlpha,
+            sheenTopAlpha = 0.08f,
+            sheenBottomAlpha = 0.08f,
+            softBloomAlpha = (whiteBorderAlpha * 0.60f).coerceIn(0.06f, 0.20f),
         )
     }
 
@@ -882,6 +933,8 @@ private data class IconBevelBrushCacheKey(
     val baseColorQuantized: Int,
     val monetColorQuantized: Int,
     val darkBevelOpacityPercent: Int,
+    val isWhiteBorder: Boolean,
+    val whiteGlyphColorQuantized: Int,
 )
 
 private data class IconBevelOutlineCacheKey(
@@ -916,7 +969,10 @@ private fun getOrCreateIconBevelBrushes(
     baseColor: Color?,
     monetAccentColor: Color,
     darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    isWhiteBorder: Boolean = false,
+    whiteBorderGlyphColor: Color? = null,
 ): CachedIconBevelBrushes {
+    val effectiveWhiteBorder = isWhiteBorder && !isThemed
     val brushKey = IconBevelBrushCacheKey(
         widthBits = width.toBits(),
         heightBits = height.toBits(),
@@ -925,9 +981,11 @@ private fun getOrCreateIconBevelBrushes(
         isThemed = isThemed,
         strength = strength,
         softGlowEnabled = softGlowEnabled,
-        baseColorQuantized = if (isThemed) 0 else quantizeBevelColorArgb(baseColor),
+        baseColorQuantized = if (isThemed || effectiveWhiteBorder) 0 else quantizeBevelColorArgb(baseColor),
         monetColorQuantized = quantizeBevelColorArgb(monetAccentColor),
         darkBevelOpacityPercent = DebugFlags.iconDarkBevelOpacityPercent(darkBevelOpacity),
+        isWhiteBorder = effectiveWhiteBorder,
+        whiteGlyphColorQuantized = if (effectiveWhiteBorder) quantizeBevelColorArgb(whiteBorderGlyphColor) else 0,
     )
     return IconBevelBrushCache.get(brushKey) ?: run {
         val centerX = width / 2f
@@ -939,6 +997,8 @@ private fun getOrCreateIconBevelBrushes(
             isThemed = isThemed,
             isDarkTheme = isDarkTheme,
             darkBevelOpacity = darkBevelOpacity,
+            isWhiteBorder = effectiveWhiteBorder,
+            whiteBorderGlyphColor = whiteBorderGlyphColor,
         )
 
         val bevelBrush = Brush.linearGradient(
@@ -1019,6 +1079,8 @@ internal fun Modifier.iconBevelOverlay(
     monetAccentColor: Color = DEFAULT_BEVEL_MONET_FALLBACK,
     isThemed: Boolean = false,
     darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    isWhiteBorder: Boolean = false,
+    whiteBorderGlyphColor: Color? = null,
 ): Modifier {
     if (!enabled) return this
     return this.drawWithCache {
@@ -1050,6 +1112,8 @@ internal fun Modifier.iconBevelOverlay(
             baseColor = baseColor,
             monetAccentColor = monetAccentColor,
             darkBevelOpacity = darkBevelOpacity,
+            isWhiteBorder = isWhiteBorder,
+            whiteBorderGlyphColor = whiteBorderGlyphColor,
         )
 
         val softSheen = cachedBrushes.softSheenBrush
@@ -1099,6 +1163,8 @@ internal fun Modifier.morphingIconBevelOverlay(
     monetAccentColor: Color = DEFAULT_BEVEL_MONET_FALLBACK,
     isThemed: Boolean = false,
     darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+    isWhiteBorder: Boolean = false,
+    whiteBorderGlyphColor: Color? = null,
 ): Modifier {
     if (!enabled) return this
     val startComposeShape = startShape.toComposeShape()
@@ -1127,6 +1193,8 @@ internal fun Modifier.morphingIconBevelOverlay(
             baseColor = baseColor,
             monetAccentColor = monetAccentColor,
             darkBevelOpacity = darkBevelOpacity,
+            isWhiteBorder = isWhiteBorder,
+            whiteBorderGlyphColor = whiteBorderGlyphColor,
         )
 
         val bevelMorphPath = android.graphics.Path()
@@ -1366,6 +1434,14 @@ fun AppIconGraphic(
             activeDynamicType != DynamicIconType.NONE -> monetAccentColor
             else -> unclippedLayers?.bevelDominantColor ?: loaded?.dominantColor
         }
+        val bevelIsWhiteBorder = !themedIconsEnabled &&
+            activeDynamicType == DynamicIconType.NONE &&
+            (unclippedLayers?.isWhiteBorder ?: loaded?.isWhiteBorder ?: false)
+        val bevelWhiteGlyphColor = if (bevelIsWhiteBorder) {
+            unclippedLayers?.bevelWhiteGlyphColor ?: loaded?.whiteBorderGlyphColor
+        } else {
+            null
+        }
         if (liveMorph != null && morphFromCircleProgress != null) {
             val iconShadowPx = with(LocalDensity.current) { 3.dp.toPx() }
             val morphClipPath = remember(startShape, endShape) { android.graphics.Path() }
@@ -1429,6 +1505,8 @@ fun AppIconGraphic(
                     monetAccentColor = monetAccentColor,
                     isThemed = themedIconsEnabled,
                     darkBevelOpacity = darkBevelOpacity,
+                    isWhiteBorder = bevelIsWhiteBorder,
+                    whiteBorderGlyphColor = bevelWhiteGlyphColor,
                 )
             Box(
                 modifier = morphContainerModifier,
@@ -1495,6 +1573,8 @@ fun AppIconGraphic(
                 monetAccentColor = monetAccentColor,
                 isThemed = themedIconsEnabled,
                 darkBevelOpacity = darkBevelOpacity,
+                isWhiteBorder = bevelIsWhiteBorder,
+                whiteBorderGlyphColor = bevelWhiteGlyphColor,
             )
 
         Box(
@@ -1566,6 +1646,12 @@ fun AppIconGraphic(
                     monetAccentColor = monetAccentColor,
                     isThemed = themedIconsEnabled,
                     darkBevelOpacity = darkBevelOpacity,
+                    isWhiteBorder = !themedIconsEnabled && loaded.isWhiteBorder,
+                    whiteBorderGlyphColor = if (!themedIconsEnabled && loaded.isWhiteBorder) {
+                        loaded.whiteBorderGlyphColor
+                    } else {
+                        null
+                    },
                 )
         } else {
             Modifier
@@ -1627,6 +1713,12 @@ fun AppIconGraphic(
                 monetAccentColor = monetAccentColor,
                 isThemed = themedIconsEnabled,
                 darkBevelOpacity = darkBevelOpacity,
+                isWhiteBorder = !themedIconsEnabled && (loaded?.isWhiteBorder == true),
+                whiteBorderGlyphColor = if (!themedIconsEnabled && loaded?.isWhiteBorder == true) {
+                    loaded.whiteBorderGlyphColor
+                } else {
+                    null
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {

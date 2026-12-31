@@ -3280,5 +3280,276 @@ class IconShapeMorphingTest {
         val reloaded = LauncherViewModel(app)
         assertEquals(0.35f, reloaded.debugFlags.value.iconDarkBevelOpacity, 0.001f)
     }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun whiteBorderBevelAnalysis_detectsWhitePerimeterExtractsGlyphAndIsolatesNonWhiteIcons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        IconDiskCache.clearAll(context)
+        UnclippedAppIconLoader.clearCache()
+
+        // 1. Legacy solid bitmap: white outer perimeter + vibrant orange center logo
+        val whiteWithOrangeBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+            val c = Canvas(this)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(245, 110, 20) }
+            c.drawCircle(48f, 48f, 22f, p)
+        }
+        val orangeAnalysis = UnclippedAppIconLoader.analyzeBitmapWhiteBorder(whiteWithOrangeBmp)
+        assertTrue("Pure white perimeter must be detected", orangeAnalysis.isWhiteBorder)
+        assertNotNull("Vibrant orange center logo must yield a glyph color", orangeAnalysis.glyphColor)
+        val orangeHsl = FloatArray(3).also { ColorUtils.colorToHSL(orangeAnalysis.glyphColor!!.toArgb(), it) }
+        assertTrue("Extracted glyph hue should be orange (~15..40°), got ${orangeHsl[0]}", orangeHsl[0] in 12f..42f)
+
+        // 2. Near-white perimeter (#F2F2F2, lum > 0.80, sat < 0.15) + black monochrome center logo -> neutral fallback (null glyph)
+        val nearWhiteWithBlackBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(242, 242, 242))
+            val c = Canvas(this)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(24, 24, 24) }
+            c.drawCircle(48f, 48f, 22f, p)
+        }
+        val monochromeAnalysis = UnclippedAppIconLoader.analyzeBitmapWhiteBorder(nearWhiteWithBlackBmp)
+        assertTrue("Near-white perimeter (#F2F2F2) must be detected", monochromeAnalysis.isWhiteBorder)
+        org.junit.Assert.assertNull("Black/gray center logo must return null for neutral gray fallback", monochromeAnalysis.glyphColor)
+
+        // 3. Non-white colored perimeter (saturated green) -> isWhiteBorder == false
+        val greenBorderBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(29, 185, 84))
+            val c = Canvas(this)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.WHITE }
+            c.drawCircle(48f, 48f, 22f, p)
+        }
+        val greenAnalysis = UnclippedAppIconLoader.analyzeBitmapWhiteBorder(greenBorderBmp)
+        assertFalse("Colored perimeter must NOT trigger white-border mode", greenAnalysis.isWhiteBorder)
+        org.junit.Assert.assertNull(greenAnalysis.glyphColor)
+
+        // 4. Adaptive icon: white bg + centered red fg -> isWhiteBorder == true, red glyph extracted
+        val whiteBgBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+        }
+        val centeredRedFgBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.TRANSPARENT)
+            val c = Canvas(this)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AndroidColor.rgb(230, 45, 45) }
+            c.drawCircle(48f, 48f, 24f, p)
+        }
+        val adaptiveWhiteAnalysis = UnclippedAppIconLoader.analyzeAdaptiveWhiteBorder(
+            bgBitmap = whiteBgBmp,
+            fgBitmap = centeredRedFgBmp,
+            fallbackBg = Color.White,
+        )
+        assertTrue(adaptiveWhiteAnalysis.isWhiteBorder)
+        assertNotNull(adaptiveWhiteAnalysis.glyphColor)
+        val redHsl = FloatArray(3).also { ColorUtils.colorToHSL(adaptiveWhiteAnalysis.glyphColor!!.toArgb(), it) }
+        assertTrue("Extracted adaptive glyph should be red, got hue=${redHsl[0]}", redHsl[0] <= 15f || redHsl[0] >= 345f)
+
+        // 5. Adaptive icon: white bg covered edge-to-edge by full-bleed blue fg -> perimeter is BLUE, NOT white
+        val fullBleedBlueFgBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.rgb(30, 120, 230))
+        }
+        val fullBleedAnalysis = UnclippedAppIconLoader.analyzeAdaptiveWhiteBorder(
+            bgBitmap = whiteBgBmp,
+            fgBitmap = fullBleedBlueFgBmp,
+            fallbackBg = Color.White,
+        )
+        assertFalse("Full-bleed colored foreground must NOT be treated as white border", fullBleedAnalysis.isWhiteBorder)
+
+        // 6. Palette math & Debug slider behavior:
+        //    - White border + colored glyph: top & bottom share glyph hue (bottom darker), BOTH alphas == debug slider
+        val whiteColoredPalette = computeIconBevelHslPalette(
+            baseColor = Color.White,
+            isThemed = false,
+            isDarkTheme = false,
+            darkBevelOpacity = 0.35f,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = orangeAnalysis.glyphColor,
+        )
+        val whiteTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteColoredPalette.topHighlight.toArgb(), it) }
+        val whiteBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteColoredPalette.bottomShadow.toArgb(), it) }
+        assertTrue("Top bevel must match orange glyph hue", kotlin.math.abs(whiteTopHsl[0] - orangeHsl[0]) < 8f)
+        assertTrue("Bottom bevel must match orange glyph hue", kotlin.math.abs(whiteBottomHsl[0] - orangeHsl[0]) < 8f)
+        assertTrue("Bottom bevel must be darker than top bevel", whiteBottomHsl[2] < whiteTopHsl[2])
+        assertEquals(0.35f, whiteColoredPalette.topHighlightAlpha, 0.0001f)
+        assertEquals(0.35f, whiteColoredPalette.bottomShadowAlpha, 0.0001f)
+
+        //    - White border + monochrome glyph (null): neutral gray fallback (sat == 0), BOTH alphas == debug slider
+        val whiteNeutralPalette = computeIconBevelHslPalette(
+            baseColor = Color.White,
+            isThemed = false,
+            isDarkTheme = true,
+            darkBevelOpacity = 0.40f,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = null,
+        )
+        val neutralTopHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteNeutralPalette.topHighlight.toArgb(), it) }
+        val neutralBottomHsl = FloatArray(3).also { ColorUtils.colorToHSL(whiteNeutralPalette.bottomShadow.toArgb(), it) }
+        assertEquals(0f, neutralTopHsl[1], 0.001f)
+        assertEquals(0f, neutralBottomHsl[1], 0.001f)
+        assertTrue(neutralBottomHsl[2] < neutralTopHsl[2])
+        assertEquals(0.40f, whiteNeutralPalette.topHighlightAlpha, 0.0001f)
+        assertEquals(0.40f, whiteNeutralPalette.bottomShadowAlpha, 0.0001f)
+
+        //    - Non-white icon & Themed icon: topHighlightAlpha MUST stay fixed regardless of debug slider
+        val nonWhitePalette = computeIconBevelHslPalette(
+            baseColor = Color(0xFF1DB954),
+            isThemed = false,
+            isDarkTheme = false,
+            darkBevelOpacity = 0.45f,
+            isWhiteBorder = false,
+        )
+        assertEquals(0.50f, nonWhitePalette.topHighlightAlpha, 0.0001f)
+        assertEquals(0.45f, nonWhitePalette.bottomShadowAlpha, 0.0001f)
+
+        val themedPalette = computeIconBevelHslPalette(
+            baseColor = Color.White,
+            monetAccentColor = Color(0xFF3A6EA5),
+            isThemed = true,
+            isDarkTheme = false,
+            darkBevelOpacity = 0.45f,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = orangeAnalysis.glyphColor,
+        )
+        assertEquals(0.46f, themedPalette.topHighlightAlpha, 0.0001f)
+        assertEquals(0.45f, themedPalette.bottomShadowAlpha, 0.0001f)
+
+        // 7. Disk cache persistence for white-border metadata (both processed & unclipped records)
+        val dummyApp = AppInfo(
+            label = "White Orange App",
+            packageName = "com.example.whiteorange",
+            activityName = "com.example.whiteorange.MainActivity",
+        )
+        IconDiskCache.writeProcessedIcon(
+            context = context,
+            app = dummyApp,
+            bitmap = whiteWithOrangeBmp,
+            iconType = com.example.model.IconType.LEGACY_SOLID,
+            averageColor = Color.White,
+            dominantColor = Color.White,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = orangeAnalysis.glyphColor,
+        )
+        val restoredProcessed = IconDiskCache.readProcessedIcon(context, dummyApp)
+        assertNotNull(restoredProcessed)
+        assertTrue(restoredProcessed!!.isWhiteBorder)
+        assertEquals(orangeAnalysis.glyphColor, restoredProcessed.whiteBorderGlyphColor)
+
+        IconDiskCache.writeUnclippedLayers(
+            context = context,
+            app = dummyApp,
+            isThemed = false,
+            record = IconDiskCache.UnclippedLayersRecord(
+                kind = IconDiskCache.UnclippedKind.ADAPTIVE,
+                primaryBitmap = whiteBgBmp,
+                secondaryBitmap = centeredRedFgBmp,
+                colorArgb = Color.White.toArgb(),
+                bevelColorArgb = Color.White.toArgb(),
+                isWhiteBorder = true,
+                whiteGlyphColorArgb = adaptiveWhiteAnalysis.glyphColor?.toArgb(),
+            ),
+        )
+        val restoredUnclipped = IconDiskCache.readUnclippedLayers(context, dummyApp, isThemed = false)
+        assertNotNull(restoredUnclipped)
+        assertTrue(restoredUnclipped!!.isWhiteBorder)
+        assertEquals(adaptiveWhiteAnalysis.glyphColor?.toArgb(), restoredUnclipped.whiteGlyphColorArgb)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun optimizedDrawerIconCache_bakesGlyphColorOrNeutralGrayBevelForWhiteBorderIcons() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.ui.drawer.OptimizedDrawerIconCache.clear()
+        UnclippedAppIconLoader.clearCache()
+
+        fun topEdgeOpaquePixel(bmp: Bitmap): Int {
+            for (y in 0 until bmp.height / 2) {
+                val p = bmp.getPixel(bmp.width / 2, y)
+                if (AndroidColor.alpha(p) >= 240) {
+                    return bmp.getPixel(bmp.width / 2, (y + 1).coerceAtMost(bmp.height / 2))
+                }
+            }
+            return 0
+        }
+
+        val whiteBmp = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(AndroidColor.WHITE)
+        }
+
+        // 1. White-border icon with orange center glyph -> warm orange-tinted top edge (R > B)
+        val orangeApp = AppInfo("White Orange", "com.example.drawerorange", "com.example.drawerorange.Main")
+        val orangeProcessed = com.example.model.ProcessedAppIcon(
+            bitmap = whiteBmp.asImageBitmap(),
+            iconType = com.example.model.IconType.LEGACY_SOLID,
+            averageColor = Color.White,
+            dominantColor = Color.White,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = Color(0xFFF56E14),
+        )
+        val orangeEntry = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = orangeApp,
+            key = com.example.ui.drawer.OptimizedDrawerIconKey(
+                componentKey = orangeApp.componentKey,
+                sizePx = 96,
+                isThemed = false,
+                isDarkTheme = false,
+                shape = IconShape.SQUIRCLE,
+                enhancedIcons = true,
+                bevelStrength = IconBevelStrength.MEDIUM,
+                bevelSoftGlow = false,
+                monetBgArgb = AndroidColor.LTGRAY,
+                monetFgArgb = AndroidColor.DKGRAY,
+                fallbackContainerArgb = AndroidColor.LTGRAY,
+                iconBevelEnabled = true,
+                darkBevelOpacityPercent = 40,
+            ),
+            loadIcon = { orangeProcessed },
+            getCachedIcon = { orangeProcessed },
+        )!!
+        val orangeTopPixel = topEdgeOpaquePixel(orangeEntry.preMasked.asAndroidBitmap())
+        assertTrue(
+            "White-border icon with orange logo must tint top bevel warm (R > B)",
+            AndroidColor.red(orangeTopPixel) > AndroidColor.blue(orangeTopPixel),
+        )
+
+        // 2. White-border icon with monochrome black logo (glyph == null) -> neutral gray top edge (R == G == B < 255)
+        val monoApp = AppInfo("White Mono", "com.example.drawermono", "com.example.drawermono.Main")
+        val monoProcessed = com.example.model.ProcessedAppIcon(
+            bitmap = whiteBmp.asImageBitmap(),
+            iconType = com.example.model.IconType.LEGACY_SOLID,
+            averageColor = Color.White,
+            dominantColor = Color.White,
+            isWhiteBorder = true,
+            whiteBorderGlyphColor = null,
+        )
+        val monoEntry = com.example.ui.drawer.OptimizedDrawerIconCache.loadOrRasterize(
+            context = context,
+            app = monoApp,
+            key = com.example.ui.drawer.OptimizedDrawerIconKey(
+                componentKey = monoApp.componentKey,
+                sizePx = 96,
+                isThemed = false,
+                isDarkTheme = false,
+                shape = IconShape.SQUIRCLE,
+                enhancedIcons = true,
+                bevelStrength = IconBevelStrength.MEDIUM,
+                bevelSoftGlow = false,
+                monetBgArgb = AndroidColor.LTGRAY,
+                monetFgArgb = AndroidColor.DKGRAY,
+                fallbackContainerArgb = AndroidColor.LTGRAY,
+                iconBevelEnabled = true,
+                darkBevelOpacityPercent = 40,
+            ),
+            loadIcon = { monoProcessed },
+            getCachedIcon = { monoProcessed },
+        )!!
+        val monoTopPixel = topEdgeOpaquePixel(monoEntry.preMasked.asAndroidBitmap())
+        assertTrue("Neutral gray bevel must visibly darken pure white edge", AndroidColor.red(monoTopPixel) < 250)
+        assertTrue(
+            "Neutral gray bevel must stay achromatic (|R-G| <= 2 and |G-B| <= 2)",
+            kotlin.math.abs(AndroidColor.red(monoTopPixel) - AndroidColor.green(monoTopPixel)) <= 2 &&
+                kotlin.math.abs(AndroidColor.green(monoTopPixel) - AndroidColor.blue(monoTopPixel)) <= 2,
+        )
+    }
 }
+
 

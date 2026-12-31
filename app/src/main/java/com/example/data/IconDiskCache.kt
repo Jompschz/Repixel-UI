@@ -44,6 +44,8 @@ object IconDiskCache {
         val secondaryBitmap: Bitmap?,
         val colorArgb: Int,
         val bevelColorArgb: Int = colorArgb,
+        val isWhiteBorder: Boolean = false,
+        val whiteGlyphColorArgb: Int? = null,
     )
 
     private val packageVersionCache = ConcurrentHashMap<String, String>()
@@ -158,12 +160,62 @@ object IconDiskCache {
             null
         }
 
+        val hasWhiteBorderMeta = meta.containsKey("whiteBorder")
+        var isWhiteBorder = meta["whiteBorder"] == "1"
+        var whiteGlyphColorArgb = meta["whiteGlyphColor"]?.toIntOrNull()
+
+        if (!hasWhiteBorderMeta && kind != UnclippedKind.THEMED_MONOCHROME) {
+            val analysis = when (kind) {
+                UnclippedKind.ADAPTIVE -> {
+                    com.example.ui.util.UnclippedAppIconLoader.analyzeAdaptiveWhiteBorder(
+                        bgBitmap = primaryBitmap,
+                        fgBitmap = secondaryBitmap,
+                        fallbackBg = Color(colorArgb),
+                    )
+                }
+                UnclippedKind.LEGACY_SOLID -> {
+                    primaryBitmap?.let {
+                        com.example.ui.util.UnclippedAppIconLoader.analyzeBitmapWhiteBorder(it)
+                    } ?: com.example.ui.util.UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+                }
+                UnclippedKind.LEGACY_TRANSPARENT -> {
+                    primaryBitmap?.let {
+                        com.example.ui.util.UnclippedAppIconLoader.analyzeLegacyTransparentWhiteBorder(
+                            backdropColor = Color(colorArgb),
+                            glyphBitmap = it,
+                        )
+                    } ?: com.example.ui.util.UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+                }
+                UnclippedKind.THEMED_MONOCHROME -> {
+                    com.example.ui.util.UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+                }
+            }
+            isWhiteBorder = analysis.isWhiteBorder
+            whiteGlyphColorArgb = analysis.glyphColor?.toArgb()
+            val upgradedMeta = buildString {
+                append("v=").append(FORMAT_VERSION).append('\n')
+                append("pkgVer=").append(expectedPkgVer).append('\n')
+                append("kind=").append(kind.name).append('\n')
+                append("color=").append(colorArgb).append('\n')
+                append("bevelColor=").append(bevelColorArgb).append('\n')
+                append("whiteBorder=").append(if (isWhiteBorder) "1" else "0").append('\n')
+                if (whiteGlyphColorArgb != null) {
+                    append("whiteGlyphColor=").append(whiteGlyphColorArgb).append('\n')
+                }
+                append("hasP=").append(if (primaryBitmap != null) "1" else "0").append('\n')
+                append("hasS=").append(if (secondaryBitmap != null) "1" else "0").append('\n')
+            }
+            writeTextAtomically(metaFile, upgradedMeta)
+        }
+
         return UnclippedLayersRecord(
             kind = kind,
             primaryBitmap = primaryBitmap,
             secondaryBitmap = secondaryBitmap,
             colorArgb = colorArgb,
             bevelColorArgb = bevelColorArgb,
+            isWhiteBorder = isWhiteBorder,
+            whiteGlyphColorArgb = whiteGlyphColorArgb,
         )
     }
 
@@ -205,6 +257,10 @@ object IconDiskCache {
                 append("kind=").append(record.kind.name).append('\n')
                 append("color=").append(record.colorArgb).append('\n')
                 append("bevelColor=").append(record.bevelColorArgb).append('\n')
+                append("whiteBorder=").append(if (record.isWhiteBorder) "1" else "0").append('\n')
+                if (record.whiteGlyphColorArgb != null) {
+                    append("whiteGlyphColor=").append(record.whiteGlyphColorArgb).append('\n')
+                }
                 append("hasP=").append(if (record.primaryBitmap != null) "1" else "0").append('\n')
                 append("hasS=").append(if (record.secondaryBitmap != null) "1" else "0").append('\n')
             }
@@ -248,25 +304,49 @@ object IconDiskCache {
         }
         val avgColor = meta["avgColor"]?.toIntOrNull()?.let { Color(it) }
         val persistedDomColor = meta["domColor"]?.toIntOrNull()?.let { Color(it) }
+        val hasWhiteBorderMeta = meta.containsKey("whiteBorder")
         val resolvedDomColor = persistedDomColor
-            ?: com.example.ui.util.UnclippedAppIconLoader.extractDominantColor(bitmap).also { computed ->
-                val upgradedMeta = buildString {
-                    append("v=").append(FORMAT_VERSION).append('\n')
-                    append("pkgVer=").append(expectedPkgVer).append('\n')
-                    append("iconType=").append(iconType.name).append('\n')
-                    if (avgColor != null) {
-                        append("avgColor=").append(avgColor.toArgb()).append('\n')
-                    }
-                    append("domColor=").append(computed.toArgb()).append('\n')
-                }
-                writeTextAtomically(metaFile, upgradedMeta)
+            ?: com.example.ui.util.UnclippedAppIconLoader.extractDominantColor(bitmap)
+
+        val resolvedIsWhiteBorder: Boolean
+        val resolvedWhiteGlyphColor: Color?
+        if (hasWhiteBorderMeta) {
+            resolvedIsWhiteBorder = meta["whiteBorder"] == "1"
+            resolvedWhiteGlyphColor = meta["whiteGlyphColor"]?.toIntOrNull()?.let { Color(it) }
+        } else {
+            val analysis = if (iconType == IconType.LEGACY_TRANSPARENT) {
+                com.example.ui.util.UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+            } else {
+                com.example.ui.util.UnclippedAppIconLoader.analyzeBitmapWhiteBorder(bitmap)
             }
+            resolvedIsWhiteBorder = analysis.isWhiteBorder
+            resolvedWhiteGlyphColor = analysis.glyphColor
+        }
+
+        if (persistedDomColor == null || !hasWhiteBorderMeta) {
+            val upgradedMeta = buildString {
+                append("v=").append(FORMAT_VERSION).append('\n')
+                append("pkgVer=").append(expectedPkgVer).append('\n')
+                append("iconType=").append(iconType.name).append('\n')
+                if (avgColor != null) {
+                    append("avgColor=").append(avgColor.toArgb()).append('\n')
+                }
+                append("domColor=").append(resolvedDomColor.toArgb()).append('\n')
+                append("whiteBorder=").append(if (resolvedIsWhiteBorder) "1" else "0").append('\n')
+                if (resolvedWhiteGlyphColor != null) {
+                    append("whiteGlyphColor=").append(resolvedWhiteGlyphColor.toArgb()).append('\n')
+                }
+            }
+            writeTextAtomically(metaFile, upgradedMeta)
+        }
 
         return ProcessedAppIcon(
             bitmap = bitmap.asImageBitmap(),
             iconType = iconType,
             averageColor = avgColor,
             dominantColor = resolvedDomColor,
+            isWhiteBorder = resolvedIsWhiteBorder,
+            whiteBorderGlyphColor = resolvedWhiteGlyphColor,
         )
     }
 
@@ -277,6 +357,8 @@ object IconDiskCache {
         iconType: IconType,
         averageColor: Color?,
         dominantColor: Color? = averageColor,
+        isWhiteBorder: Boolean = false,
+        whiteBorderGlyphColor: Color? = null,
     ) {
         runCatching {
             val dir = ensureCacheDir(context) ?: return
@@ -298,6 +380,10 @@ object IconDiskCache {
                 }
                 if (dominantColor != null) {
                     append("domColor=").append(dominantColor.toArgb()).append('\n')
+                }
+                append("whiteBorder=").append(if (isWhiteBorder) "1" else "0").append('\n')
+                if (whiteBorderGlyphColor != null) {
+                    append("whiteGlyphColor=").append(whiteBorderGlyphColor.toArgb()).append('\n')
                 }
             }
             writeTextAtomically(File(dir, "$stem.meta"), metaContent)

@@ -163,6 +163,10 @@ object OptimizedDrawerIconCache {
                             processed = resolvedProcessed,
                             bevelBaseColor = resolvedUnclipped?.bevelDominantColor
                                 ?: resolvedProcessed.dominantColor,
+                            isWhiteBorder = resolvedUnclipped?.isWhiteBorder
+                                ?: resolvedProcessed.isWhiteBorder,
+                            whiteBorderGlyphColor = resolvedUnclipped?.bevelWhiteGlyphColor
+                                ?: resolvedProcessed.whiteBorderGlyphColor,
                             key = key,
                         )
                     } else {
@@ -214,6 +218,8 @@ object OptimizedDrawerIconCache {
     private fun rasterizeRawFromProcessed(
         processed: ProcessedAppIcon,
         bevelBaseColor: Color?,
+        isWhiteBorder: Boolean,
+        whiteBorderGlyphColor: Color?,
         key: OptimizedDrawerIconKey,
     ): OptimizedDrawerIconEntry {
         val sizePx = key.sizePx.coerceAtLeast(1)
@@ -232,6 +238,8 @@ object OptimizedDrawerIconCache {
             buildPreMaskedBitmap(
                 unclippedSource = rawBitmap,
                 bevelBaseColor = bevelBaseColor,
+                isWhiteBorder = isWhiteBorder,
+                whiteBorderGlyphColor = whiteBorderGlyphColor,
                 key = key,
                 shapeOverride = IconShape.CIRCLE,
             )
@@ -265,10 +273,17 @@ object OptimizedDrawerIconCache {
             fresh.setBounds(0, 0, sizePx, sizePx)
             fresh.draw(canvas)
             val bevelBaseColor = UnclippedAppIconLoader.extractDominantColor(unclippedBitmap)
+            val whiteAnalysis = if (key.iconBevelEnabled) {
+                UnclippedAppIconLoader.analyzeBitmapWhiteBorder(unclippedBitmap)
+            } else {
+                UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+            }
             val preMaskedBitmap = if (key.iconBevelEnabled) {
                 buildPreMaskedBitmap(
                     unclippedSource = unclippedBitmap,
                     bevelBaseColor = bevelBaseColor,
+                    isWhiteBorder = whiteAnalysis.isWhiteBorder,
+                    whiteBorderGlyphColor = whiteAnalysis.glyphColor,
                     key = key,
                     shapeOverride = IconShape.CIRCLE,
                 )
@@ -294,9 +309,16 @@ object OptimizedDrawerIconCache {
         }
 
         val bevelBaseColor = UnclippedAppIconLoader.extractDominantColor(unclippedBitmap)
+        val whiteAnalysis = if (key.iconBevelEnabled && !key.isThemed) {
+            UnclippedAppIconLoader.analyzeBitmapWhiteBorder(unclippedBitmap)
+        } else {
+            UnclippedAppIconLoader.WhiteBorderBevelAnalysis(false, null)
+        }
         val maskedBitmap = buildPreMaskedBitmap(
             unclippedSource = unclippedBitmap,
             bevelBaseColor = bevelBaseColor,
+            isWhiteBorder = whiteAnalysis.isWhiteBorder,
+            whiteBorderGlyphColor = whiteAnalysis.glyphColor,
             key = key,
         )
         return OptimizedDrawerIconEntry(
@@ -400,6 +422,8 @@ object OptimizedDrawerIconCache {
         val maskedBitmap = buildPreMaskedBitmap(
             unclippedSource = unclippedBitmap,
             bevelBaseColor = layers.bevelDominantColor,
+            isWhiteBorder = layers.isWhiteBorder,
+            whiteBorderGlyphColor = layers.bevelWhiteGlyphColor,
             key = key,
         )
         return OptimizedDrawerIconEntry(
@@ -456,6 +480,8 @@ object OptimizedDrawerIconCache {
         val maskedBitmap = buildPreMaskedBitmap(
             unclippedSource = unclippedBitmap,
             bevelBaseColor = processed.dominantColor,
+            isWhiteBorder = processed.isWhiteBorder,
+            whiteBorderGlyphColor = processed.whiteBorderGlyphColor,
             key = key,
         )
         return OptimizedDrawerIconEntry(
@@ -468,6 +494,8 @@ object OptimizedDrawerIconCache {
         unclippedSource: Bitmap,
         bevelBaseColor: Color?,
         key: OptimizedDrawerIconKey,
+        isWhiteBorder: Boolean = false,
+        whiteBorderGlyphColor: Color? = null,
         shapeOverride: IconShape? = null,
     ): Bitmap {
         val sizePx = key.sizePx.coerceAtLeast(1)
@@ -499,6 +527,8 @@ object OptimizedDrawerIconCache {
                 baseColor = bevelBaseColor,
                 monetAccentColor = Color(key.monetAccentArgb),
                 darkBevelOpacity = key.darkBevelOpacityPercent / 100f,
+                isWhiteBorder = isWhiteBorder && !key.isThemed,
+                whiteBorderGlyphColor = whiteBorderGlyphColor,
             )
         }
         canvas.restore()
@@ -517,6 +547,8 @@ object OptimizedDrawerIconCache {
         baseColor: Color?,
         monetAccentColor: Color,
         darkBevelOpacity: Float = DebugFlags.DEFAULT_ICON_DARK_BEVEL_OPACITY,
+        isWhiteBorder: Boolean = false,
+        whiteBorderGlyphColor: Color? = null,
     ) {
         val densityScale = (sizePx / 56f).coerceAtLeast(0.75f)
         val strokeWidthPx = (strength.strokeWidthDp * densityScale).coerceAtLeast(1.25f)
@@ -527,6 +559,8 @@ object OptimizedDrawerIconCache {
             isThemed = isThemed,
             isDarkTheme = isDarkTheme,
             darkBevelOpacity = darkBevelOpacity,
+            isWhiteBorder = isWhiteBorder,
+            whiteBorderGlyphColor = whiteBorderGlyphColor,
         )
 
         if (softGlowEnabled) {

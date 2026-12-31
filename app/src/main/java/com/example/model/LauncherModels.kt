@@ -259,6 +259,8 @@ data class ProcessedAppIcon(
     val iconType: IconType,
     val averageColor: Color? = null,
     val dominantColor: Color? = averageColor,
+    val isWhiteBorder: Boolean = false,
+    val whiteBorderGlyphColor: Color? = null,
 )
 
 @Immutable
