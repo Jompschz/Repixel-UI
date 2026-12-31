@@ -81,6 +81,14 @@ class WallpaperBlurCache(
         val targetLongSidePx: Int,
     )
 
+    private data class SharpWallpaperFingerprint(
+        val wallpaperId: Int,
+        val isLiveWallpaper: Boolean,
+        val hasPermission: Boolean,
+        val blurFileModifiedMs: Long,
+        val sharpLongSidePx: Int,
+    )
+
     private sealed interface SystemWallpaperResult {
         data class Success(val bitmap: Bitmap) : SystemWallpaperResult
         data object PermissionRequired : SystemWallpaperResult
@@ -89,6 +97,10 @@ class WallpaperBlurCache(
 
     private val mutex = Mutex()
     private var lastFingerprint: CacheFingerprint? = null
+    @Volatile
+    private var lastSharpFingerprint: SharpWallpaperFingerprint? = null
+    @Volatile
+    private var cachedSharpBitmap: ImageBitmap? = null
 
     private val _snapshot = MutableStateFlow(
         WallpaperBlurSnapshot(
@@ -104,9 +116,53 @@ class WallpaperBlurCache(
     )
     val snapshot: StateFlow<WallpaperBlurSnapshot> = _snapshot.asStateFlow()
 
+    val hasCachedSharpBitmap: Boolean
+        get() = _snapshot.value.sharpBitmap != null
+
     fun blurWallpaperFile(): File = File(context.filesDir, BLUR_WALLPAPER_FILENAME)
 
     fun hasSavedBlurWallpaper(): Boolean = blurWallpaperFile().let { it.exists() && it.length() > 0L }
+
+    /**
+     * Synchronously preloads the saved sharp wallpaper into memory if it is already on disk and
+     * not yet cached, so Compose can render the own-wallpaper backdrop from the very first frame.
+     */
+    fun preloadSharpWallpaperIfCachedOnDisk(
+        screenWidthPx: Int = 0,
+        screenHeightPx: Int = 0,
+    ): Boolean {
+        if (_snapshot.value.sharpBitmap != null) return true
+        val blurFile = blurWallpaperFile()
+        if (!blurFile.exists() || blurFile.length() <= 0L) return false
+
+        val metrics = context.resources.displayMetrics
+        val refW = if (screenWidthPx > 0) screenWidthPx else metrics.widthPixels.coerceAtLeast(720)
+        val refH = if (screenHeightPx > 0) screenHeightPx else metrics.heightPixels.coerceAtLeast(1280)
+        val sharpLongSide = max(refW, refH).coerceIn(CAPTURED_WALLPAPER_MAX_SIDE_PX, SHARP_WALLPAPER_MAX_SIDE_PX)
+        val decoded = decodeDownscaledFile(blurFile, sharpLongSide) ?: return false
+        val imageBitmap = decoded.asImageBitmap()
+
+        val wm = runCatching { WallpaperManager.getInstance(context) }.getOrNull()
+        val isLive = runCatching { wm?.wallpaperInfo != null }.getOrDefault(false)
+        val wallpaperId = runCatching {
+            wm?.getWallpaperId(WallpaperManager.FLAG_SYSTEM) ?: -1
+        }.getOrDefault(-1)
+        val sharpFingerprint = SharpWallpaperFingerprint(
+            wallpaperId = wallpaperId,
+            isLiveWallpaper = isLive,
+            hasPermission = hasWallpaperReadPermission(context),
+            blurFileModifiedMs = blurFile.lastModified(),
+            sharpLongSidePx = sharpLongSide,
+        )
+
+        cachedSharpBitmap = imageBitmap
+        lastSharpFingerprint = sharpFingerprint
+        _snapshot.value = _snapshot.value.copy(
+            sharpBitmap = imageBitmap,
+            hasBlurWallpaper = true,
+        )
+        return true
+    }
 
     /**
      * Checks whether the system wallpaper, permission state, or saved blur screenshot has changed
@@ -118,6 +174,7 @@ class WallpaperBlurCache(
         force: Boolean = false,
         realBlurEnabled: Boolean = _snapshot.value.realBlurEnabled,
         loadSharpWallpaper: Boolean = lastFingerprint?.loadSharpWallpaper ?: false,
+        forceReloadSharp: Boolean = false,
     ) = withContext(Dispatchers.Default) {
         mutex.withLock {
             val metrics = context.resources.displayMetrics
@@ -126,6 +183,8 @@ class WallpaperBlurCache(
             val targetLongSide = (max(refW, refH) * DOWNSCALE_FRACTION)
                 .roundToInt()
                 .coerceIn(MIN_BLUR_LONG_SIDE_PX, MAX_BLUR_LONG_SIDE_PX)
+            val sharpLongSide = max(refW, refH)
+                .coerceIn(CAPTURED_WALLPAPER_MAX_SIDE_PX, SHARP_WALLPAPER_MAX_SIDE_PX)
 
             val blurFile = blurWallpaperFile()
             val hasBlurFile = blurFile.exists() && blurFile.length() > 0L
@@ -147,8 +206,20 @@ class WallpaperBlurCache(
                 blurFileModifiedMs = blurFileModified,
                 targetLongSidePx = targetLongSide,
             )
+            val sharpFingerprint = SharpWallpaperFingerprint(
+                wallpaperId = wallpaperId,
+                isLiveWallpaper = isLive,
+                hasPermission = hasPermission,
+                blurFileModifiedMs = blurFileModified,
+                sharpLongSidePx = sharpLongSide,
+            )
 
-            if (!force && fingerprint == lastFingerprint) {
+            val sharpCacheValid = if (loadSharpWallpaper) {
+                !forceReloadSharp && cachedSharpBitmap != null && sharpFingerprint == lastSharpFingerprint
+            } else {
+                cachedSharpBitmap == null
+            }
+            if (!force && fingerprint == lastFingerprint && sharpCacheValid) {
                 return@withLock
             }
 
@@ -193,16 +264,26 @@ class WallpaperBlurCache(
             }
 
             val sharpBitmap = if (loadSharpWallpaper) {
-                loadSharpWallpaperImageBitmap(
-                    blurFile = blurFile,
-                    hasBlurFile = hasBlurFile,
-                    wm = wm,
-                    isLive = isLive,
-                    hasPermission = hasPermission,
-                    refW = refW,
-                    refH = refH,
-                )
+                val existingSharp = cachedSharpBitmap
+                if (!forceReloadSharp && existingSharp != null && sharpFingerprint == lastSharpFingerprint) {
+                    existingSharp
+                } else {
+                    loadSharpWallpaperImageBitmap(
+                        blurFile = blurFile,
+                        hasBlurFile = hasBlurFile,
+                        wm = wm,
+                        isLive = isLive,
+                        hasPermission = hasPermission,
+                        refW = refW,
+                        refH = refH,
+                    ).also { loaded ->
+                        cachedSharpBitmap = loaded
+                        lastSharpFingerprint = if (loaded != null) sharpFingerprint else null
+                    }
+                }
             } else {
+                cachedSharpBitmap = null
+                lastSharpFingerprint = null
                 null
             }
 
@@ -426,6 +507,7 @@ class WallpaperBlurCache(
                 realBlurEnabled = enableRealBlur,
                 loadSharpWallpaper = loadSharpWallpaper,
                 force = true,
+                forceReloadSharp = true,
             )
         }
         saved

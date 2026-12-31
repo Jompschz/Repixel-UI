@@ -645,7 +645,7 @@ fun OwnWallpaperBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.background)
             .clipToBounds()
             .testTag("own_wallpaper_backdrop"),
     ) {

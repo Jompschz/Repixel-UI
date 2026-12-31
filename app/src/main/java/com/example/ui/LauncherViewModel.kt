@@ -137,17 +137,22 @@ class LauncherViewModel(
             .apply()
     }
 
+    fun hasCachedOwnWallpaper(): Boolean = wallpaperBlurCache.hasCachedSharpBitmap
+
     fun setUseOwnWallpaperWithoutSystemZoom(enabled: Boolean) {
         if (_useOwnWallpaperWithoutSystemZoom.value == enabled) return
         _useOwnWallpaperWithoutSystemZoom.value = enabled
         uiBlurPrefs.edit()
             .putBoolean(KEY_USE_OWN_WALLPAPER_WITHOUT_SYSTEM_ZOOM, enabled)
             .apply()
+        if (enabled) {
+            wallpaperBlurCache.preloadSharpWallpaperIfCachedOnDisk()
+        }
         viewModelScope.launch {
             wallpaperBlurCache.refreshIfNeeded(
                 realBlurEnabled = realBlurEnabledFlow.value,
                 loadSharpWallpaper = enabled,
-                force = true,
+                force = !enabled,
             )
         }
     }
@@ -1233,6 +1238,9 @@ class LauncherViewModel(
     )
 
     init {
+        if (_useOwnWallpaperWithoutSystemZoom.value) {
+            wallpaperBlurCache.preloadSharpWallpaperIfCachedOnDisk()
+        }
         refreshInstalledApps()
         refreshDefaultLauncherStatus()
         viewModelScope.launch {
@@ -1281,6 +1289,7 @@ class LauncherViewModel(
                     realBlurEnabled = realBlurEnabledFlow.value,
                     loadSharpWallpaper = _useOwnWallpaperWithoutSystemZoom.value,
                     force = true,
+                    forceReloadSharp = !wallpaperBlurCache.hasSavedBlurWallpaper(),
                 )
                 evaluateWallpaperColorSignatureChange()
             }
@@ -1722,8 +1731,13 @@ class LauncherViewModel(
         screenWidthPx: Int = 0,
         screenHeightPx: Int = 0,
         force: Boolean = false,
+        fromResume: Boolean = false,
     ) {
         viewModelScope.launch {
+            if (fromResume && _useOwnWallpaperWithoutSystemZoom.value && wallpaperBlurCache.hasCachedSharpBitmap) {
+                evaluateWallpaperColorSignatureChange()
+                return@launch
+            }
             wallpaperBlurCache.refreshIfNeeded(
                 screenWidthPx = screenWidthPx,
                 screenHeightPx = screenHeightPx,

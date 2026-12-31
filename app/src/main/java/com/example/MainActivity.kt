@@ -8,7 +8,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -109,6 +111,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -256,6 +259,8 @@ import com.example.ui.screens.HomeWithDrawerScreen
 import com.example.ui.screens.InitialSetupScreen
 import com.example.ui.screens.SettingsRoute
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.DarkBackground
+import com.example.ui.theme.LightBackground
 import com.example.ui.theme.RepixelUITheme
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.HapticsHelper
@@ -318,7 +323,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
         )
-        applyTransparentWallpaperWindow()
+        applyWallpaperWindowMode(
+            useOwnOpaqueWallpaper = viewModel.useOwnWallpaperWithoutSystemZoom.value,
+            opaqueBackgroundColor = resolveInitialOpaqueWindowBackgroundColor(),
+        )
 
         // If Experimental Widgets is already enabled on cold start, initialize the host and sync
         // allocated appWidgetIds synchronously BEFORE setContent collects uiState so stale IDs
@@ -352,12 +360,6 @@ class MainActivity : ComponentActivity() {
             val wallpaperBlurState by viewModel.wallpaperBlurState.collectAsStateWithLifecycle()
             val blurGlobalWallpaperInDrawerMode by viewModel.blurGlobalWallpaperInDrawerMode.collectAsStateWithLifecycle()
             val useOwnWallpaperWithoutSystemZoom by viewModel.useOwnWallpaperWithoutSystemZoom.collectAsStateWithLifecycle()
-            val shouldUseOwnWallpaperWindow = useOwnWallpaperWithoutSystemZoom &&
-                wallpaperBlurState.sharpBitmap != null &&
-                !uiState.isCapturingBlurWallpaper
-            LaunchedEffect(shouldUseOwnWallpaperWindow) {
-                applyWallpaperWindowMode(useOwnOpaqueWallpaper = shouldUseOwnWallpaperWindow)
-            }
             val globalIconShape by viewModel.globalIconShape.collectAsStateWithLifecycle()
             val customIconShapes by viewModel.customIconShapes.collectAsStateWithLifecycle()
             val reiCustomShapes by viewModel.reiCustomShapes.collectAsStateWithLifecycle()
@@ -379,6 +381,15 @@ class MainActivity : ComponentActivity() {
                 darkTheme = darkTheme,
                 dynamicColor = uiState.dynamicColorEnabled,
             ) {
+                val shouldUseOwnWallpaperWindow = useOwnWallpaperWithoutSystemZoom &&
+                    !uiState.isCapturingBlurWallpaper
+                val opaqueWindowBackgroundColor = MaterialTheme.colorScheme.background.toArgb()
+                LaunchedEffect(shouldUseOwnWallpaperWindow, opaqueWindowBackgroundColor) {
+                    applyWallpaperWindowMode(
+                        useOwnOpaqueWallpaper = shouldUseOwnWallpaperWindow,
+                        opaqueBackgroundColor = opaqueWindowBackgroundColor,
+                    )
+                }
                 RepixelLauncherRoot(
                     uiState = uiState,
                     loadIcon = viewModel::loadIcon,
@@ -443,7 +454,13 @@ class MainActivity : ComponentActivity() {
                     blurGlobalWallpaperInDrawerMode = blurGlobalWallpaperInDrawerMode,
                     onToggleBlurGlobalWallpaperInDrawerMode = viewModel::setBlurGlobalWallpaperInDrawerMode,
                     useOwnWallpaperWithoutSystemZoom = useOwnWallpaperWithoutSystemZoom,
-                    onToggleUseOwnWallpaperWithoutSystemZoom = viewModel::setUseOwnWallpaperWithoutSystemZoom,
+                    onToggleUseOwnWallpaperWithoutSystemZoom = { enabled ->
+                        applyWallpaperWindowMode(
+                            useOwnOpaqueWallpaper = enabled && !uiState.isCapturingBlurWallpaper,
+                            opaqueBackgroundColor = opaqueWindowBackgroundColor,
+                        )
+                        viewModel.setUseOwnWallpaperWithoutSystemZoom(enabled)
+                    },
                     globalIconShape = globalIconShape,
                     customIconShapes = customIconShapes,
                     reiCustomShapes = reiCustomShapes,
@@ -509,32 +526,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applyTransparentWallpaperWindow() {
-        applyWallpaperWindowMode(useOwnOpaqueWallpaper = false)
+    private fun resolveInitialOpaqueWindowBackgroundColor(): Int {
+        val isSystemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDarkTheme = when (viewModel.uiState.value.themeMode) {
+            ThemeMode.SYSTEM -> isSystemDark
+            ThemeMode.LIGHT -> false
+            ThemeMode.DARK -> true
+        }
+        return (if (initialDarkTheme) DarkBackground else LightBackground).toArgb()
     }
 
-    private fun applyWallpaperWindowMode(useOwnOpaqueWallpaper: Boolean) {
-        val attrs = window.attributes
-        val hasShowWallpaper = (attrs.flags and WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0
-        if (useOwnOpaqueWallpaper) {
-            if (hasShowWallpaper) {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            }
-            if ((window.decorView.background as? ColorDrawable)?.color != Color.BLACK) {
-                window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
-            }
-        } else {
-            if (!hasShowWallpaper) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            }
-            if ((window.decorView.background as? ColorDrawable)?.color != Color.TRANSPARENT) {
-                window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.isStatusBarContrastEnforced = false
-            window.isNavigationBarContrastEnforced = false
-        }
+    private fun applyWallpaperWindowMode(
+        useOwnOpaqueWallpaper: Boolean,
+        opaqueBackgroundColor: Int,
+    ) {
+        applyRepixelWallpaperWindowMode(
+            window = window,
+            useOwnOpaqueWallpaper = useOwnOpaqueWallpaper,
+            opaqueBackgroundColor = opaqueBackgroundColor,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -556,7 +567,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDefaultLauncherStatus()
-        viewModel.refreshWallpaperBlur()
+        viewModel.refreshWallpaperBlur(fromResume = true)
         viewModel.refreshAuraTimeBlock()
     }
 
@@ -955,6 +966,33 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+internal fun applyRepixelWallpaperWindowMode(
+    window: Window,
+    useOwnOpaqueWallpaper: Boolean,
+    opaqueBackgroundColor: Int,
+) {
+    if (useOwnOpaqueWallpaper) {
+        val solidColor = opaqueBackgroundColor or Color.BLACK
+        // Set the opaque window background first so PhoneWindow.installDecor()/generateLayout()
+        // applies the XML theme attributes before we clear FLAG_SHOW_WALLPAPER.
+        if ((window.decorView.background as? ColorDrawable)?.color != solidColor) {
+            window.setBackgroundDrawable(ColorDrawable(solidColor))
+        }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setFormat(PixelFormat.OPAQUE)
+    } else {
+        if ((window.decorView.background as? ColorDrawable)?.color != Color.TRANSPARENT) {
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setFormat(PixelFormat.TRANSLUCENT)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
+    }
 }
 
 private data class ShapePickerTarget(
@@ -2486,11 +2524,20 @@ fun RepixelLauncherRoot(
             null
         }
         if (!uiState.isCapturingBlurWallpaper) {
-            if (useOwnWallpaperWithoutSystemZoom && ownWallpaperBitmap != null) {
-                OwnWallpaperBackdrop(
-                    wallpaper = ownWallpaperBitmap,
-                    resumeScale = debugFlags.ownWallpaperResumeScale,
-                )
+            if (useOwnWallpaperWithoutSystemZoom) {
+                if (ownWallpaperBitmap != null) {
+                    OwnWallpaperBackdrop(
+                        wallpaper = ownWallpaperBitmap,
+                        resumeScale = debugFlags.ownWallpaperResumeScale,
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                            .testTag("own_wallpaper_backdrop"),
+                    )
+                }
             }
             GlobalBlurredWallpaperBackdrop(
                 blurredWallpaper = effectiveBlurredWallpaper,

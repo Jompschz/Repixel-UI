@@ -7998,4 +7998,102 @@ class RepixelLauncherTest {
         composeRule.waitForIdle()
         assertFalse("Toggling switch should disable own-wallpaper mode", useOwnWallpaper)
     }
+
+    @Test
+    fun ownWallpaperWithoutSystemZoom_updatesWindowFlagsOpaqueBackgroundAndRetainsCachedBitmap() {
+        val controller = org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup()
+        val window = controller.get().window
+        val darkOpaqueColor = 0xFF111114.toInt()
+        val lightOpaqueColor = 0xFFF6F5F2.toInt()
+
+        try {
+            // Enabling own-wallpaper mode clears FLAG_SHOW_WALLPAPER, uses PixelFormat.OPAQUE,
+            // and installs a solid theme-matched ColorDrawable.
+            applyRepixelWallpaperWindowMode(
+                window = window,
+                useOwnOpaqueWallpaper = true,
+                opaqueBackgroundColor = darkOpaqueColor,
+            )
+            assertEquals(
+                "FLAG_SHOW_WALLPAPER must be cleared when own-wallpaper mode is active",
+                0,
+                window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER,
+            )
+            assertEquals(android.graphics.PixelFormat.OPAQUE, window.attributes.format)
+            assertEquals(
+                darkOpaqueColor,
+                (window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color,
+            )
+
+            // Switching theme updates the solid opaque windowBackground without restoring FLAG_SHOW_WALLPAPER.
+            applyRepixelWallpaperWindowMode(
+                window = window,
+                useOwnOpaqueWallpaper = true,
+                opaqueBackgroundColor = lightOpaqueColor,
+            )
+            assertEquals(
+                0,
+                window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER,
+            )
+            assertEquals(
+                lightOpaqueColor,
+                (window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color,
+            )
+
+            // Disabling restores FLAG_SHOW_WALLPAPER and transparent windowBackground.
+            applyRepixelWallpaperWindowMode(
+                window = window,
+                useOwnOpaqueWallpaper = false,
+                opaqueBackgroundColor = darkOpaqueColor,
+            )
+            assertTrue(
+                "FLAG_SHOW_WALLPAPER must be restored when own-wallpaper mode is disabled",
+                (window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER) != 0,
+            )
+            assertEquals(android.graphics.PixelFormat.TRANSLUCENT, window.attributes.format)
+            assertEquals(
+                android.graphics.Color.TRANSPARENT,
+                (window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color,
+            )
+        } finally {
+            controller.destroy()
+        }
+
+        // Verify WallpaperBlurCache preloads sharpBitmap into memory and retains the exact instance
+        // across repeated refreshes without clearing or re-decoding when the wallpaper source is unchanged.
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val cache = com.example.data.WallpaperBlurCache(context)
+        val file = cache.blurWallpaperFile()
+        val testBmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.CYAN)
+        }
+        java.io.FileOutputStream(file).use { out ->
+            testBmp.compress(Bitmap.CompressFormat.JPEG, 95, out)
+        }
+        testBmp.recycle()
+
+        try {
+            assertTrue(cache.preloadSharpWallpaperIfCachedOnDisk(1080, 2400))
+            val preloaded = cache.snapshot.value.sharpBitmap
+            assertNotNull("Preloaded sharpBitmap must be ready before first frame", preloaded)
+            assertTrue(cache.hasCachedSharpBitmap)
+
+            kotlinx.coroutines.runBlocking {
+                cache.refreshIfNeeded(
+                    screenWidthPx = 1080,
+                    screenHeightPx = 2400,
+                    force = true,
+                    realBlurEnabled = true,
+                    loadSharpWallpaper = true,
+                )
+            }
+            val afterRefresh = cache.snapshot.value.sharpBitmap
+            assertTrue(
+                "Cached sharpBitmap instance must be preserved across refreshes when source is unchanged",
+                afterRefresh === preloaded,
+            )
+        } finally {
+            file.delete()
+        }
+    }
 }
