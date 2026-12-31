@@ -2,18 +2,13 @@ package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -48,7 +43,6 @@ import androidx.compose.material.icons.rounded.AddToHomeScreen
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveCircle
-import androidx.compose.material.icons.rounded.UnfoldLess
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
@@ -294,15 +288,15 @@ fun NewContextualMenu(
         val initialEstimatedHeightPx = with(density) {
             val actionsCount = (if (canShowRemoveFromHome || canShowAddToHome) 1 else 0) +
                 (if (showAppWidgetsAction) 1 else 0)
-            val actionsHeight = when {
-                !hasActionsCard -> 0.dp
-                hasBothSections -> 56.dp + (48.dp * actionsCount) + 8.dp
-                else -> 12.dp + (48.dp * actionsCount.coerceAtLeast(1))
+            val actionsHeight = if (hasActionsCard) {
+                12.dp + (48.dp * actionsCount.coerceAtLeast(1))
+            } else {
+                0.dp
             }
             val shortcutsHeight = when {
                 !hasShortcutsCard -> 0.dp
-                hasActionsCard -> 60.dp + NEW_BLOCK_VERTICAL_GAP
-                else -> 44.dp + (50.dp * loadedShortcuts.size) + 14.dp
+                hasActionsCard -> 56.dp + NEW_BLOCK_VERTICAL_GAP
+                else -> 12.dp + (48.dp * loadedShortcuts.size)
             }
             val utilityRowExtra = if (hasAnyCard) {
                 NEW_UTILITY_CIRCLE_SIZE + NEW_BLOCK_VERTICAL_GAP
@@ -425,16 +419,8 @@ fun NewContextualMenu(
             if (!hasActionsCard) return
             ActionsAccordionCard(
                 expanded = isActionsExpanded,
-                collapsible = hasBothSections,
                 containerColor = blockContainerColor,
-                onToggleExpand = {
-                    val next = if (expandedSection == ContextMenuExpandedSection.ACTIONS) {
-                        ContextMenuExpandedSection.SHORTCUTS
-                    } else {
-                        ContextMenuExpandedSection.ACTIONS
-                    }
-                    switchExpandedSection(next)
-                },
+                onExpand = { switchExpandedSection(ContextMenuExpandedSection.ACTIONS) },
                 removePlacement = placement.takeIf { canShowRemoveFromHome },
                 canShowAddToHome = canShowAddToHome,
                 showAppWidgetsAction = showAppWidgetsAction,
@@ -463,16 +449,8 @@ fun NewContextualMenu(
             NewShortcutsAccordionCard(
                 shortcuts = loadedShortcuts,
                 expanded = isShortcutsExpanded,
-                collapsible = hasBothSections,
                 containerColor = blockContainerColor,
-                onToggleExpand = {
-                    val next = if (expandedSection == ContextMenuExpandedSection.SHORTCUTS) {
-                        ContextMenuExpandedSection.ACTIONS
-                    } else {
-                        ContextMenuExpandedSection.SHORTCUTS
-                    }
-                    switchExpandedSection(next)
-                },
+                onExpand = { switchExpandedSection(ContextMenuExpandedSection.SHORTCUTS) },
                 onShortcutClick = { shortcut ->
                     RepixelHaptics.performSubtleTick(view, haptic)
                     onDismiss()
@@ -684,9 +662,8 @@ private fun IndependentUtilityCircleButton(
 @Composable
 private fun ActionsAccordionCard(
     expanded: Boolean,
-    collapsible: Boolean,
     containerColor: Color,
-    onToggleExpand: () -> Unit,
+    onExpand: () -> Unit,
     removePlacement: HomeItemPlacement?,
     canShowAddToHome: Boolean,
     showAppWidgetsAction: Boolean,
@@ -695,12 +672,6 @@ private fun ActionsAccordionCard(
     onOpenAppWidgets: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val toggleA11yLabel = if (expanded) {
-        stringResource(R.string.cd_context_menu_collapse_actions)
-    } else {
-        stringResource(R.string.cd_context_menu_expand_actions)
-    }
-
     Surface(
         shape = RoundedCornerShape(NEW_BLOCK_CORNER_RADIUS),
         color = containerColor,
@@ -710,44 +681,27 @@ private fun ActionsAccordionCard(
             .heightIn(min = NEW_ACTION_CAPSULE_HEIGHT)
             .testTag("context_menu_main_card"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = if (collapsible) 6.dp else 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (collapsible) {
-                AccordionHeaderRow(
-                    title = stringResource(R.string.context_menu_actions),
-                    expanded = expanded,
-                    toggleA11yLabel = toggleA11yLabel,
-                    rowTestTag = "context_menu_actions_toggle",
-                    badgeTestTag = "context_menu_actions_toggle_badge",
-                    onClick = onToggleExpand,
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    expandFrom = Alignment.Top,
-                ) + fadeIn(animationSpec = tween(durationMillis = 180)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.90f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(animationSpec = tween(durationMillis = 120)),
-            ) {
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(durationMillis = 180, delayMillis = 30))
+                    .togetherWith(fadeOut(animationSpec = tween(durationMillis = 100))))
+                    .using(
+                        SizeTransform(clip = true) { _, _ ->
+                            spring(
+                                dampingRatio = 0.86f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    )
+            },
+            label = "actions_accordion_transition",
+        ) { isExpanded ->
+            if (isExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = if (collapsible) 2.dp else 0.dp)
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
                         .testTag("context_menu_actions_list"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -776,6 +730,14 @@ private fun ActionsAccordionCard(
                         )
                     }
                 }
+            } else {
+                CollapsedAccordionHeader(
+                    title = stringResource(R.string.context_menu_actions),
+                    expandA11yLabel = stringResource(R.string.cd_context_menu_expand_actions),
+                    rowTestTag = "context_menu_actions_toggle",
+                    badgeTestTag = "context_menu_actions_toggle_badge",
+                    onClick = onExpand,
+                )
             }
         }
     }
@@ -785,17 +747,10 @@ private fun ActionsAccordionCard(
 private fun NewShortcutsAccordionCard(
     shortcuts: List<AppShortcutItem>,
     expanded: Boolean,
-    collapsible: Boolean,
     containerColor: Color,
-    onToggleExpand: () -> Unit,
+    onExpand: () -> Unit,
     onShortcutClick: (AppShortcutItem) -> Unit,
 ) {
-    val toggleA11yLabel = if (expanded) {
-        stringResource(R.string.cd_context_menu_collapse_shortcuts)
-    } else {
-        stringResource(R.string.cd_context_menu_expand_shortcuts)
-    }
-
     Surface(
         shape = RoundedCornerShape(NEW_BLOCK_CORNER_RADIUS),
         color = containerColor,
@@ -803,58 +758,30 @@ private fun NewShortcutsAccordionCard(
         shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = NEW_ACTION_CAPSULE_HEIGHT)
             .testTag("context_menu_shortcuts_card"),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 5.dp, vertical = 6.dp),
-        ) {
-            if (collapsible) {
-                AccordionHeaderRow(
-                    title = stringResource(R.string.context_menu_shortcuts),
-                    expanded = expanded,
-                    toggleA11yLabel = toggleA11yLabel,
-                    rowTestTag = "context_menu_shortcuts_toggle",
-                    badgeTestTag = "context_menu_shortcuts_toggle_badge",
-                    onClick = onToggleExpand,
-                )
-            } else {
-                Text(
-                    text = stringResource(R.string.context_menu_shortcuts),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp)
-                        .testTag("context_menu_shortcuts_header"),
-                )
-            }
-
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.88f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    expandFrom = Alignment.Top,
-                ) + fadeIn(animationSpec = tween(durationMillis = 180)),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = 0.90f,
-                        stiffness = Spring.StiffnessMediumLow,
-                    ),
-                    shrinkTowards = Alignment.Top,
-                ) + fadeOut(animationSpec = tween(durationMillis = 120)),
-            ) {
+        AnimatedContent(
+            targetState = expanded,
+            transitionSpec = {
+                (fadeIn(animationSpec = tween(durationMillis = 180, delayMillis = 30))
+                    .togetherWith(fadeOut(animationSpec = tween(durationMillis = 100))))
+                    .using(
+                        SizeTransform(clip = true) { _, _ ->
+                            spring(
+                                dampingRatio = 0.86f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
+                    )
+            },
+            label = "shortcuts_accordion_transition",
+        ) { isExpanded ->
+            if (isExpanded) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = if (collapsible) 4.dp else 2.dp)
+                        .padding(horizontal = 5.dp, vertical = 5.dp)
                         .testTag("context_menu_shortcuts_list"),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -865,50 +792,38 @@ private fun NewShortcutsAccordionCard(
                         )
                     }
                 }
+            } else {
+                CollapsedAccordionHeader(
+                    title = stringResource(R.string.context_menu_shortcuts),
+                    expandA11yLabel = stringResource(R.string.cd_context_menu_expand_shortcuts),
+                    rowTestTag = "context_menu_shortcuts_toggle",
+                    badgeTestTag = "context_menu_shortcuts_toggle_badge",
+                    onClick = onExpand,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AccordionHeaderRow(
+private fun CollapsedAccordionHeader(
     title: String,
-    expanded: Boolean,
-    toggleA11yLabel: String,
+    expandA11yLabel: String,
     rowTestTag: String,
     badgeTestTag: String,
     onClick: () -> Unit,
 ) {
-    val toggleButtonColor by animateColorAsState(
-        targetValue = if (expanded) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "accordion_toggle_bg",
-    )
-    val toggleIconTint by animateColorAsState(
-        targetValue = if (expanded) {
-            MaterialTheme.colorScheme.onPrimaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(durationMillis = 180),
-        label = "accordion_toggle_tint",
-    )
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(NEW_ROW_CORNER_RADIUS))
+            .clip(RoundedCornerShape(NEW_BLOCK_CORNER_RADIUS))
             .clickable(
                 role = Role.Button,
-                onClickLabel = toggleA11yLabel,
+                onClickLabel = expandA11yLabel,
                 onClick = onClick,
             )
-            .heightIn(min = 48.dp)
-            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .heightIn(min = 56.dp)
+            .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
             .testTag(rowTestTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -916,7 +831,7 @@ private fun AccordionHeaderRow(
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -929,31 +844,16 @@ private fun AccordionHeaderRow(
             modifier = Modifier
                 .size(32.dp)
                 .clip(CircleShape)
-                .background(toggleButtonColor)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .testTag(badgeTestTag),
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedContent(
-                targetState = expanded,
-                transitionSpec = {
-                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.8f, animationSpec = tween(150)))
-                        .togetherWith(
-                            fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(100)),
-                        )
-                },
-                label = "accordion_toggle_icon",
-            ) { isExpanded ->
-                Icon(
-                    imageVector = if (isExpanded) {
-                        Icons.Rounded.UnfoldLess
-                    } else {
-                        Icons.Rounded.UnfoldMore
-                    },
-                    contentDescription = toggleA11yLabel,
-                    tint = toggleIconTint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.UnfoldMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
