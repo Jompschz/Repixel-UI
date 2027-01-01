@@ -22,6 +22,47 @@
     <string name="no_apps_available">No installed apps found.</string>
     <string name="dock_empty_hint">Long-press an app to pin it to the dock</string>
     <string name="apps_count_label">%1$d apps</string>
+    <!-- Local Search -->
+    <string name="local_search_section_recent">Recent</string>
+    <string name="local_search_section_history">History</string>
+    <string name="local_search_history_see_more">See more</string>
+    <string name="local_search_history_show_less">Show less</string>
+    <string name="local_search_section_apps">Apps</string>
+    <string name="local_search_section_shortcuts">Shortcuts</string>
+    <string name="local_search_section_settings">Settings</string>
+    <string name="local_search_section_contacts">Contacts</string>
+    <string name="local_search_section_files">Files</string>
+    <!-- Local Search: System Settings -->
+    <string name="search_setting_wifi_title">Wi-Fi</string>
+    <string name="search_setting_wifi_subtitle">Networks and internet connection</string>
+    <string name="search_setting_bluetooth_title">Bluetooth</string>
+    <string name="search_setting_bluetooth_subtitle">Paired devices and accessories</string>
+    <string name="search_setting_network_title">Network &amp; internet</string>
+    <string name="search_setting_network_subtitle">Mobile data, hotspot and airplane mode</string>
+    <string name="search_setting_display_title">Display &amp; brightness</string>
+    <string name="search_setting_display_subtitle">Brightness, dark theme and font size</string>
+    <string name="search_setting_sound_title">Sound &amp; vibration</string>
+    <string name="search_setting_sound_subtitle">Volume, ringtones and haptics</string>
+    <string name="search_setting_battery_title">Battery</string>
+    <string name="search_setting_battery_subtitle">Usage, battery saver and charging</string>
+    <string name="search_setting_storage_title">Storage</string>
+    <string name="search_setting_storage_subtitle">Available space and cached files</string>
+    <string name="search_setting_apps_title">Apps</string>
+    <string name="search_setting_apps_subtitle">Installed apps, defaults and permissions</string>
+    <string name="search_setting_location_title">Location</string>
+    <string name="search_setting_location_subtitle">GPS and location permissions</string>
+    <string name="search_setting_security_title">Security &amp; privacy</string>
+    <string name="search_setting_security_subtitle">Screen lock, fingerprint and privacy</string>
+    <string name="search_setting_date_title">Date &amp; time</string>
+    <string name="search_setting_date_subtitle">Time zone and 24-hour format</string>
+    <string name="search_setting_language_title">Language &amp; keyboard</string>
+    <string name="search_setting_language_subtitle">System languages and region</string>
+    <string name="search_setting_accessibility_title">Accessibility</string>
+    <string name="search_setting_accessibility_subtitle">Display size, captions and TalkBack</string>
+    <string name="search_setting_developer_title">Developer options</string>
+    <string name="search_setting_developer_subtitle">USB debugging and animation scales</string>
+    <string name="search_setting_about_title">About phone</string>
+    <string name="search_setting_about_subtitle">Model, Android version and build info</string>
     <!-- App Quick Actions -->
     <string name="action_pin_to_dock">Pin to dock</string>
     <string name="action_unpin_from_dock">Remove from dock</string>
@@ -179,6 +220,8 @@
     <string name="settings_real_blur_desc">Use a clean screenshot of your system wallpaper as the blur source for the dock, search bar, and app drawer.</string>
     <string name="settings_blur_global_drawer_title">Global blur on home &amp; drawer</string>
     <string name="settings_blur_global_drawer_desc">Applies wallpaper blur across both the home screen and behind the app drawer</string>
+    <string name="settings_own_wallpaper_without_system_zoom_title">Own wallpaper (no system zoom)</string>
+    <string name="settings_own_wallpaper_without_system_zoom_desc">Draw your saved wallpaper directly inside RepixelUI to avoid Android\'s abrupt wallpaper zoom when returning Home.</string>
     <string name="settings_real_blur_refresh_button">Refresh wallpaper</string>
     <string name="blur_outdated_home_title">Wallpaper changed</string>
     <string name="blur_outdated_home_message">Update your blur capture to match your current wallpaper.</string>
@@ -289,6 +332,16 @@
     <string name="settings_debug_logs_clear">Limpiar</string>
     <string name="settings_debug_logs_close">Cerrar</string>
     <string name="settings_debug_optimized_drawer_opacity_label">Surface opacity: %1$d%%</string>
+    <string name="settings_debug_icon_dark_bevel_opacity_label">Dark icon bevel opacity: %1$d%%</string>
+    <string name="settings_debug_fuzzy_search_title">Fuzzy search</string>
+    <string name="settings_debug_fuzzy_search_desc">Tolerate typos and abbreviations in local search results for apps, settings, and shortcuts.</string>
+    <string name="settings_debug_fuzzy_min_length_label">Fuzzy min query length: %1$d</string>
+    <string name="settings_debug_fuzzy_max_edits_label">Fuzzy max errors: %1$d</string>
+    <string name="settings_debug_integer_label">%1$d</string>
+    <string name="settings_debug_own_wallpaper_resume_scale_label">Own wallpaper resume scale: %1$.2fx</string>
+    <string name="settings_debug_scale_tick_label">%1$.2fx</string>
+    <string name="settings_debug_pixel_palette_title">Use Pixel system palette (system_*)</string>
+    <string name="settings_debug_pixel_palette_desc">Compare direct Android 12+ system_* tonal tokens against standard dynamic Material You colors.</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requires Blur to be configured in Icons &amp; appearance. Without blur, the drawer, Dock, and search bar stay fully opaque (100%).</string>
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>
@@ -331,6 +384,11 @@
     <!-- Experimental Widgets & Widget Pickers -->
     <string name="settings_debug_experimental_widgets_title">Experimental widgets</string>
     <string name="settings_debug_experimental_widgets_desc">Enable Android widgets and widget pickers (experimental).</string>
+    <string name="settings_debug_new_contextual_menu_title">NewContextualMenu</string>
+    <string name="settings_debug_new_contextual_menu_desc">Enable the experimental flat accordion context menu with circular utility buttons and drag-to-dismiss.</string>
+    <string name="context_menu_actions">Actions</string>
+    <string name="cd_context_menu_expand_actions">Expand launcher actions</string>
+    <string name="cd_context_menu_collapse_actions">Collapse launcher actions</string>
     <string name="context_menu_widgets">Widgets</string>
     <string name="context_menu_become_icon">Become icon</string>
     <string name="context_menu_remove_widget">Eliminar</string>
