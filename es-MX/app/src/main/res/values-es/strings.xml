@@ -342,6 +342,8 @@
     <string name="settings_debug_scale_tick_label">%1$.2fx</string>
     <string name="settings_debug_pixel_palette_title">Use Pixel system palette (system_*)</string>
     <string name="settings_debug_pixel_palette_desc">Compare direct Android 12+ system_* tonal tokens against standard dynamic Material You colors.</string>
+    <string name="settings_debug_search_bar_v2_title">Searchbarv2 (Experimental)</string>
+    <string name="settings_debug_search_bar_v2_desc">Material 3 Expressive outer pill container wrapping the Google button and search field.</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requires Blur to be configured in Icons &amp; appearance. Without blur, the drawer, Dock, and search bar stay fully opaque (100%).</string>
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>
