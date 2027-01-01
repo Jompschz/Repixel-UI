@@ -8278,6 +8278,9 @@ class RepixelLauncherTest {
         val offLightPalette = requireNotNull(capturedPalette)
         assertFalse(offLightPalette.isSystemPaletteActive)
         assertEquals(offLightScheme.surfaceContainerHighest, offLightPalette.searchBarBg)
+        assertEquals(offLightScheme.onSurface, offLightPalette.searchBarContent)
+        assertEquals(offLightScheme.surfaceContainer, offLightPalette.drawerBg)
+        assertEquals(offLightScheme.onSurface, offLightPalette.drawerContent)
         assertEquals(offLightScheme.primaryContainer, offLightPalette.themedIconBg)
         assertEquals(offLightScheme.onPrimaryContainer, offLightPalette.themedIconFg)
 
@@ -8317,8 +8320,20 @@ class RepixelLauncherTest {
             onLightScheme.surfaceContainerHigh,
         )
         assertEquals(
-            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_100)),
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_100)),
             onLightPalette.searchBarBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_700)),
+            onLightPalette.searchBarContent,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent2_200)),
+            onLightPalette.drawerBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent2_700)),
+            onLightPalette.drawerContent,
         )
         assertEquals(
             androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_100)),
@@ -8352,8 +8367,20 @@ class RepixelLauncherTest {
             onDarkScheme.surfaceContainerHigh,
         )
         assertEquals(
-            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_800)),
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_700)),
             onDarkPalette.searchBarBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_100)),
+            onDarkPalette.searchBarContent,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent2_700)),
+            onDarkPalette.drawerBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent2_200)),
+            onDarkPalette.drawerContent,
         )
         assertEquals(
             androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_800)),

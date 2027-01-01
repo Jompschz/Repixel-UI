@@ -48,6 +48,9 @@ data class PixelPalette(
     val outline: Color,
     val outlineVariant: Color,
     val searchBarBg: Color,
+    val searchBarContent: Color,
+    val drawerBg: Color,
+    val drawerContent: Color,
     val themedIconBg: Color,
     val themedIconFg: Color,
 ) {
@@ -141,6 +144,9 @@ fun pixelPaletteFromColorScheme(
     outline = colorScheme.outline,
     outlineVariant = colorScheme.outlineVariant,
     searchBarBg = colorScheme.surfaceContainerHighest,
+    searchBarContent = colorScheme.onSurface,
+    drawerBg = colorScheme.surfaceContainer,
+    drawerContent = colorScheme.onSurface,
     themedIconBg = if (darkTheme) {
         colorScheme.surfaceContainerHighest
     } else {
@@ -200,7 +206,10 @@ private fun loadPixelSystemPaletteApi31(darkTheme: Boolean): PixelPalette {
             surfaceContainerHighest = colorResource(android.R.color.system_neutral1_700),
             outline = colorResource(android.R.color.system_neutral2_400),
             outlineVariant = colorResource(android.R.color.system_neutral2_700),
-            searchBarBg = colorResource(android.R.color.system_neutral1_800),
+            searchBarBg = colorResource(android.R.color.system_accent1_700),
+            searchBarContent = colorResource(android.R.color.system_accent1_100),
+            drawerBg = colorResource(android.R.color.system_accent2_700),
+            drawerContent = colorResource(android.R.color.system_accent2_200),
             themedIconBg = colorResource(android.R.color.system_neutral1_800),
             themedIconFg = colorResource(android.R.color.system_accent1_200),
         )
@@ -232,7 +241,10 @@ private fun loadPixelSystemPaletteApi31(darkTheme: Boolean): PixelPalette {
             surfaceContainerHighest = colorResource(android.R.color.system_neutral2_200),
             outline = colorResource(android.R.color.system_neutral2_500),
             outlineVariant = colorResource(android.R.color.system_neutral2_200),
-            searchBarBg = colorResource(android.R.color.system_neutral1_100),
+            searchBarBg = colorResource(android.R.color.system_accent1_100),
+            searchBarContent = colorResource(android.R.color.system_accent1_700),
+            drawerBg = colorResource(android.R.color.system_accent2_200),
+            drawerContent = colorResource(android.R.color.system_accent2_700),
             themedIconBg = colorResource(android.R.color.system_accent1_100),
             themedIconFg = colorResource(android.R.color.system_accent1_700),
         )

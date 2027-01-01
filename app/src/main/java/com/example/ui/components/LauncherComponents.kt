@@ -217,7 +217,7 @@ fun resolveLauncherOuterHorizontalPadding(gridSize: HomeGridSize): Dp = when (gr
 fun resolveDrawerContainerColor(
     isDarkTheme: Boolean = LocalIconBevelDarkTheme.current,
 ): Color {
-    return MaterialTheme.colorScheme.surfaceContainer.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
+    return LocalPixelPalette.current.drawerBg.copy(alpha = FrostedGlassTokens.SOLID_SURFACE_ALPHA)
 }
 
 @Composable
@@ -2738,16 +2738,24 @@ fun UnifiedSearchBar(
     val rootLayoutSize = LocalRootLayoutSize.current
     val pixelPalette = LocalPixelPalette.current
     val webSphereTintColor = pixelPalette.searchBarBg
-    val webSphereContentColor = MaterialTheme.colorScheme.onSurface
+    val webSphereContentColor = pixelPalette.searchBarContent
     val webSpherePressedColor = MaterialTheme.colorScheme.primaryContainer
     val webSpherePressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
     val searchPillTintColor = pixelPalette.searchBarBg
-    val searchPillInputColor = MaterialTheme.colorScheme.onSurface
-    val searchPillHintColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val searchPillInputColor = pixelPalette.searchBarContent
+    val searchPillHintColor = if (pixelPalette.isSystemPaletteActive) {
+        pixelPalette.searchBarContent
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val searchPillPressedColor = MaterialTheme.colorScheme.primaryContainer
     val searchPillPressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val searchCursorColor = MaterialTheme.colorScheme.primary
+    val searchCursorColor = if (pixelPalette.isSystemPaletteActive) {
+        pixelPalette.searchBarContent
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
     val homeBlurTintAlpha = searchSurfaceAlpha
     val homeFallbackTintAlpha = searchSurfaceAlpha
     val expandedBlurTintAlpha = searchSurfaceAlpha

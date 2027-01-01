@@ -168,6 +168,7 @@ import com.example.ui.components.resolveGridIconSize
 import com.example.ui.components.toComposeShape
 import com.example.ui.screens.labelRes
 import com.example.ui.theme.GoogleSansFlexFontFamily
+import com.example.ui.theme.LocalPixelPalette
 import com.example.ui.util.HapticsHelper
 import com.example.ui.util.RepixelHaptics
 import kotlinx.coroutines.CoroutineStart
@@ -485,8 +486,13 @@ fun OptimizedAppDrawer(
     val drawerBackgroundColor = remember(drawerSolidColor, clampedBackgroundOpacity) {
         drawerSolidColor.copy(alpha = clampedBackgroundOpacity)
     }
-    val drawerContentColor = MaterialTheme.colorScheme.onSurface
-    val drawerSecondaryContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pixelPalette = LocalPixelPalette.current
+    val drawerContentColor = pixelPalette.drawerContent
+    val drawerSecondaryContentColor = if (pixelPalette.isSystemPaletteActive) {
+        pixelPalette.drawerContent.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     var containerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
     var gridContainerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
@@ -742,7 +748,7 @@ fun OptimizedAppDrawer(
                                             Icon(
                                                 imageVector = Icons.Rounded.SearchOff,
                                                 contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                tint = drawerSecondaryContentColor,
                                                 modifier = Modifier.size(30.dp),
                                             )
                                         }

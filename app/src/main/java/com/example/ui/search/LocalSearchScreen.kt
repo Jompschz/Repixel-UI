@@ -90,6 +90,7 @@ import com.example.ui.components.IconLabelTokens
 import com.example.ui.components.relativeBoundsTo
 import com.example.ui.components.resolveGridIconSize
 import com.example.ui.theme.GoogleSansFlexFontFamily
+import com.example.ui.theme.LocalPixelPalette
 import com.example.ui.util.RepixelHaptics
 import kotlin.math.abs
 
@@ -177,8 +178,13 @@ fun LocalSearchScreen(
         }
     }
 
-    val primaryTextColor = MaterialTheme.colorScheme.onSurface
-    val secondaryTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val pixelPalette = LocalPixelPalette.current
+    val primaryTextColor = pixelPalette.drawerContent
+    val secondaryTextColor = if (pixelPalette.isSystemPaletteActive) {
+        pixelPalette.drawerContent.copy(alpha = 0.78f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val sectionCardColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
     val columns = gridSize.columns.coerceIn(4, 5)
 
@@ -998,7 +1004,7 @@ private fun LocalSearchEmptyState(
                 Icon(
                     imageVector = Icons.Rounded.SearchOff,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = secondaryTextColor,
                     modifier = Modifier.size(30.dp),
                 )
             }
