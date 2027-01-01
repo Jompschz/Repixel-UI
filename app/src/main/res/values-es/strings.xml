@@ -335,6 +335,8 @@
     <string name="settings_debug_scale_tick_label">%1$.2fx</string>
     <string name="settings_debug_pixel_palette_title">Usar paleta de sistema Pixel (system_*)</string>
     <string name="settings_debug_pixel_palette_desc">Compara en vivo los tokens tonales system_* de Android 12+ contra los colores dinámicos actuales.</string>
+    <string name="settings_debug_search_bar_v2_title">Searchbarv2 (Experimental)</string>
+    <string name="settings_debug_search_bar_v2_desc">Estilo Material 3 Expressive con píldora contenedora exterior para el botón de Google y el buscador.</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requiere configurar Desenfoque en Íconos y apariencia. Sin desenfoque, el cajón, el Dock y la barra de búsqueda son totalmente opacos (100%).</string>
 
     <!-- Configuración inicial / Pre-caché de íconos -->

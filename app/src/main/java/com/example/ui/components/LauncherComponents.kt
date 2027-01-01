@@ -2594,6 +2594,43 @@ internal fun resolveContrastingSearchContentColor(
     return if (lightContrast >= darkContrast) lightFallback else darkFallback
 }
 
+/**
+ * UI-layer experimental toggle for Searchbarv2 (Material 3 Expressive outer-pill container).
+ * Persisted directly in SharedPreferences so ViewModels and repositories stay untouched.
+ */
+object ExperimentalSearchBarV2State {
+    private const val PREFS_NAME = "repixel_ui_shape_prefs"
+    private const val KEY_SEARCH_BAR_V2 = "debug_experimental_search_bar_v2"
+
+    private var initialized = false
+    var isEnabled by mutableStateOf(false)
+        private set
+
+    fun ensureLoaded(context: Context) {
+        if (initialized) return
+        initialized = true
+        isEnabled = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SEARCH_BAR_V2, false)
+    }
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        ensureLoaded(context)
+        if (isEnabled == enabled) return
+        isEnabled = enabled
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SEARCH_BAR_V2, enabled)
+            .apply()
+    }
+
+    internal fun resetForTest(enabled: Boolean = false) {
+        initialized = true
+        isEnabled = enabled
+    }
+}
+
 enum class SearchBarTextState {
     SOLID,
     HINT,
@@ -2659,6 +2696,8 @@ fun UnifiedSearchBar(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    ExperimentalSearchBarV2State.ensureLoaded(context)
+    val useSearchBarV2 = ExperimentalSearchBarV2State.isEnabled
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -3001,6 +3040,296 @@ fun UnifiedSearchBar(
                 }
             }
         }
+    }
+
+    if (useSearchBarV2) {
+        var outerBoundsInRoot by remember { mutableStateOf<Rect?>(null) }
+        val outerShellTintColor = if (pixelPalette.isSystemPaletteActive) {
+            pixelPalette.searchBarBg
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+        val v2CircleColor = if (isWebPressed) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.primaryContainer
+        }
+        val v2CircleIconTint = if (isWebPressed) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        val v2InnerPillColor = if (!isDrawerOpen && isPillPressed) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        }
+        val v2InputTextColor = MaterialTheme.colorScheme.onSurface
+        val v2HintTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+        val v2PressedTextColor = MaterialTheme.colorScheme.onPrimaryContainer
+        val v2CursorColor = MaterialTheme.colorScheme.primary
+
+        val renderV2GoogleCircle: @Composable () -> Unit = {
+            Surface(
+                shape = CircleShape,
+                color = v2CircleColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .size(52.dp)
+                    .graphicsLayer {
+                        scaleX = webScale
+                        scaleY = webScale
+                    }
+                    .clip(CircleShape)
+                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
+                    .clickable(
+                        enabled = !isDragging && isInteractionEnabled,
+                        interactionSource = webInteraction,
+                        indication = ripple(),
+                        role = Role.Button,
+                        onClick = {
+                            RepixelHaptics.performSubtleTick(view, haptic)
+                            if (onWebSearchClick != null) {
+                                onWebSearchClick()
+                            } else {
+                                launchGoogleWebSearch(context)
+                            }
+                        },
+                    )
+                    .semantics { contentDescription = webSearchCd }
+                    .testTag("web_search_circle_button"),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_google_g),
+                        contentDescription = "Google",
+                        tint = v2CircleIconTint,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .testTag("web_search_google_g_icon"),
+                    )
+                }
+            }
+        }
+
+        val renderV2SearchPill: @Composable (Modifier) -> Unit = { pillModifier ->
+            Surface(
+                shape = CircleShape,
+                color = v2InnerPillColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                modifier = pillModifier
+                    .fillMaxHeight()
+                    .onGloballyPositioned { coords ->
+                        onPillPositioned(coords)
+                    }
+                    .graphicsLayer {
+                        val activeScale = if (isDrawerOpen) 1f else pillScale
+                        scaleX = activeScale
+                        scaleY = activeScale
+                    }
+                    .clip(CircleShape)
+                    .mutedShapeWash(overviewProgress = overviewProgress, shape = CircleShape)
+                    .then(
+                        if (!isDrawerOpen) {
+                            Modifier
+                                .clickable(
+                                    enabled = !isDragging && isInteractionEnabled,
+                                    interactionSource = pillInteraction,
+                                    indication = ripple(),
+                                    role = Role.Button,
+                                    onClick = {
+                                        RepixelHaptics.performSubtleTick(view, haptic)
+                                        onOpenDrawerAndFocusSearch()
+                                    },
+                                )
+                                .semantics { contentDescription = openDrawerCd }
+                                .testTag("open_drawer_button")
+                        } else {
+                            Modifier
+                        }
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(
+                            start = 20.dp,
+                            end = if (isDrawerOpen && searchQuery.isNotEmpty()) 4.dp else 20.dp,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .then(
+                                if (isDrawerOpen) {
+                                    Modifier.pointerInput(isDragging) {
+                                        detectTapGestures {
+                                            if (!isDragging) {
+                                                focusRequester.requestFocus()
+                                                keyboardController?.show()
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            ),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (isDrawerOpen) {
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChanged,
+                                enabled = !isDragging,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = v2InputTextColor,
+                                    fontSize = 16.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Start,
+                                ),
+                                cursorBrush = SolidColor(v2CursorColor),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        RepixelHaptics.performAppLaunch(view, haptic)
+                                        onSubmitTopSearchMatch()
+                                    },
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.CenterStart)
+                                    .onFocusChanged { focusState ->
+                                        isSearchFocused = focusState.isFocused
+                                        if (focusState.isFocused) {
+                                            pendingFocusFromTap = false
+                                        }
+                                        currentOnSearchFocusChanged(focusState.isFocused)
+                                    }
+                                    .focusRequester(focusRequester)
+                                    .testTag("drawer_search_input"),
+                            )
+                        }
+
+                        if (!isDrawerOpen || searchQuery.isEmpty()) {
+                            val resolvedV2TextColor = resolveSearchBarTextColor(
+                                solidColor = v2InputTextColor,
+                                hintColor = v2HintTextColor,
+                                pressedColor = v2PressedTextColor,
+                                isPressedOnHome = !isDrawerOpen && isPillPressed,
+                                hintProgress = hintTransitionProgress,
+                            )
+                            Text(
+                                text = stringResource(R.string.search_bar_short_placeholder),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = 16.sp,
+                                    lineHeight = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = resolvedV2TextColor,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .graphicsLayer {
+                                        alpha = placeholderAlpha
+                                    }
+                                    .testTag("drawer_search_placeholder"),
+                            )
+                        }
+                    }
+
+                    if (isDrawerOpen && searchQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onSearchQueryChanged("") },
+                            enabled = !isDragging,
+                            modifier = Modifier.testTag("clear_search_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.cd_clear_search),
+                                tint = v2HintTextColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Surface(
+            shape = CircleShape,
+            color = if (useBlurredSurfaces) Color.Transparent else outerShellTintColor,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            modifier = modifier
+                .fillMaxWidth()
+                .widthIn(max = LAUNCHER_BAR_MAX_WIDTH)
+                .height(64.dp)
+                .onGloballyPositioned { coords ->
+                    val bounds = coords.boundsInRoot()
+                    if (outerBoundsInRoot != bounds) {
+                        outerBoundsInRoot = bounds
+                    }
+                }
+                .graphicsLayer {
+                    val p = drawerProgress()
+                    val bounce = kotlin.math.sin(p * kotlin.math.PI).toFloat()
+                    scaleX = 1f - (bounce * 0.03f)
+                    scaleY = 1f - (bounce * 0.06f)
+                    translationY = bounce * 8.dp.toPx()
+                    alpha = dragAlpha
+                }
+                .clip(CircleShape)
+                .testTag("unified_search_bar"),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("search_bar_v2_outer_container"),
+            ) {
+                if (useBlurredSurfaces) {
+                    FrostedWallpaperGlassBackdrop(
+                        enabled = true,
+                        useBlurLayer = true,
+                        blurredWallpaper = blurredWallpaper,
+                        boundsInRoot = outerBoundsInRoot,
+                        rootSize = rootLayoutSize,
+                        tintColor = outerShellTintColor,
+                        tintAlphaWhenBlurred = homeBlurTintAlpha,
+                        tintAlphaFallback = homeFallbackTintAlpha,
+                        expandedTintColor = outerShellTintColor,
+                        expandedTintAlphaWhenBlurred = expandedBlurTintAlpha,
+                        expandedTintAlphaFallback = expandedFallbackTintAlpha,
+                        surfaceProgress = searchSurfaceProgress,
+                        isPressed = false,
+                        pressedColor = outerShellTintColor,
+                        blurRadius = activeBarBlurRadius,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (searchSpherePosition == SearchSpherePosition.LEFT) {
+                        renderV2GoogleCircle()
+                        renderV2SearchPill(Modifier.weight(1f))
+                    } else {
+                        renderV2SearchPill(Modifier.weight(1f))
+                        renderV2GoogleCircle()
+                    }
+                }
+            }
+        }
+        return
     }
 
     Row(

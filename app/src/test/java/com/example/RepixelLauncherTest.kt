@@ -8391,4 +8391,110 @@ class RepixelLauncherTest {
             onDarkPalette.themedIconFg,
         )
     }
+
+    @Test
+    fun unifiedSearchBar_experimentalSearchBarV2ToggleRendersOuterPillAndPreservesClicks() {
+        com.example.ui.components.ExperimentalSearchBarV2State.resetForTest(false)
+        try {
+            assertFalse(com.example.ui.components.ExperimentalSearchBarV2State.isEnabled)
+
+            var showSettings by mutableStateOf(false)
+            var webSearchClicks = 0
+            var localSearchClicks = 0
+
+            composeRule.setContent {
+                RepixelTheme {
+                    if (showSettings) {
+                        com.example.ui.screens.SettingsScreen(
+                            currentMode = LauncherMode.APP_DRAWER,
+                            currentGridSize = HomeGridSize.GRID_4X6,
+                            currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                            showHomeAppLabels = true,
+                            showDockBackground = true,
+                            currentSearchSpherePosition = SearchSpherePosition.LEFT,
+                            hapticsEnabled = true,
+                            pixelEdgeEnabled = true,
+                            currentThemeMode = ThemeMode.SYSTEM,
+                            dynamicColorEnabled = true,
+                            isDefaultLauncher = true,
+                            dockCount = 4,
+                            onSelectMode = {},
+                            onSelectGridSize = {},
+                            onSelectIconSize = {},
+                            onToggleShowHomeLabels = {},
+                            onToggleShowDockBackground = {},
+                            onSelectSearchSpherePosition = {},
+                            onToggleHaptics = {},
+                            onTogglePixelEdge = {},
+                            onSelectThemeMode = {},
+                            onToggleDynamicColor = {},
+                            onOpenDefaultLauncherSettings = {},
+                            onResetDock = {},
+                            onBack = {},
+                        )
+                    } else {
+                        UnifiedSearchBar(
+                            isDrawerOpen = false,
+                            searchQuery = "",
+                            requestSearchFocus = false,
+                            onSearchFocusHandled = {},
+                            onOpenDrawerAndFocusSearch = { localSearchClicks++ },
+                            onSearchQueryChanged = {},
+                            onSubmitTopSearchMatch = {},
+                            onCloseDrawer = {},
+                            onWebSearchClick = { webSearchClicks++ },
+                        )
+                    }
+                }
+            }
+            composeRule.waitForIdle()
+
+            // 1. Default OFF: classic split search bar is shown without Searchbarv2 outer container
+            composeRule.onNodeWithTag("unified_search_bar").assertIsDisplayed()
+            composeRule.onNodeWithTag("search_bar_v2_outer_container").assertDoesNotExist()
+
+            // 2. Toggle ON from Debug section in Settings
+            showSettings = true
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("debug_search_bar_v2_switch")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            composeRule.waitForIdle()
+            assertTrue(com.example.ui.components.ExperimentalSearchBarV2State.isEnabled)
+
+            // 3. Back to search bar: M3 Expressive Searchbarv2 outer pill renders with 64dp height, 52dp inner elements, 6dp padding/gap
+            showSettings = false
+            composeRule.waitForIdle()
+
+            val outerBounds = composeRule.onNodeWithTag("search_bar_v2_outer_container")
+                .assertIsDisplayed()
+                .getBoundsInRoot()
+            val circleBounds = composeRule.onNodeWithTag("web_search_circle_button")
+                .assertIsDisplayed()
+                .getBoundsInRoot()
+            val pillBounds = composeRule.onNodeWithTag("open_drawer_button")
+                .assertIsDisplayed()
+                .getBoundsInRoot()
+
+            assertEquals("Outer pill height should be 64dp", 64f, (outerBounds.bottom - outerBounds.top).value, 1f)
+            assertEquals("Google G circle width should be 52dp", 52f, (circleBounds.right - circleBounds.left).value, 1f)
+            assertEquals("Google G circle height should be 52dp", 52f, (circleBounds.bottom - circleBounds.top).value, 1f)
+            assertEquals("Inner search pill height should be 52dp", 52f, (pillBounds.bottom - pillBounds.top).value, 1f)
+            assertEquals("Start padding inside outer pill should be 6dp", 6f, circleBounds.left.value - outerBounds.left.value, 1f)
+            assertEquals("Top padding inside outer pill should be 6dp", 6f, circleBounds.top.value - outerBounds.top.value, 1f)
+            assertEquals("Gap between G circle and search pill should be 6dp", 6f, pillBounds.left.value - circleBounds.right.value, 1f)
+            assertEquals("End padding inside outer pill should be 6dp", 6f, outerBounds.right.value - pillBounds.right.value, 1f)
+
+            // 4. Both click handlers remain intact
+            composeRule.onNodeWithTag("web_search_circle_button").performClick()
+            composeRule.onNodeWithTag("open_drawer_button").performClick()
+            composeRule.waitForIdle()
+            assertEquals(1, webSearchClicks)
+            assertEquals(1, localSearchClicks)
+        } finally {
+            com.example.ui.components.ExperimentalSearchBarV2State.resetForTest(false)
+        }
+    }
 }
+

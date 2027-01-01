@@ -103,6 +103,7 @@ import com.example.model.ReiCategoryShapesConfig
 import com.example.model.SearchSpherePosition
 import com.example.model.ThemeMode
 import com.example.ui.components.AnimatedExpressiveMorphBadge
+import com.example.ui.components.ExperimentalSearchBarV2State
 import com.example.ui.components.ExpressiveSwitch
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.HapticsHelper
@@ -1757,6 +1758,56 @@ private fun ReiDebugSettingsCard(
                     modifier = Modifier
                         .semantics { contentDescription = pixelPaletteTitle }
                         .testTag("debug_pixel_palette_switch"),
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val searchBarV2Context = LocalContext.current
+            ExperimentalSearchBarV2State.ensureLoaded(searchBarV2Context)
+            val searchBarV2Enabled = ExperimentalSearchBarV2State.isEnabled
+            val searchBarV2Title = stringResource(R.string.settings_debug_search_bar_v2_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable {
+                        ExperimentalSearchBarV2State.setEnabled(
+                            context = searchBarV2Context,
+                            enabled = !searchBarV2Enabled,
+                        )
+                    }
+                    .padding(vertical = 4.dp)
+                    .testTag("debug_search_bar_v2_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = searchBarV2Title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_search_bar_v2_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = searchBarV2Enabled,
+                    onCheckedChange = { enabled ->
+                        ExperimentalSearchBarV2State.setEnabled(
+                            context = searchBarV2Context,
+                            enabled = enabled,
+                        )
+                    },
+                    modifier = Modifier
+                        .semantics { contentDescription = searchBarV2Title }
+                        .testTag("debug_search_bar_v2_switch"),
                 )
             }
         }
