@@ -340,6 +340,8 @@
     <string name="settings_debug_integer_label">%1$d</string>
     <string name="settings_debug_own_wallpaper_resume_scale_label">Own wallpaper resume scale: %1$.2fx</string>
     <string name="settings_debug_scale_tick_label">%1$.2fx</string>
+    <string name="settings_debug_pixel_palette_title">Use Pixel system palette (system_*)</string>
+    <string name="settings_debug_pixel_palette_desc">Compare direct Android 12+ system_* tonal tokens against standard dynamic Material You colors.</string>
     <string name="settings_debug_drawer_opacity_requires_blur">Requires Blur to be configured in Icons &amp; appearance. Without blur, the drawer, Dock, and search bar stay fully opaque (100%).</string>
     <!-- Initial Setup / Icon Pre-cache -->
     <string name="cd_repixel_logo">RepixelUI logo</string>
