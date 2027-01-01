@@ -181,6 +181,7 @@ import com.example.model.ProcessedAppIcon
 import com.example.model.SearchSpherePosition
 import com.example.ui.components.rei.DrawerShapePhysicsDefaults
 import com.example.ui.theme.GoogleSansFlexFontFamily
+import com.example.ui.theme.LocalPixelPalette
 import com.example.ui.util.AppDebugLog
 import com.example.ui.util.RepixelHaptics
 import com.example.ui.util.UnclippedAppIconLoader
@@ -2735,12 +2736,13 @@ fun UnifiedSearchBar(
     )
     val blurredWallpaper = if (useBlurredSurfaces) LocalBlurredWallpaper.current else null
     val rootLayoutSize = LocalRootLayoutSize.current
-    val webSphereTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val pixelPalette = LocalPixelPalette.current
+    val webSphereTintColor = pixelPalette.searchBarBg
     val webSphereContentColor = MaterialTheme.colorScheme.onSurface
     val webSpherePressedColor = MaterialTheme.colorScheme.primaryContainer
     val webSpherePressedContentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
-    val searchPillTintColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    val searchPillTintColor = pixelPalette.searchBarBg
     val searchPillInputColor = MaterialTheme.colorScheme.onSurface
     val searchPillHintColor = MaterialTheme.colorScheme.onSurfaceVariant
     val searchPillPressedColor = MaterialTheme.colorScheme.primaryContainer

@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import com.example.ui.theme.LocalPixelPalette
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -544,16 +545,9 @@ internal fun UnclippedIconLayerStack(
     isDarkTheme: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val monetBackground = if (isDarkTheme) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
-    val monetForeground = if (isDarkTheme) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
+    val pixelPalette = LocalPixelPalette.current
+    val monetBackground = pixelPalette.themedIconBg
+    val monetForeground = pixelPalette.themedIconFg
     val softFallbackColorFilter = if (themedIconsEnabled) ThemedIconFallbackSaturationFilter else null
     val softFallbackOverlayColor = if (themedIconsEnabled) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isDarkTheme) 0.20f else 0.24f)

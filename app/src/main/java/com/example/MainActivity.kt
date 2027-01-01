@@ -380,6 +380,7 @@ class MainActivity : ComponentActivity() {
             RepixelUITheme(
                 darkTheme = darkTheme,
                 dynamicColor = uiState.dynamicColorEnabled,
+                usePixelSystemPalette = debugFlags.usePixelSystemPalette,
             ) {
                 val shouldUseOwnWallpaperWindow = useOwnWallpaperWithoutSystemZoom &&
                     !uiState.isCapturingBlurWallpaper
@@ -492,6 +493,7 @@ class MainActivity : ComponentActivity() {
                     onChangeFuzzyMinQueryLength = viewModel::setFuzzyMinQueryLength,
                     onChangeFuzzyMaxEdits = viewModel::setFuzzyMaxEdits,
                     onChangeOwnWallpaperResumeScale = viewModel::setOwnWallpaperResumeScale,
+                    onToggleUsePixelSystemPalette = viewModel::setUsePixelSystemPalette,
                     onToggleExperimentalWidgets = { enabled ->
                         viewModel.setExperimentalWidgetsEnabled(enabled)
                         if (enabled) {
@@ -1097,6 +1099,7 @@ fun RepixelLauncherRoot(
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
+    onToggleUsePixelSystemPalette: (Boolean) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     widgetHost: RepixelWidgetHost? = null,
@@ -2664,6 +2667,7 @@ fun RepixelLauncherRoot(
                         onChangeFuzzyMinQueryLength = onChangeFuzzyMinQueryLength,
                         onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
                         onChangeOwnWallpaperResumeScale = onChangeOwnWallpaperResumeScale,
+                        onToggleUsePixelSystemPalette = onToggleUsePixelSystemPalette,
                         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
                         onToggleNewContextualMenu = onToggleNewContextualMenu,
                         auraSettings = uiState.auraSettings,

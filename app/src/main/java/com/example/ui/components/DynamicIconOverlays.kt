@@ -44,6 +44,7 @@ import com.example.R
 import com.example.model.AppInfo
 import com.example.model.DynamicIconType
 import com.example.ui.theme.GoogleSansFlexFontFamily
+import com.example.ui.theme.LocalPixelPalette
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
@@ -184,20 +185,18 @@ internal fun CalendarDynamicOverlay(
     }
 
     val colorScheme = MaterialTheme.colorScheme
+    val pixelPalette = LocalPixelPalette.current
     val bodyBackgroundColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.surfaceContainerHighest
-        themedIconsEnabled -> colorScheme.primaryContainer
+        themedIconsEnabled -> pixelPalette.themedIconBg
         isDarkTheme -> colorScheme.surfaceContainerHigh
         else -> colorScheme.surfaceContainerLowest
     }
     val headerStripColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.primary.copy(alpha = 0.22f)
-        themedIconsEnabled -> colorScheme.onPrimaryContainer.copy(alpha = 0.14f)
+        themedIconsEnabled -> pixelPalette.themedIconFg.copy(alpha = if (isDarkTheme) 0.22f else 0.14f)
         else -> colorScheme.primary
     }
     val dayTextColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.primary
-        themedIconsEnabled -> colorScheme.onPrimaryContainer
+        themedIconsEnabled -> pixelPalette.themedIconFg
         else -> colorScheme.onSurface
     }
 
@@ -282,20 +281,18 @@ internal fun ClockDynamicOverlay(
     }
 
     val colorScheme = MaterialTheme.colorScheme
+    val pixelPalette = LocalPixelPalette.current
     val dialBackgroundColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.surfaceContainerHighest
-        themedIconsEnabled -> colorScheme.primaryContainer
+        themedIconsEnabled -> pixelPalette.themedIconBg
         isDarkTheme -> colorScheme.surfaceContainerHigh
         else -> colorScheme.surfaceContainerLowest
     }
     val hourHandColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.primary
-        themedIconsEnabled -> colorScheme.onPrimaryContainer
+        themedIconsEnabled -> pixelPalette.themedIconFg
         else -> colorScheme.onSurface
     }
     val minuteHandColor = when {
-        themedIconsEnabled && isDarkTheme -> colorScheme.primary.copy(alpha = 0.85f)
-        themedIconsEnabled -> colorScheme.onPrimaryContainer.copy(alpha = 0.84f)
+        themedIconsEnabled -> pixelPalette.themedIconFg.copy(alpha = if (isDarkTheme) 0.85f else 0.84f)
         else -> colorScheme.onSurface.copy(alpha = 0.82f)
     }
     val tickColor = hourHandColor.copy(alpha = 0.24f)

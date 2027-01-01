@@ -8,9 +8,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 
-private val RepixelDarkColorScheme = darkColorScheme(
+internal val RepixelDarkColorScheme = darkColorScheme(
     primary = DarkPrimary,
     onPrimary = DarkOnPrimary,
     primaryContainer = DarkPrimaryContainer,
@@ -38,7 +39,7 @@ private val RepixelDarkColorScheme = darkColorScheme(
     outlineVariant = DarkOutlineVariant,
 )
 
-private val RepixelLightColorScheme = lightColorScheme(
+internal val RepixelLightColorScheme = lightColorScheme(
     primary = LightPrimary,
     onPrimary = LightOnPrimary,
     primaryContainer = LightPrimaryContainer,
@@ -70,34 +71,49 @@ private val RepixelLightColorScheme = lightColorScheme(
 fun RepixelTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    usePixelSystemPalette: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = when {
+    val baseColorScheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
         darkTheme -> RepixelDarkColorScheme
         else -> RepixelLightColorScheme
     }
-
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = RepixelTypography,
-        shapes = RepixelShapes,
-        content = content,
+    val pixelPalette = rememberPixelPalette(
+        darkTheme = darkTheme,
+        usePixelSystemPalette = usePixelSystemPalette,
+        fallbackColorScheme = baseColorScheme,
     )
+    val effectiveColorScheme = if (pixelPalette.isSystemPaletteActive) {
+        pixelPalette.toColorScheme(darkTheme = darkTheme)
+    } else {
+        baseColorScheme
+    }
+
+    CompositionLocalProvider(LocalPixelPalette provides pixelPalette) {
+        MaterialTheme(
+            colorScheme = effectiveColorScheme,
+            typography = RepixelTypography,
+            shapes = RepixelShapes,
+            content = content,
+        )
+    }
 }
 
 @Composable
 fun RepixelUITheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    usePixelSystemPalette: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     RepixelTheme(
         darkTheme = darkTheme,
         dynamicColor = dynamicColor,
+        usePixelSystemPalette = usePixelSystemPalette,
         content = content,
     )
 }

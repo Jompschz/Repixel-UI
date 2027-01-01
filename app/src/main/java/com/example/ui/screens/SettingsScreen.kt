@@ -206,6 +206,7 @@ fun SettingsScreen(
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
+    onToggleUsePixelSystemPalette: (Boolean) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     auraSettings: AuraSettings = AuraSettings(),
@@ -395,6 +396,12 @@ fun SettingsScreen(
                                     if (abs(debugFlags.ownWallpaperResumeScale - normalized) >= 0.001f) {
                                         HapticsHelper.playSubtleTick(view, haptic)
                                         onChangeOwnWallpaperResumeScale(normalized)
+                                    }
+                                },
+                                onToggleUsePixelSystemPalette = { enabled ->
+                                    if (debugFlags.usePixelSystemPalette != enabled) {
+                                        RepixelHaptics.performModeSwitch(view, haptic)
+                                        onToggleUsePixelSystemPalette(enabled)
                                     }
                                 },
                                 onToggleExperimentalWidgets = { enabled ->
@@ -742,6 +749,7 @@ private fun SettingsMainMenu(
     onChangeFuzzyMinQueryLength: (Int) -> Unit = {},
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
+    onToggleUsePixelSystemPalette: (Boolean) -> Unit = {},
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     onToggleNewContextualMenu: (Boolean) -> Unit = {},
     enhancedIconsEnabled: Boolean = true,
@@ -883,6 +891,8 @@ private fun SettingsMainMenu(
         onChangeFuzzyMaxEdits = onChangeFuzzyMaxEdits,
         ownWallpaperResumeScale = debugFlags.ownWallpaperResumeScale,
         onChangeOwnWallpaperResumeScale = onChangeOwnWallpaperResumeScale,
+        usePixelSystemPalette = debugFlags.usePixelSystemPalette,
+        onToggleUsePixelSystemPalette = onToggleUsePixelSystemPalette,
         experimentalWidgetsEnabled = debugFlags.experimentalWidgetsEnabled,
         onToggleExperimentalWidgets = onToggleExperimentalWidgets,
         newContextualMenuEnabled = debugFlags.newContextualMenuEnabled,
@@ -1078,6 +1088,8 @@ private fun ReiDebugSettingsCard(
     onChangeFuzzyMaxEdits: (Int) -> Unit = {},
     ownWallpaperResumeScale: Float = DebugFlags.DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
     onChangeOwnWallpaperResumeScale: (Float) -> Unit = {},
+    usePixelSystemPalette: Boolean = DebugFlags.DEFAULT_USE_PIXEL_SYSTEM_PALETTE,
+    onToggleUsePixelSystemPalette: (Boolean) -> Unit = {},
     experimentalWidgetsEnabled: Boolean = DebugFlags.DEFAULT_EXPERIMENTAL_WIDGETS_ENABLED,
     onToggleExperimentalWidgets: (Boolean) -> Unit = {},
     newContextualMenuEnabled: Boolean = DebugFlags.DEFAULT_NEW_CONTEXTUAL_MENU_ENABLED,
@@ -1708,6 +1720,43 @@ private fun ReiDebugSettingsCard(
                     text = stringResource(R.string.settings_debug_scale_tick_label, 1.08f),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            val pixelPaletteTitle = stringResource(R.string.settings_debug_pixel_palette_title)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .clickable { onToggleUsePixelSystemPalette(!usePixelSystemPalette) }
+                    .padding(vertical = 4.dp)
+                    .testTag("debug_pixel_palette_row"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = pixelPaletteTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_debug_pixel_palette_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                ExpressiveSwitch(
+                    checked = usePixelSystemPalette,
+                    onCheckedChange = onToggleUsePixelSystemPalette,
+                    modifier = Modifier
+                        .semantics { contentDescription = pixelPaletteTitle }
+                        .testTag("debug_pixel_palette_switch"),
                 )
             }
         }

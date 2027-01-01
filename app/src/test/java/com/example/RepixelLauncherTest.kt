@@ -8219,4 +8219,149 @@ class RepixelLauncherTest {
             1.5f,
         )
     }
+
+    @Test
+    fun pixelSystemPalette_overridesThemeTokensAndTogglesFromDebugSwitch() {
+        assertFalse(DebugFlags.DEFAULT_USE_PIXEL_SYSTEM_PALETTE)
+        assertFalse(DebugFlags().usePixelSystemPalette)
+
+        var darkThemeState by mutableStateOf(false)
+        var usePixelPaletteState by mutableStateOf(false)
+        var capturedScheme: androidx.compose.material3.ColorScheme? = null
+        var capturedPalette: com.example.ui.theme.PixelPalette? = null
+
+        composeRule.setContent {
+            RepixelTheme(
+                darkTheme = darkThemeState,
+                dynamicColor = true,
+                usePixelSystemPalette = usePixelPaletteState,
+            ) {
+                capturedScheme = androidx.compose.material3.MaterialTheme.colorScheme
+                capturedPalette = com.example.ui.theme.LocalPixelPalette.current
+                com.example.ui.screens.SettingsScreen(
+                    currentMode = LauncherMode.APP_DRAWER,
+                    currentGridSize = HomeGridSize.GRID_4X6,
+                    currentIconSizeOption = AppIconSizeOption.MEDIUM,
+                    showHomeAppLabels = true,
+                    showDockBackground = true,
+                    currentSearchSpherePosition = SearchSpherePosition.LEFT,
+                    hapticsEnabled = true,
+                    pixelEdgeEnabled = true,
+                    currentThemeMode = ThemeMode.SYSTEM,
+                    dynamicColorEnabled = true,
+                    isDefaultLauncher = true,
+                    dockCount = 4,
+                    onSelectMode = {},
+                    onSelectGridSize = {},
+                    onSelectIconSize = {},
+                    onToggleShowHomeLabels = {},
+                    onToggleShowDockBackground = {},
+                    onSelectSearchSpherePosition = {},
+                    onToggleHaptics = {},
+                    onTogglePixelEdge = {},
+                    onSelectThemeMode = {},
+                    onToggleDynamicColor = {},
+                    onOpenDefaultLauncherSettings = {},
+                    onResetDock = {},
+                    onBack = {},
+                    debugFlags = DebugFlags(usePixelSystemPalette = usePixelPaletteState),
+                    onToggleUsePixelSystemPalette = { usePixelPaletteState = it },
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // 1. OFF (default): uses dynamicColorScheme and falls back extra launcher tokens to MaterialTheme roles
+        val offLightScheme = requireNotNull(capturedScheme)
+        val offLightPalette = requireNotNull(capturedPalette)
+        assertFalse(offLightPalette.isSystemPaletteActive)
+        assertEquals(offLightScheme.surfaceContainerHighest, offLightPalette.searchBarBg)
+        assertEquals(offLightScheme.primaryContainer, offLightPalette.themedIconBg)
+        assertEquals(offLightScheme.onPrimaryContainer, offLightPalette.themedIconFg)
+
+        // 2. Toggle ON via Debug ExpressiveSwitch -> switches live to Light system_* tokens
+        composeRule.onNodeWithTag("debug_pixel_palette_switch")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue("Debug switch must enable usePixelSystemPalette", usePixelPaletteState)
+
+        val onLightScheme = requireNotNull(capturedScheme)
+        val onLightPalette = requireNotNull(capturedPalette)
+        assertTrue(onLightPalette.isSystemPaletteActive)
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_600)),
+            onLightScheme.primary,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_0)),
+            onLightScheme.onPrimary,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_50)),
+            onLightScheme.background,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_100)),
+            onLightScheme.surfaceContainerLow,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral2_100)),
+            onLightScheme.surfaceContainer,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral2_200)),
+            onLightScheme.surfaceContainerHigh,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_100)),
+            onLightPalette.searchBarBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_100)),
+            onLightPalette.themedIconBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_700)),
+            onLightPalette.themedIconFg,
+        )
+
+        // 3. Dark mode with usePixelSystemPalette = true -> uses Dark system_* tokens
+        darkThemeState = true
+        composeRule.waitForIdle()
+        val onDarkScheme = requireNotNull(capturedScheme)
+        val onDarkPalette = requireNotNull(capturedPalette)
+        assertTrue(onDarkPalette.isSystemPaletteActive)
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_200)),
+            onDarkScheme.primary,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_800)),
+            onDarkScheme.onPrimary,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_900)),
+            onDarkScheme.background,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_700)),
+            onDarkScheme.surfaceContainerHigh,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_800)),
+            onDarkPalette.searchBarBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_neutral1_800)),
+            onDarkPalette.themedIconBg,
+        )
+        assertEquals(
+            androidx.compose.ui.graphics.Color(context.getColor(android.R.color.system_accent1_200)),
+            onDarkPalette.themedIconFg,
+        )
+    }
 }

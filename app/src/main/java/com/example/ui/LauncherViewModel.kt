@@ -252,6 +252,10 @@ class LauncherViewModel(
                     DebugFlags.DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
                 )
             ),
+            usePixelSystemPalette = uiShapePrefs.getBoolean(
+                KEY_DEBUG_USE_PIXEL_SYSTEM_PALETTE,
+                DebugFlags.DEFAULT_USE_PIXEL_SYSTEM_PALETTE,
+            ),
         )
     )
     val debugFlags: StateFlow<DebugFlags> = _debugFlags.asStateFlow()
@@ -485,6 +489,14 @@ class LauncherViewModel(
         _debugFlags.value = _debugFlags.value.copy(ownWallpaperResumeScale = normalized)
         uiShapePrefs.edit()
             .putFloat(KEY_DEBUG_OWN_WALLPAPER_RESUME_SCALE, normalized)
+            .apply()
+    }
+
+    fun setUsePixelSystemPalette(enabled: Boolean) {
+        if (_debugFlags.value.usePixelSystemPalette == enabled) return
+        _debugFlags.value = _debugFlags.value.copy(usePixelSystemPalette = enabled)
+        uiShapePrefs.edit()
+            .putBoolean(KEY_DEBUG_USE_PIXEL_SYSTEM_PALETTE, enabled)
             .apply()
     }
 
@@ -3011,6 +3023,7 @@ class LauncherViewModel(
         const val KEY_DEBUG_FUZZY_MIN_QUERY_LENGTH = "debug_fuzzy_min_query_length"
         const val KEY_DEBUG_FUZZY_MAX_EDITS = "debug_fuzzy_max_edits"
         const val KEY_DEBUG_OWN_WALLPAPER_RESUME_SCALE = "debug_own_wallpaper_resume_scale"
+        const val KEY_DEBUG_USE_PIXEL_SYSTEM_PALETTE = "debug_use_pixel_system_palette"
         const val DEFAULT_REI_SEED = 0x5245504958454C4CL
         const val DEFAULT_REI_BASE_SHAPE_PROBABILITY = 90
         const val INITIAL_WARMUP_CONCURRENCY = 4

@@ -13,6 +13,7 @@ data class DebugFlags(
     val fuzzyMinQueryLength: Int = DEFAULT_FUZZY_MIN_QUERY_LENGTH,
     val fuzzyMaxEdits: Int = DEFAULT_FUZZY_MAX_EDITS,
     val ownWallpaperResumeScale: Float = DEFAULT_OWN_WALLPAPER_RESUME_SCALE,
+    val usePixelSystemPalette: Boolean = DEFAULT_USE_PIXEL_SYSTEM_PALETTE,
 ) {
     companion object {
         const val DEFAULT_OPTIMIZED_DRAWER_OPACITY = 0.90f
@@ -39,6 +40,7 @@ data class DebugFlags(
         const val MIN_OWN_WALLPAPER_RESUME_SCALE = 1.00f
         const val MAX_OWN_WALLPAPER_RESUME_SCALE = 1.08f
         const val OWN_WALLPAPER_RESUME_SCALE_SLIDER_STEPS = 7
+        const val DEFAULT_USE_PIXEL_SYSTEM_PALETTE = false
 
         fun normalizeOptimizedDrawerOpacity(raw: Float): Float {
             val clamped = raw.coerceIn(MIN_OPTIMIZED_DRAWER_OPACITY, MAX_OPTIMIZED_DRAWER_OPACITY)
