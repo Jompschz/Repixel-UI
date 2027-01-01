@@ -8096,4 +8096,127 @@ class RepixelLauncherTest {
             file.delete()
         }
     }
+
+    @Test
+    fun unifiedSearchBar_twoStateTextTransitionsBetweenSolidAndHint() {
+        // 1. State resolution: SOLID on Home and in unfocused App Drawer; HINT only when focused or tap-focusing
+        assertEquals(
+            com.example.ui.components.SearchBarTextState.SOLID,
+            com.example.ui.components.resolveSearchBarTextState(
+                isDrawerOpen = false,
+                isSearchFocused = false,
+                requestSearchFocus = false,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.SearchBarTextState.SOLID,
+            com.example.ui.components.resolveSearchBarTextState(
+                isDrawerOpen = true,
+                isSearchFocused = false,
+                requestSearchFocus = false,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.SearchBarTextState.HINT,
+            com.example.ui.components.resolveSearchBarTextState(
+                isDrawerOpen = true,
+                isSearchFocused = true,
+                requestSearchFocus = false,
+            ),
+        )
+        assertEquals(
+            com.example.ui.components.SearchBarTextState.HINT,
+            com.example.ui.components.resolveSearchBarTextState(
+                isDrawerOpen = true,
+                isSearchFocused = false,
+                requestSearchFocus = true,
+            ),
+        )
+
+        // 2. Color, alpha, and horizontal alignment interpolate cleanly between SOLID (0f) and HINT (1f)
+        val solidColor = androidx.compose.ui.graphics.Color(0xFF1B1B1F)
+        val hintColor = androidx.compose.ui.graphics.Color(0xFF5D5B56)
+        val pressedColor = androidx.compose.ui.graphics.Color(0xFF16161A)
+
+        assertEquals(
+            solidColor,
+            com.example.ui.components.resolveSearchBarTextColor(
+                solidColor = solidColor,
+                hintColor = hintColor,
+                pressedColor = pressedColor,
+                isPressedOnHome = false,
+                hintProgress = 0f,
+            ),
+        )
+        assertEquals(
+            hintColor,
+            com.example.ui.components.resolveSearchBarTextColor(
+                solidColor = solidColor,
+                hintColor = hintColor,
+                pressedColor = pressedColor,
+                isPressedOnHome = false,
+                hintProgress = 1f,
+            ),
+        )
+        assertEquals(
+            pressedColor,
+            com.example.ui.components.resolveSearchBarTextColor(
+                solidColor = solidColor,
+                hintColor = hintColor,
+                pressedColor = pressedColor,
+                isPressedOnHome = true,
+                hintProgress = 0f,
+            ),
+        )
+        assertEquals(1.0f, com.example.ui.components.resolveSearchBarTextAlpha(0f), 0.0001f)
+        assertEquals(0.55f, com.example.ui.components.resolveSearchBarTextAlpha(1f), 0.0001f)
+        assertTrue(com.example.ui.components.resolveSearchBarTextAlpha(0.5f) in 0.70f..0.85f)
+        assertEquals(0f, com.example.ui.components.resolveSearchBarTextHorizontalBias(0f), 0.0001f)
+        assertEquals(-0.5f, com.example.ui.components.resolveSearchBarTextHorizontalBias(0.5f), 0.0001f)
+        assertEquals(-1f, com.example.ui.components.resolveSearchBarTextHorizontalBias(1f), 0.0001f)
+
+        // 3. Compose tap-from-Home immediately animates from centered SOLID to start-aligned HINT with same text
+        var isDrawerOpen by mutableStateOf(false)
+        var requestFocus by mutableStateOf(false)
+        composeRule.mainClock.autoAdvance = false
+
+        composeRule.setContent {
+            RepixelTheme {
+                UnifiedSearchBar(
+                    isDrawerOpen = isDrawerOpen,
+                    searchQuery = "",
+                    requestSearchFocus = requestFocus,
+                    onSearchFocusHandled = { requestFocus = false },
+                    onOpenDrawerAndFocusSearch = {
+                        isDrawerOpen = true
+                        requestFocus = true
+                    },
+                    onSearchQueryChanged = {},
+                    onSubmitTopSearchMatch = {},
+                    onCloseDrawer = { isDrawerOpen = false },
+                    drawerProgress = { if (isDrawerOpen) 1f else 0f },
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+
+        val pillBounds = composeRule.onNodeWithTag("open_drawer_button").getBoundsInRoot()
+        val solidBounds = composeRule.onNodeWithTag("drawer_search_placeholder", useUnmergedTree = true).getBoundsInRoot()
+        val pillCenterX = (pillBounds.left.value + pillBounds.right.value) / 2f
+        val solidCenterX = (solidBounds.left.value + solidBounds.right.value) / 2f
+        assertEquals("Solid text on Home should start centered", pillCenterX, solidCenterX, 2f)
+
+        // Tap search bar on Home -> opens and requests focus -> transitions to left-aligned hint
+        composeRule.onNodeWithTag("open_drawer_button").performClick()
+        composeRule.mainClock.advanceTimeBy(300)
+        composeRule.onNodeWithTag("drawer_search_input").assertIsFocused()
+        val inputBounds = composeRule.onNodeWithTag("drawer_search_input").getBoundsInRoot()
+        val hintBounds = composeRule.onNodeWithTag("drawer_search_placeholder").getBoundsInRoot()
+        assertEquals(
+            "Hint text after tapping bar should settle flush at start",
+            inputBounds.left.value,
+            hintBounds.left.value,
+            1.5f,
+        )
+    }
 }

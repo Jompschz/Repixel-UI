@@ -2593,6 +2593,50 @@ internal fun resolveContrastingSearchContentColor(
     return if (lightContrast >= darkContrast) lightFallback else darkFallback
 }
 
+enum class SearchBarTextState {
+    SOLID,
+    HINT,
+}
+
+internal const val SEARCH_BAR_TEXT_TRANSITION_DURATION_MS = 220
+internal const val SEARCH_BAR_SOLID_TEXT_ALPHA = 1.0f
+internal const val SEARCH_BAR_HINT_TEXT_ALPHA = 0.55f
+
+internal fun resolveSearchBarTextState(
+    isDrawerOpen: Boolean,
+    isSearchFocused: Boolean,
+    requestSearchFocus: Boolean,
+): SearchBarTextState {
+    return if (isSearchFocused || (isDrawerOpen && requestSearchFocus)) {
+        SearchBarTextState.HINT
+    } else {
+        SearchBarTextState.SOLID
+    }
+}
+
+internal fun resolveSearchBarTextHorizontalBias(hintProgress: Float): Float {
+    return floatLerp(0f, -1f, hintProgress.coerceIn(0f, 1f))
+}
+
+internal fun resolveSearchBarTextAlpha(hintProgress: Float): Float {
+    return floatLerp(
+        SEARCH_BAR_SOLID_TEXT_ALPHA,
+        SEARCH_BAR_HINT_TEXT_ALPHA,
+        hintProgress.coerceIn(0f, 1f),
+    )
+}
+
+internal fun resolveSearchBarTextColor(
+    solidColor: Color,
+    hintColor: Color,
+    pressedColor: Color,
+    isPressedOnHome: Boolean,
+    hintProgress: Float,
+): Color {
+    if (isPressedOnHome) return pressedColor
+    return lerp(solidColor, hintColor, hintProgress.coerceIn(0f, 1f))
+}
+
 @Composable
 fun UnifiedSearchBar(
     isDrawerOpen: Boolean,
@@ -2619,29 +2663,30 @@ fun UnifiedSearchBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
+    var pendingFocusFromTap by remember { mutableStateOf(false) }
     val currentOnSearchFocusChanged by rememberUpdatedState(onSearchFocusChanged)
     LaunchedEffect(isDrawerOpen) {
         if (!isDrawerOpen) {
             isSearchFocused = false
+            pendingFocusFromTap = false
             currentOnSearchFocusChanged(false)
         }
     }
-    val horizontalBias by animateFloatAsState(
-        targetValue = if (isSearchFocused) -1f else 0f,
+    val searchBarTextState = resolveSearchBarTextState(
+        isDrawerOpen = isDrawerOpen,
+        isSearchFocused = isSearchFocused,
+        requestSearchFocus = requestSearchFocus || pendingFocusFromTap,
+    )
+    val hintTransitionProgress by animateFloatAsState(
+        targetValue = if (searchBarTextState == SearchBarTextState.HINT) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 220,
+            durationMillis = SEARCH_BAR_TEXT_TRANSITION_DURATION_MS,
             easing = FastOutSlowInEasing,
         ),
-        label = "search_hint_bias",
+        label = "search_bar_text_hint_progress",
     )
-    val placeholderAlpha by animateFloatAsState(
-        targetValue = if (isSearchFocused) 0.6f else 1f,
-        animationSpec = tween(
-            durationMillis = 220,
-            easing = FastOutSlowInEasing,
-        ),
-        label = "search_placeholder_alpha",
-    )
+    val horizontalBias = resolveSearchBarTextHorizontalBias(hintTransitionProgress)
+    val placeholderAlpha = resolveSearchBarTextAlpha(hintTransitionProgress)
 
     val webInteraction = remember { MutableInteractionSource() }
     val isWebPressed by webInteraction.collectIsPressedAsState()
@@ -2673,6 +2718,7 @@ fun UnifiedSearchBar(
 
     LaunchedEffect(isDrawerOpen, requestSearchFocus) {
         if (isDrawerOpen && requestSearchFocus) {
+            pendingFocusFromTap = !isDragging
             focusRequester.requestFocus()
             keyboardController?.show()
             onSearchFocusHandled()
@@ -2892,6 +2938,9 @@ fun UnifiedSearchBar(
                                 .align(Alignment.CenterStart)
                                 .onFocusChanged { focusState ->
                                     isSearchFocused = focusState.isFocused
+                                    if (focusState.isFocused) {
+                                        pendingFocusFromTap = false
+                                    }
                                     currentOnSearchFocusChanged(focusState.isFocused)
                                 }
                                 .focusRequester(focusRequester)
@@ -2900,11 +2949,13 @@ fun UnifiedSearchBar(
                     }
 
                     if (!isDrawerOpen || searchQuery.isEmpty()) {
-                        val hintColor = if (!isDrawerOpen && isPillPressed) {
-                            searchPillPressedContentColor
-                        } else {
-                            searchPillHintColor
-                        }
+                        val resolvedTextColor = resolveSearchBarTextColor(
+                            solidColor = searchPillInputColor,
+                            hintColor = searchPillHintColor,
+                            pressedColor = searchPillPressedContentColor,
+                            isPressedOnHome = !isDrawerOpen && isPillPressed,
+                            hintProgress = hintTransitionProgress,
+                        )
                         Text(
                             text = stringResource(R.string.search_bar_short_placeholder),
                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -2912,7 +2963,7 @@ fun UnifiedSearchBar(
                                 lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold,
                             ),
-                            color = hintColor,
+                            color = resolvedTextColor,
                             maxLines = 1,
                             modifier = Modifier
                                 .align(BiasAlignment(horizontalBias, 0f))
